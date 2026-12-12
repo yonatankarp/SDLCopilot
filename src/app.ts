@@ -92,7 +92,7 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
     store,
     events,
     query,
-    maxTurns: Number(env.MAX_TURNS ?? 30),
+    maxTurns: Number(env.MAX_TURNS ?? 80),
     maxBudgetUsd: Number(env.MAX_BUDGET_USD ?? 1),
     maxParallel,
     env, // TIER_<PHASE>, MODEL_STRONG/BALANCED/FAST; a typo stops the server here

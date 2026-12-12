@@ -9,7 +9,7 @@ Settings are environment variables, read when the server starts. Set them in fro
 | `DATA_DIR` | `~/.sdlcopilot` | SQLite database, worktrees, the API token's hash |
 | `PORT` | `3457` | Bound to 127.0.0.1 only |
 | `OPEN_BROWSER` | (off) | `1`: on the first start, open the token link in your default browser |
-| `MAX_TURNS` | `30` | Per run (planning, each revision and the build are separate runs) |
+| `MAX_TURNS` | `80` | Per run (planning, each revision and the build are separate runs) |
 | `MAX_BUDGET_USD` | `1` | Per run; the SDK stops the agent past this |
 | `MAX_PARALLEL` | `3` | Tickets whose agent runs at once; a ticket waiting for you doesn't count |
 | `VERIFY_ALLOWED_DOMAINS` | (none) | Comma-separated hosts checks, and the agent's sandboxed Bash, may reach (e.g. `registry.npmjs.org,repo.maven.apache.org`); none means no network. See [Checks](checks.md) for Gradle's list |

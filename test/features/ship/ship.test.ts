@@ -9,6 +9,7 @@ import { openStore, type Item } from "../../../src/core/store.ts";
 import { ARTIFACTS_ROOT } from "../../../src/features/artifacts/artifacts.ts";
 import { issues } from "../../../src/features/issues/index.ts";
 import { shipping } from "../../../src/features/ship/index.ts";
+import { decisions } from "../../../src/features/ship/ship.ts";
 import { type Gh, githubOrigin } from "../../../src/core/git.ts";
 import { branchOf } from "../../../src/features/tickets/repos.ts";
 import { createTicket, makeLab, MODELS, type TestTicket } from "../../lab.ts";
@@ -228,4 +229,15 @@ test("a ticket from an issue: the PR closes it, and the issue hears when the tic
   await new Promise((r) => setTimeout(r, 50));
   assert.equal(s.calls.filter((c) => c[1] === "edit").at(-1)!.slice(5).join(" "), "--remove-label agent: pr open", "merged: no label (the issue closes)");
   assert.deepEqual(s.lab.view(s.store.getTicket("t-1")!).issue, { repo: "octo/repo", number: 12, url: "https://github.com/octo/repo/issues/12" });
+});
+
+test("decisions: the agent's latest 'Decided without you' sections, none left out, 'none' skipped", () => {
+  const items = [
+    { kind: "assistant", text: "Done.\n\n## Decided without you\n\n- Kept the old flag name.\n- Kept the log format." },
+    { kind: "user", text: "## Decided without you\n\n- not the agent's" },
+    { kind: "assistant", text: "Fixed.\n\n**Decided without you:**\nnone" },
+    { kind: "assistant", text: "Fixed again.\n\n### Decided without you\n- Used a Set.\n\n## Tests\nall pass" },
+  ];
+  assert.equal(decisions(items), "- Used a Set.\n- Kept the old flag name.\n- Kept the log format.");
+  assert.equal(decisions([{ kind: "assistant", text: "No section." }]), "");
 });

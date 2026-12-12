@@ -33,7 +33,7 @@ The first start prints a `http://localhost:3457/#token=…` link, once. Open it;
 
    ![The new-ticket dialog: repository, intent form and models per phase](docs/images/new-ticket.png)
 
-2. Read the spec the agent drafts and approve it, or ask for changes. Then do the same for the plan.
+2. Read the spec the agent drafts and approve it, or ask for changes. A plan check then holds the plan to the spec: if it covers every acceptance criterion, the build starts on its own; otherwise the plan waits for you too.
 
    ![A spec waiting for approval in the ticket drawer](docs/images/approval.png)
 

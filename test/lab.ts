@@ -123,6 +123,10 @@ export const SPEC = "## Problem\nadd() is wrong.\n\n## Acceptance criteria\nAC1:
 export const specResult = (spec: string) =>
   msg({ type: "result", subtype: "success", result: "{json}", structured_output: { spec }, total_cost_usd: 0.01, num_turns: 2, session_id: "s-1" });
 
+/** The plan check's verdict: AC1 covered (passed) or not. */
+export const planCheck = (covered: boolean) =>
+  msg({ type: "result", subtype: "success", result: "", structured_output: { summary: "Checked.", criteria: [{ id: "AC1", covered, how: covered ? "step 1, test add" : "no test" }], problems: [] }, total_cost_usd: 0.02, num_turns: 2, session_id: "s-check" });
+
 export const isReview = (o: Options) => Boolean((o.outputFormat as any)?.schema?.properties?.findings);
 
 export const verdict = (findings: unknown[], cost = 0.03) =>
