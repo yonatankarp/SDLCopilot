@@ -1,4 +1,4 @@
-/* Spec and plan: cards with their actions. When pending they are pinned (#decision). */
+/* Spec and plan: cards with their actions. When pending they come last in the conversation, ringed. */
 .item.spec, .item.plan { box-shadow: var(--shadow), inset 3px 0 0 var(--accent); }
 .item.spec textarea, .item.plan textarea { display: block; flex-basis: 100%; min-height: 56px; }
 .item.plan .cmd-label { display: block; margin-top: var(--space-3); }
