@@ -49,6 +49,7 @@ The first start prints a `http://localhost:3457/#token=…` link, once. Open it;
 | `DATA_DIR` | `~/.sdlcopilot` | Database, worktrees, the token's hash |
 | `PORT` | `3457` | Bound to 127.0.0.1 only |
 | `MAX_BUDGET_USD` | `1` | Per agent run |
+| `MAX_PARALLEL` | `3` | Tickets whose agent runs at once |
 | `VERIFY_ALLOWED_DOMAINS` | (none) | Hosts checks may reach; none means no network |
 
 All of them: [configuration reference](docs/guide/configuration.md).

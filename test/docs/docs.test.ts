@@ -76,7 +76,7 @@ test("the user guide covers every topic", () => {
   const index = read("docs/guide/README.md");
   for (const p of pages) assert.ok(index.includes(`](${p}.md)`), p);
   const config = read("docs/guide/configuration.md");
-  for (const v of "REPO_ROOTS, TARGET_REPO, DATA_DIR, PORT, OPEN_BROWSER, MAX_TURNS, MAX_BUDGET_USD, VERIFY_ALLOWED_DOMAINS, CHECK_TIMEOUT_MIN, MAX_FIX_ROUNDS, TIER_SPEC, TIER_PLAN, TIER_BUILD, TIER_REVIEW, PR_POLL_MIN, MAX_REVIEW_ROUNDS, TEST_PATTERNS, MODEL_STRONG, MODEL_BALANCED, MODEL_FAST".split(", ")) {
+  for (const v of "REPO_ROOTS, TARGET_REPO, DATA_DIR, PORT, OPEN_BROWSER, MAX_TURNS, MAX_BUDGET_USD, MAX_PARALLEL, VERIFY_ALLOWED_DOMAINS, CHECK_TIMEOUT_MIN, MAX_FIX_ROUNDS, TIER_SPEC, TIER_PLAN, TIER_BUILD, TIER_REVIEW, PR_POLL_MIN, MAX_REVIEW_ROUNDS, TEST_PATTERNS, MODEL_STRONG, MODEL_BALANCED, MODEL_FAST".split(", ")) {
     assert.ok(config.includes(v), v);
   }
   assert.ok(config.includes("~/.sdlcopilot"));
@@ -99,7 +99,7 @@ test("design notes keep every step and lesson", () => {
   assert.ok(fs.existsSync(path.join(root, "docs/design-notes/lessons/03-agent-loop.md")));
   assert.ok(!fs.existsSync(path.join(root, "docs/steps")) && !fs.existsSync(path.join(root, "docs/lessons")));
   const index = read("docs/design-notes/README.md");
-  assert.ok(index.includes("| Step |") && /^\| 08 \|/m.test(index) && index.includes("previously called"));
+  assert.ok(index.includes("| Step |") && /^\| \[?08\b/m.test(index) && index.includes("previously called"));
 });
 
 test("developer doc has layout, commands and screenshots", () => {

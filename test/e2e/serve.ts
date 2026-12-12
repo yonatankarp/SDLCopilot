@@ -23,6 +23,12 @@ fs.mkdirSync(repo, { recursive: true });
 git(dir, "init", "-q", "--bare", "-b", "main", "github.git");
 git(repo, "init", "-q", "-b", "main");
 fs.writeFileSync(path.join(repo, "math.js"), "export const add = (a, b) => a - b;\n");
+// A JavaScript repo with a dependency (from a folder: no network), so each ticket installs it into its worktree.
+fs.mkdirSync(path.join(repo, "dep"));
+fs.writeFileSync(path.join(repo, "dep", "package.json"), '{"name":"dep","version":"1.0.0"}');
+fs.writeFileSync(path.join(repo, "package.json"), '{"name":"demo","version":"1.0.0","type":"module","dependencies":{"dep":"file:dep"}}');
+fs.writeFileSync(path.join(repo, ".gitignore"), "node_modules/\n");
+execFileSync("npm", ["install", "--package-lock-only", "--offline", "--no-audit", "--no-fund"], { cwd: repo, stdio: "pipe", shell: process.platform === "win32" });
 git(repo, "add", "-A");
 git(repo, "commit", "-qm", "init");
 git(repo, "remote", "add", "origin", "https://github.com/octo/demo.git");
@@ -40,15 +46,19 @@ const query: QueryFn = ({ prompt, options }) => (async function* () {
   const text = String(prompt);
   const props = (options.outputFormat as { schema?: { properties?: Record<string, unknown> } } | undefined)?.schema?.properties ?? {};
   if ("spec" in props) {
-    yield result({ spec: text.includes("Shorter, please") ? "## Problem\nadd() subtracts (revised)." : "## Problem\nadd() subtracts.\n\n## Acceptance criteria\nAC1: add(2, 3) is 5." }) as never;
+    // A long spec (as real ones are) unless it was sent back: the revision is short.
+    const long = Array.from({ length: 40 }, (_, i) => `AC${i + 2}: add(${i}, 1) is ${i + 1}.`).join("\n\n");
+    yield result({ spec: text.includes("Shorter, please") ? "## Problem\nadd() subtracts (revised)." : `## Problem\nadd() subtracts.\n\n## Acceptance criteria\nAC1: add(2, 3) is 5.\n\n${long}` }) as never;
   } else if ("plan" in props) yield result({ plan: "## Steps\n1. Use + in add().", checkCommand: "" }) as never;
   else if ("findings" in props) yield result({ summary: "Matches the plan.", findings: [] }) as never;
   else {
     const ask = (tool: string, input: Record<string, unknown>) => options.canUseTool!(tool, input, { signal: options.abortController!.signal } as never);
     if (text.includes("[asks]")) {
-      const run = await ask("Bash", { command: "touch built.txt" });
+      // As the SDK asks only for a command that leaves the sandbox: in it, Bash runs without asking.
+      const run = await ask("Bash", { command: "touch built.txt", dangerouslyDisableSandbox: true });
       if (run?.behavior === "allow") fs.writeFileSync(path.join(options.cwd!, "built.txt"), "");
-      const answer = await ask("AskUserQuestion", { questions: [{ question: "Which operator?", header: "Operator", multiSelect: false, options: [{ label: "+", description: "add" }, { label: "-", description: "subtract" }] }] });
+      const answer = await ask("AskUserQuestion", { questions: [{ question: "Which operator?", header: "Operator", multiSelect: false, options: [{ label: "+", description: "add" }, { label: "-", description: "subtract" }] },
+        { question: "Which files?", header: "Files", multiSelect: true, options: [{ label: "math.js", description: "" }, { label: "README.md", description: "" }, { label: "package.json", description: "" }] }] });
       fs.writeFileSync(path.join(options.cwd!, "answer.json"), JSON.stringify(answer));
     }
     if (text.includes("[also]")) fs.writeFileSync(path.join(options.cwd!, "sub.js"), "export const sub = (a, b) => a - b;\n");
@@ -59,7 +69,7 @@ const query: QueryFn = ({ prompt, options }) => (async function* () {
 
 const ISSUE = {
   number: 5, title: "Fix: add() subtracts", url: "https://github.com/octo/demo/issues/5", author: { login: "ana" }, labels: [],
-  body: "### What happens\n\nadd(2, 3) returns -1.\n\n### What should happen\n\nadd(2, 3) returns 5.\n\n### Steps to reproduce\n\n_No response_\n\n### How often\n\nAlways",
+  body: "### What happens\n\nadd(2, 3) returns -1.\n\n### What should happen\n\nadd(2, 3) returns 5.\n\n### Steps to reproduce\n\n_No response_\n\n### How often\n\nAlways\n\n### Error output\n\n```text\nTypeError: add is broken\n```\n\n### Constraints\n\n```\nKeep the signature.\n```",
   comments: [{ author: { login: "octo" }, authorAssociation: "OWNER", body: "Keep the signature." }],
 };
 

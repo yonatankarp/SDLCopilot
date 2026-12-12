@@ -39,6 +39,8 @@ test("Blank, spec first: approve the spec and the plan, the ticket ends as an op
   await dialog.getByLabel("Intent").fill("add() subtracts; it should add.");
   await dialog.getByRole("button", { name: "Create ticket" }).click();
   await expect(dialog).toBeHidden(); // created: the dialog closes and the drawer opens on the ticket
+  // The repo has a package-lock.json: its dependencies are installed into the worktree before the agent starts.
+  await expect(page.locator(".item.setup").last()).toHaveText("Installed dependencies: npm ci --ignore-scripts --no-audit --no-fund");
 
   await page.getByRole("button", { name: "Approve and plan" }).click();
   await page.getByRole("button", { name: "Approve and build" }).click();
@@ -54,7 +56,7 @@ test("Blank, spec first: approve the spec and the plan, the ticket ends as an op
 
   // A follow-up resumes the session; its commits go to the same pull request.
   await page.getByLabel("Follow-up message").fill("[also] add sub() too.");
-  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.getByLabel("Follow-up message").press("Enter"); // Enter sends
   await expect(page.locator("#items")).toContainText("Pushed the new commits to the pull request.", { timeout: 20_000 });
 });
 
@@ -63,6 +65,14 @@ test("Request changes on the spec: the feedback goes back, and the revised spec 
   await dialog.getByRole("button", { name: "Blank" }).click();
   await dialog.getByLabel("Intent").fill("add() subtracts.");
   await dialog.getByRole("button", { name: "Create ticket" }).click();
+
+  // After a long spec, the feedback box is in view next to the buttons, without scrolling.
+  await expect(page.getByLabel("Spec feedback")).toBeInViewport();
+  // Sent back with no reason: the box asks for one, and nothing goes to the server.
+  page.on("dialog", (d) => { throw new Error(`Unexpected alert: ${d.message()}`); });
+  await page.getByRole("button", { name: "Request changes" }).click();
+  await expect(page.getByLabel("Spec feedback")).toBeFocused();
+  expect(await page.getByLabel("Spec feedback").evaluate((t: HTMLTextAreaElement) => t.validationMessage)).toBe("Say what to change");
 
   await page.getByLabel("Spec feedback").fill("Shorter, please");
   await page.getByRole("button", { name: "Request changes" }).click();
@@ -82,9 +92,16 @@ test("the agent's requests: approve a command, answer a question, and the build 
 
   await expect(page.locator(".item.request.decision")).toContainText("touch built.txt");
   await page.getByRole("button", { name: "Approve", exact: true }).click();
+  // One question at a time: picking a single choice moves on to the next one.
+  await expect(page.getByText("1 of 2 ·")).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "math.js" })).toBeHidden();
   await page.getByRole("radio", { name: "+" }).check();
+  await expect(page.getByText("2 of 2 ·")).toBeVisible();
+  await page.getByRole("checkbox", { name: "math.js" }).check(); // multi-select: checkboxes, more than one
+  await page.getByRole("checkbox", { name: "README.md" }).check();
   await page.getByRole("button", { name: "Send answers" }).click();
   await expect(page.locator("#items")).toContainText("→ +");
+  await expect(page.locator("#items")).toContainText("→ math.js, README.md");
   await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 });
 });
 
@@ -96,6 +113,17 @@ test("Cancel on a ticket waiting for you closes it", async ({ page }) => {
   await dialog.getByLabel("Intent").fill("add() subtracts.");
   await dialog.getByRole("button", { name: "Create ticket" }).click();
   await expect(page.getByRole("button", { name: "Approve and plan" })).toBeVisible();
+
+  // The board's swimlane for the repo: the card is in its "Needs you" column; folding the lane hides it, across a reload.
+  const lane = page.getByRole("region", { name: "demo" });
+  await expect(lane.getByRole("group", { name: /^Needs you: / })).toContainText(title);
+  await lane.getByRole("button", { name: /^demo/ }).click();
+  await expect(lane.getByRole("button", { name: /^demo/ })).toHaveAttribute("aria-expanded", "false");
+  await expect(card(page, title)).toBeHidden();
+  await page.reload();
+  await expect(card(page, title)).toBeHidden();
+  await page.getByRole("region", { name: "demo" }).getByRole("button", { name: /^demo/ }).click();
+  await card(page, title).click(); // the reload closed the drawer
 
   await page.getByRole("button", { name: "Cancel run" }).click();
   await expect(card(page, title)).toContainText("Cancelled");
@@ -136,7 +164,13 @@ test("from an issue: the Bug form is filled, the issue hears about it and gets t
   await expect(dialog.getByRole("button", { name: "Bug" })).toHaveAttribute("aria-pressed", "true");
   await expect(dialog.getByLabel("What happens")).toHaveValue("add(2, 3) returns -1.");
   await expect(dialog.getByLabel("How often")).toHaveValue("Always");
-  await dialog.getByRole("button", { name: "Create ticket" }).click();
+  await expect(dialog.getByLabel("Error output")).toHaveValue("TypeError: add is broken");
+  await expect(dialog.getByLabel("Constraints")).toHaveValue("```\nKeep the signature.\n```");
+  const [req] = await Promise.all([
+    page.waitForRequest((r) => r.url().endsWith("/api/tickets") && r.method() === "POST"),
+    dialog.getByRole("button", { name: "Create ticket" }).click(),
+  ]);
+  expect(req.postDataJSON().answers.logs).toBe("TypeError: add is broken");
   await expect(dialog).toBeHidden();
 
   await expect(page.getByRole("link", { name: "octo/demo#5 ↗" })).toBeVisible();
