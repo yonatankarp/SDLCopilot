@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxkcanly-ea53` |
-| Rounds | 4 |
+| Rounds | 5 |
 
 ## Round 1: passed
 
@@ -94,3 +94,14 @@ The rename, header change, default data folder, README, user guide, developer do
 ### Suggestions
 
 - **Link check skips docs/agentic/ although AC21 covers all Markdown** (`test/docs/docs.test.ts`): The link test filters out `docs/agentic/`. Past audit trails are out of scope for rewriting, so the exclusion may be on purpose. If so, a short comment saying why would stop a later reader from treating it as an AC21 gap. Otherwise, check those files as well.
+
+## Round 1: passed
+
+2026-12-12 18:01:29 UTC · strong (high), opus
+
+The change does what the spec and plan ask. The name, token header, default data folder, audit-commit author and prefix, ship and PR bodies, issue comment, label description, plugin description and Gradle comment all use SDLCopilot. The README is rebuilt with the badges and four committed screenshots, and the user guide, developer doc, upgrade note and design notes are in place. Tests cover each acceptance criterion. I found no blocking problems, only two small departures from the spec.
+
+### Suggestions
+
+- **Board screenshot alt text mentions a Running column that is empty in the image** (`README.md`): The alt text reads "tickets in Needs you, Running and Done columns". In the committed board.png, Running (like Queued and Stopped) shows "Nothing here". The tickets are in Needs you (2) and Done (1). R12 asks for alt text that describes what the image shows. A fix is to change it to something like "The board: tickets waiting in Needs you and one with an open PR in Done, with status pills".
+- **The old-name exemption also covers docs/guide/README.md, which R22 and AC11 don't list** (`test/docs/docs.test.ts`): The old-name test removes the phrase "Upgrading from Agentic SDLC Lab" from docs/guide/README.md as well as from README.md. R22 and AC11 allow the old name only in the design notes, the upgrade note, evals/results/ and docs/agentic/. The plan already accepted the one README link label as a deliberate exception, but a manual grep for AC11 will now also find the guide index. If that matters, label the guide-index link "Upgrading" (or "Upgrading from the previous name") and drop docs/guide/README.md from the exemption. The README exception can stay as the plan describes.
