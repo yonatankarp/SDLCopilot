@@ -17,6 +17,7 @@ const OLD_TITLE = ["Upgrading from Agentic", "SDLC Lab"].join(" ");
 
 test("relative links in Markdown point at existing files", () => {
   const broken: string[] = [];
+  // docs/agentic/ is skipped on purpose: past audit trails are not rewritten, so their links are not checked.
   for (const f of md().filter((f) => !f.startsWith("docs/agentic/"))) {
     for (const m of read(f).matchAll(/\]\(([^)\s]+)\)/g)) {
       const target = m[1];

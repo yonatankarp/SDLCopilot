@@ -12,7 +12,13 @@ Once, when you install it, and each time you start the server.
 
 **Requirements.** Node 24+ and git, on macOS, Linux or Windows (alpha).
 
-**Sandbox prerequisites.** Checks run in [Anthropic's sandbox runtime](https://github.com/anthropics/sandbox-runtime), which needs nothing extra on macOS; on Linux `bubblewrap`, `socat` and `ripgrep` (Ubuntu 24.04 also `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`; Ubuntu 26.04 fails in CI even with it, not yet diagnosed); on Windows a one-time `npx @anthropic-ai/sandbox-runtime windows-install --allow-loopback --skip-profile-grant` as admin. Without them the server says what's missing and doesn't start.
+**Sandbox prerequisites.** Checks run in [Anthropic's sandbox runtime](https://github.com/anthropics/sandbox-runtime). What it needs depends on your OS. Without it the server says what's missing and doesn't start.
+
+- **macOS:** nothing extra.
+- **Linux:** install `bubblewrap`, `socat` and `ripgrep`.
+  - Ubuntu 24.04 also needs `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`.
+  - Ubuntu 26.04 fails in CI even with it (not yet diagnosed).
+- **Windows (alpha):** once, as administrator, run `npx @anthropic-ai/sandbox-runtime windows-install --allow-loopback --skip-profile-grant`.
 
 **Authentication.** The SDK authenticates like Claude Code does: your `claude` login, or `ANTHROPIC_API_KEY`.
 

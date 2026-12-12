@@ -10,7 +10,10 @@ A local kanban board where Claude agents take each ticket through intent → spe
 
 - Node 24+ and git.
 - macOS, Linux or Windows (alpha).
-- Sandbox prerequisites for checks, which run in [Anthropic's sandbox runtime](https://github.com/anthropics/sandbox-runtime): nothing extra on macOS; on Linux `bubblewrap`, `socat` and `ripgrep` (Ubuntu 24.04 also `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`); on Windows a one-time `npx @anthropic-ai/sandbox-runtime windows-install --allow-loopback --skip-profile-grant` as admin. Without them the server says what's missing and doesn't start.
+- Sandbox prerequisites for checks, which run in [Anthropic's sandbox runtime](https://github.com/anthropics/sandbox-runtime). Without them the server says what's missing and doesn't start.
+  - macOS: nothing extra.
+  - Linux: `bubblewrap`, `socat` and `ripgrep` (Ubuntu 24.04 also `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`).
+  - Windows: once, as admin, `npx @anthropic-ai/sandbox-runtime windows-install --allow-loopback --skip-profile-grant`.
 - Claude authentication, like Claude Code: your `claude` login, or `ANTHROPIC_API_KEY`.
 
 ## Install and first start
