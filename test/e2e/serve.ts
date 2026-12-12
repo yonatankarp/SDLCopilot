@@ -50,7 +50,11 @@ const query: QueryFn = ({ prompt, options }) => (async function* () {
     const long = Array.from({ length: 40 }, (_, i) => `AC${i + 2}: add(${i}, 1) is ${i + 1}.`).join("\n\n");
     yield result({ spec: text.includes("Shorter, please") ? "## Problem\nadd() subtracts (revised)." : `## Problem\nadd() subtracts.\n\n## Acceptance criteria\nAC1: add(2, 3) is 5.\n\n${long}` }) as never;
   } else if ("plan" in props) yield result({ plan: "## Steps\n1. Use + in add().", checkCommand: "" }) as never;
-  else if ("findings" in props) yield result({ summary: "Matches the plan.", findings: [] }) as never;
+  else if ("findings" in props) {
+    // One row per acceptance criterion in the spec it was given: a skipped one would block (09d).
+    const criteria = [...new Set(text.match(/\bAC\d+\b/g) ?? [])].map((id) => ({ id, status: "met", evidence: "math.js" }));
+    yield result({ summary: "Matches the plan.", findings: [], criteria, tests: [] }) as never;
+  }
   else {
     const ask = (tool: string, input: Record<string, unknown>) => options.canUseTool!(tool, input, { signal: options.abortController!.signal } as never);
     if (text.includes("[asks]")) {

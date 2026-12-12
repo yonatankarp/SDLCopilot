@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { REVIEW_TOOLS } from "../../../src/features/review/index.ts";
+import { rowFindings } from "../../../src/features/review/prompts.ts";
 import { PASS, setup, msg, result, isReview, verdict, BLOCKING, SUGGESTION } from "../../lab.ts";
 
 test("a passing build is reviewed in a new session, read-only, on the review tier; no blocking findings: done", async () => {
@@ -84,4 +85,33 @@ test("a build that changed nothing isn't reviewed; a reviewer without a findings
   await failed;
   assert.match(broken.store.listItems("t-1").at(-1)!.text, /no findings list/);
   assert.ok(broken.runner.cancel("t-1"), "review_failed rests: it can be cancelled");
+});
+
+test("rowFindings: a criterion or planned test missing or changed blocks, and so does a criterion the review skipped", () => {
+  const spec = "## Acceptance criteria\nAC1: add(2, 3) is 5.\nAC2: add(-1, 1) is 0.\nAC3: docs/upgrading.md explains the rename (see AC1).";
+  const out = rowFindings(spec, {
+    summary: "Fine.", findings: [],
+    criteria: [{ id: "AC1", status: "met", evidence: "math.js add" }, { id: "AC3", status: "missing", evidence: "no docs/upgrading.md" }],
+    tests: [{ id: "test/upgrading.test.ts", status: "changed", evidence: "its assertion on the page was removed" }],
+  });
+  assert.deepEqual(out.map((f) => [f.severity, f.title]), [["blocking", "AC2 wasn't checked"], ["blocking", "AC3 is missing"], ["blocking", "test/upgrading.test.ts is changed"]]);
+  assert.deepEqual(rowFindings(undefined, { summary: "", findings: [] }), [], "no spec, no rows: nothing to hold it to");
+});
+
+test("a review that says 'nothing blocking' in prose still blocks on a missing criterion, and the build gets it to fix", async () => {
+  let reviews = 0;
+  const { store, runner, prompts, statusIs } = setup(async function* (o) {
+    if (!isReview(o)) return yield result(0.01);
+    // Ticket #27: the summary passed it; the row says what's missing.
+    yield msg({ type: "result", subtype: "success", result: "", total_cost_usd: 0.03, num_turns: 3, session_id: "s-review",
+      structured_output: { summary: "Nothing blocking.", findings: [], criteria: [{ id: "AC1", status: ++reviews === 1 ? "missing" : "met", evidence: "docs/upgrading.md" }], tests: [] } });
+  }, "build", { review: { maxRounds: 2, diff: () => "+x" } });
+  store.saveItem({ id: "spec-1", ticketId: "t-1", kind: "spec", text: "AC1: docs/upgrading.md explains the rename.", meta: { state: "approved" }, ts: 0 });
+  const done = statusIs("done");
+  runner.enqueue("t-1", "build");
+  await done;
+  assert.match(prompts[2], /1\. AC1 is missing\n   docs\/upgrading\.md/, "the fix run is told");
+  const rs = store.listItems("t-1").filter((i) => i.kind === "review");
+  assert.deepEqual(rs.map((r) => r.meta.blocking), [1, 0]);
+  assert.match(rs[0].text, /### Acceptance criteria\n\n- ✗ \*\*AC1\*\*: docs\/upgrading\.md/);
 });

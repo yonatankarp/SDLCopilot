@@ -116,6 +116,21 @@ The agent's sandbox can't write the worktree's git data (it lives in the repo's 
 - **The diff base.** The reviewer's diff runs from where the branch left its base. After the lab merges a newer `main` from GitHub while your checkout's `main` is behind, that point would be the old commit, and the reviewer would see main's new commits as the ticket's. `baseCommit` now also tries the base branch's upstream, and takes its merge base when it's newer.
 - **Tests on other systems.** You chose that a CI fix may change a test to run on another OS, but never what it checks. The prompt says so, and the reviewer now blocks "weakens a test" as a finding.
 
+## Part d: the review checks every criterion
+
+Auto-merge (part c) means the review is the last reader before `main`. In #27 the first review said "nothing blocking", while the build had dropped a page the spec required (R19, AC23) and the test for it, to get its own old-name test to pass. Your PR comments caught it four hours later.
+
+A review in prose summarizes; it doesn't enumerate. So the review's output now has two lists besides its findings: `criteria`, one row per acceptance criterion in the spec, and `tests`, one row per test the plan names. Each row is `met`, `missing` or `changed` (there, but doing less or something else), with where in the change the reviewer found it. The prompt asks for them first, before any opinion.
+
+Then code decides, as in the plan check (`rowFindings` in `review/prompts.ts`):
+
+- **Every row that isn't `met`** becomes a blocking finding, and goes back to the build with the rest.
+- **Every `ACn` in the spec without a row** becomes a blocking finding too: "AC23 wasn't checked". This is the part the model can't talk its way past. The ids come from the spec's text with a regular expression, not from the model.
+
+A reviewer's summary can still say "Nothing blocking". The ticket doesn't go by it. The unit test reproduces #27: a prose pass and a `missing` row, which now goes back to the build and comes back fixed.
+
+In Kotlin terms: the model fills in a data class; the verdict is a pure function over it plus a fact taken from the spec by code, which the model never sees as a field it could leave out.
+
 ## Still waiting for you
 
 - **The spec.** That's the decision step 09 leaves with you on purpose.
