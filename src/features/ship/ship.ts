@@ -4,6 +4,7 @@ import path from "node:path";
 import type { Core } from "../../core/feature.ts";
 import type { Ticket } from "../../core/store.ts";
 import { type Gh, githubOrigin, labGit } from "../../core/git.ts";
+import { checksOf, ciFixPrompt, commentsPrompt, conflictPrompt, jobId, newComments, PR_FIELDS, prRef, type Comment, type PrView } from "./watch.ts";
 
 /**
  * Step 05: a finished ticket leaves the lab. A repo whose origin is on GitHub gets a pull request, opened on its own
@@ -18,6 +19,8 @@ export interface ShipDeps {
   gh: Gh;
   /** The ticket's change without the audit trail (reviewDiff): empty means there's nothing to ship. */
   diff: (t: Ticket) => string;
+  /** Agent runs the lab starts for an open PR (CI, comments, conflicts) since your last message; then it waits for you. */
+  maxPrRuns?: number;
 }
 
 const message = (e: unknown) => String((e as { stderr?: string }).stderr || (e instanceof Error ? e.message : e)).trim();
@@ -53,6 +56,7 @@ export function decisions(items: { kind: string; text: string }[]): string {
 
 export function createShipper(deps: ShipDeps) {
   const { core } = deps;
+  let polling = false;
   const { store, addItem } = core;
   /** The issue the ticket came from, when the issues feature is installed: the PR closes it and tells it. */
   const issues = () => core.feature<{ prNote: (t: Ticket) => string | undefined; prOpened: (t: Ticket, url: string) => void }>("issues");
@@ -71,6 +75,13 @@ export function createShipper(deps: ShipDeps) {
   function commitWork(t: ShipTicket): void {
     const git = labGit(t.worktree);
     git("add", "-A");
+    if (merging(t)) {
+      // A merge of the base branch the agent resolved (09c): commit it, unless a conflict marker is left.
+      // An added line that is a marker (`+<<<<<<< HEAD`): the agent left one.
+      if (/^\+[<>=]{7}( |$)/m.test(git("diff", "--cached", "HEAD"))) throw new Error("Conflict markers are left in the merge: resolve them, then send a message");
+      git("commit", "--no-verify", "--no-edit");
+      return;
+    }
     if (!git("diff", "--cached", "--name-only").trim()) return;
     const dir = trail(t);
     git("commit", "--no-verify", "-m", `${t.title}\n\nWritten by agents in ${PRODUCT_NAME} (ticket ${t.id}).${dir ? ` Spec, plan, checks and review: ${dir}/` : ""}`);
@@ -136,6 +147,135 @@ export function createShipper(deps: ShipDeps) {
     setStatus(t.id, "merged");
   }
 
+  /** A merge in progress in the worktree (the lab's merge of the base branch, waiting for the agent). */
+  function merging(t: ShipTicket): boolean {
+    try {
+      labGit(t.worktree)("rev-parse", "-q", "--verify", "MERGE_HEAD");
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** What the lab did or found on the PR, as a ship card; `watch` marks what it acted on, so a poll doesn't repeat it. */
+  const note = (t: ShipTicket, text: string, watch: Record<string, unknown> = {}) => addItem(t.id, { kind: "ship", text, meta: { url: t.prUrl, ...watch } });
+  const watched = (t: ShipTicket) => store.listItems(t.id).filter((i) => i.kind === "ship" && i.meta.watch);
+
+  /** Runs the lab started for the PR since your last message: past maxPrRuns it waits for you. */
+  function runsLeft(t: ShipTicket): boolean {
+    const items = store.listItems(t.id);
+    const since = items.findLastIndex((i) => i.kind === "user");
+    return items.slice(since + 1).filter((i) => i.kind === "ship" && i.meta.run).length < (deps.maxPrRuns ?? 3);
+  }
+
+  /** An agent run for the PR: from pr_open, like your follow-up; it ends in done → checks, review, push. */
+  function run(t: ShipTicket, prompt: string, label: string, text: string, watch: Record<string, unknown>): void {
+    if (!runsLeft(t)) {
+      note(t, `${text} The lab has started ${deps.maxPrRuns ?? 3} runs for this pull request since your last message, so it waits for you.`, watch);
+      return void setStatus(t.id, "pr_needs_you");
+    }
+    note(t, text, { ...watch, run: true });
+    core.enqueue(t.id, prompt, { resume: true, label });
+  }
+
+  /**
+   * Step 09c: one open PR, read from GitHub, and the first thing it needs. Merged or closed: clean up. Conflicting or
+   * behind: merge the base branch (a conflict goes to the agent). CI failed or new comments: a fix run. All green:
+   * merge it. Each await can find the ticket moved on (your follow-up started): then it does nothing.
+   */
+  async function watch(t: ShipTicket): Promise<void> {
+    const gh = (args: string[]) => deps.gh(args, t.repo);
+    const view = JSON.parse(await gh(["pr", "view", t.prUrl!, "--json", PR_FIELDS])) as PrView;
+    const still = () => store.getTicket(t.id)?.status === "pr_open";
+    if (!still()) return; // a follow-up started while gh answered: its worktree is in use
+    if (view.state === "MERGED" || view.state === "CLOSED") return closed(t, view.state === "MERGED");
+    if (view.mergeable === "UNKNOWN") return; // GitHub is still working it out (just after a push)
+
+    if (view.mergeStateStatus === "DIRTY" || view.mergeStateStatus === "BEHIND") return updateBranch(t, view.baseRefName);
+
+    // Your comments first: they may say what to do about the rest.
+    const ref = prRef(t.prUrl!);
+    const lines = ref ? (JSON.parse(await gh(["api", `repos/${ref.owner}/${ref.name}/pulls/${ref.number}/comments`])) as Comment[]) : [];
+    const seen = new Set(watched(t).flatMap((i) => (i.meta.comments as string[] | undefined) ?? []));
+    const comments = newComments(view, lines, seen);
+    if (!still()) return;
+    if (comments.length) {
+      const n = comments.length;
+      return run(t, commentsPrompt(comments), "PR comments", `${n} new review comment${n === 1 ? "" : "s"}: the agent addresses ${n === 1 ? "it" : "them"}.`, { watch: "comments", comments: comments.map((c) => String(c.id)) });
+    }
+
+    const checks = checksOf(view.statusCheckRollup);
+    if (checks.state === "pending" || checks.state === "none") return; // no CI: the lab never merges, you do
+    const sha = view.headRefOid;
+    if (checks.state === "failed") {
+      if (watched(t).some((i) => i.meta.watch === "ci" && i.meta.sha === sha)) {
+        // A fix run for this commit ended without a new commit: another would do the same.
+        if (watched(t).some((i) => i.meta.watch === "stuck" && i.meta.sha === sha)) return;
+        note(t, "CI still fails on the same commit: the last fix pushed nothing new.", { watch: "stuck", sha });
+        return void setStatus(t.id, "pr_needs_you");
+      }
+      const failed = await Promise.all(checks.failed.map(async (c) => {
+        const id = jobId(c);
+        const log = id ? await gh(["run", "view", "--job", id, "--log-failed"]).catch((e) => `(Could not read the log: ${message(e)})`) : "(Not a GitHub Actions job: no log.)";
+        return { name: c.name ?? c.context ?? "check", log: log.slice(-12_000) };
+      }));
+      if (!still()) return;
+      return run(t, ciFixPrompt(failed), "fix CI", `CI failed (${failed.map((f) => f.name).join(", ")}): the agent fixes it.`, { watch: "ci", sha });
+    }
+
+    if (view.isDraft || view.mergeable !== "MERGEABLE") return; // a draft is yours to hold
+    try {
+      // Only the commit whose checks passed: a push in between fails it.
+      await gh(["pr", "merge", t.prUrl!, "--merge", "--match-head-commit", sha]);
+    } catch (e) {
+      if (watched(t).some((i) => i.meta.watch === "merge" && i.meta.sha === sha)) return;
+      note(t, `Could not merge the pull request: ${message(e)}`, { watch: "merge", sha });
+      return void setStatus(t.id, "pr_needs_you");
+    }
+    note(t, "CI passed and the review passed: the lab merged the pull request.", { watch: "merged", sha });
+    return closed(t, true);
+  }
+
+  /** Merge the PR's base branch into the ticket's: a clean merge is pushed, a conflict goes to the agent. */
+  async function updateBranch(t: ShipTicket, base: string): Promise<void> {
+    const git = labGit(t.worktree);
+    try {
+      git("fetch", "origin", base);
+      git("merge", "--no-edit", "-m", `Merge origin/${base} into ${t.branch}`, `origin/${base}`);
+    } catch {
+      const files = git("diff", "--name-only", "--diff-filter=U").trim().split("\n").filter(Boolean);
+      if (!files.length) {
+        try {
+          git("merge", "--abort");
+        } catch {}
+        note(t, `Could not merge ${base} into the branch.`, { watch: "conflict" });
+        return void setStatus(t.id, "pr_needs_you");
+      }
+      return run(t, conflictPrompt(base, files), "resolve conflicts", `Merging ${base} conflicted in ${files.length} file${files.length === 1 ? "" : "s"}: the agent resolves ${files.length === 1 ? "it" : "them"}.`, { watch: "conflict" });
+    }
+    note(t, `Merged ${base} into the branch to keep the pull request up to date.`, { watch: "update" });
+    setStatus(t.id, "shipping");
+    await pushToGitHub(t);
+  }
+
+  /** Merged or closed on GitHub: the worktree goes; once merged, the branch too (its work is in the base branch). */
+  function closed(t: ShipTicket, merged: boolean): void {
+    try {
+      removeWorktree(t);
+    } catch (e) {
+      return void addItem(t.id, { kind: "error", text: `Could not remove the worktree: ${message(e)}`, meta: {} });
+    }
+    if (merged) {
+      for (const args of [["push", "--no-verify", "origin", "--delete", t.branch], ["branch", "-D", t.branch]]) {
+        try {
+          labGit(t.repo)(...args);
+        } catch {} // already gone (GitHub deleted it, or you did)
+      }
+    }
+    addItem(t.id, { kind: "ship", text: merged ? "The pull request was merged; the worktree and the branch are removed." : "The pull request was closed without merging; the worktree is removed (the branch stays).", meta: { url: t.prUrl } });
+    setStatus(t.id, merged ? "merged" : "pr_closed");
+  }
+
   /** The branch stays: it holds the work and its audit trail. */
   function removeWorktree(t: ShipTicket): void {
     if (fs.existsSync(t.worktree)) labGit(t.repo)("worktree", "remove", "--force", t.worktree);
@@ -168,25 +308,16 @@ export function createShipper(deps: ShipDeps) {
       await pushToGitHub(t);
     },
 
-    /** Open PRs merged or closed on GitHub: remove their worktrees. */
+    /** Every open PR, one after another: what it needs (watch). One poll at a time. */
     async poll(): Promise<void> {
-      for (const t of store.listTickets().filter((x) => x.status === "pr_open").map((x) => ticket(x.id)!).filter((x) => x.prUrl)) {
-        let state: string;
-        try {
-          state = (await deps.gh(["pr", "view", t.prUrl!, "--json", "state", "--jq", ".state"], t.repo)).trim();
-        } catch {
-          continue; // offline or gh logged out: try again next time
+      if (polling) return;
+      polling = true;
+      try {
+        for (const t of store.listTickets().filter((x) => x.status === "pr_open").map((x) => ticket(x.id)!).filter((x) => x.prUrl)) {
+          await watch(t).catch((e) => console.error(`Watching ${t.prUrl}: ${message(e)}`)); // offline or gh logged out: next time
         }
-        if (state !== "MERGED" && state !== "CLOSED") continue;
-        if (store.getTicket(t.id)?.status !== "pr_open") continue; // a follow-up started while gh answered: its worktree is in use
-        try {
-          removeWorktree(t);
-        } catch (e) {
-          addItem(t.id, { kind: "error", text: `Could not remove the worktree: ${message(e)}`, meta: {} });
-          continue;
-        }
-        addItem(t.id, { kind: "ship", text: state === "MERGED" ? "The pull request was merged; the worktree is removed." : "The pull request was closed without merging; the worktree is removed (the branch stays).", meta: { url: t.prUrl } });
-        setStatus(t.id, state === "MERGED" ? "merged" : "pr_closed");
+      } finally {
+        polling = false;
       }
     },
   };

@@ -48,7 +48,7 @@ export function reviewPrompt(h: Handoff, diff: string, checkCommand: string): st
   const checks = checkCommand ? `The agreed checks (\`${checkCommand}\`) pass.` : "No automatic checks were agreed for this ticket.";
   return `You are reviewing a change before it counts as done. You did not write it. Compare it with the ${source} and the plan below, read the surrounding code where you need to, and report findings. You can't change anything.
 
-Blocking: the change misses or breaks something the ${source} requires (an acceptance criterion, an error case), departs from the plan without reason, has a bug or a security problem, or lacks a test the plan named. Suggestion: anything that would be better but isn't wrong. No findings is a fine answer: don't invent problems, and don't report style the codebase doesn't already follow.
+Blocking: the change misses or breaks something the ${source} requires (an acceptance criterion, an error case), departs from the plan without reason, has a bug or a security problem, lacks a test the plan named, or weakens a test: a test may change how it runs (paths, line endings, platform), never what it checks. Suggestion: anything that would be better but isn't wrong. No findings is a fine answer: don't invent problems, and don't report style the codebase doesn't already follow.
 
 ${checks}
 

@@ -50,11 +50,9 @@ export function isSafeNetwork(command: string): boolean {
   const only = (allowed: string[]) => flags.every((f) => allowed.includes(f));
   const branch = (b: string | undefined) => b === undefined || /^[A-Za-z0-9_][\w./-]*$/.test(b); // no `:` or `+`: it can't write a ref
   if (cmd === "git") {
-    // Only origin: a path or URL as the remote would fetch from somewhere else.
-    if (sub === "fetch") return only(["--prune", "-p", "--quiet", "-q", "--no-tags"]) && args.length <= 2 && (!args.length || args[0] === "origin") && branch(args[1]);
-    if (sub === "pull") return only(["--no-edit", "--quiet", "-q", "--no-rebase", "--ff-only"]) && args.length <= 2 && (!args.length || args[0] === "origin") && branch(args[1]);
-    if (sub === "merge") return only(["--no-edit", "--quiet", "-q", "--no-ff", "--ff-only", "--abort"]) && args.length <= 1 && (!args.length || /^origin\/[A-Za-z0-9_][\w./-]*$/.test(args[0]));
-    return false;
+    // Only origin: a path or URL as the remote would fetch from somewhere else. No merge or pull: the lab merges
+    // the base branch itself (09c); an agent's merge could bring in any branch, another ticket's tests included.
+    return sub === "fetch" && only(["--prune", "-p", "--quiet", "-q", "--no-tags"]) && args.length <= 2 && (!args.length || args[0] === "origin") && branch(args[1]);
   }
   if (cmd === "gh") {
     // The ticket's own PR's checks (no number: the PR of the branch it's on), and CI runs, on this repo only (no
@@ -69,7 +67,7 @@ export function isSafeNetwork(command: string): boolean {
 }
 
 /** What the build is told about them. */
-export const SAFE_NETWORK_HINT = "Outside the sandbox, these run without asking, each as a single command (no pipes, `;`, `&&` or redirects): `git fetch origin [branch]`, `git pull origin [branch]`, `git merge origin/<branch>`, `gh pr checks` (no number: this branch's PR), and `gh run list|view` (filter with --json/--jq). Anything else outside the sandbox asks the human, who may be away for hours.";
+export const SAFE_NETWORK_HINT = "Outside the sandbox, these run without asking, each as a single command (no pipes, `;`, `&&` or redirects): `git fetch origin [branch]`, `gh pr checks` (no number: this branch's PR), and `gh run list|view` (filter with --json/--jq). Anything else outside the sandbox asks the human, who may be away for hours.";
 
 /**
  * A command's words, or null if it uses any shell syntax: operators, redirects, expansions, globs, `~`, newlines.

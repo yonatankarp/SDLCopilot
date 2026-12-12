@@ -1,0 +1,106 @@
+/**
+ * Step 09c: what an open PR needs, read from GitHub. Pure functions over `gh pr view --json` and the line comments
+ * (`gh api …/pulls/N/comments`), so the rules are testable without GitHub; ship.ts acts on them.
+ */
+
+/** One entry of statusCheckRollup: a GitHub Actions job (CheckRun) or a commit status (StatusContext). */
+export interface Check {
+  __typename?: string;
+  name?: string;
+  context?: string;
+  status?: string;
+  conclusion?: string;
+  state?: string;
+  detailsUrl?: string;
+  targetUrl?: string;
+}
+interface Author {
+  login?: string;
+}
+export interface Comment {
+  id: string | number;
+  author?: Author;
+  user?: Author;
+  authorAssociation?: string;
+  author_association?: string;
+  body?: string;
+  path?: string;
+  line?: number | null;
+  diff_hunk?: string;
+  state?: string;
+}
+export interface PrView {
+  state: string;
+  isDraft: boolean;
+  mergeable: string;
+  mergeStateStatus: string;
+  headRefOid: string;
+  baseRefName: string;
+  statusCheckRollup: Check[];
+  comments: Comment[];
+  reviews: Comment[];
+}
+
+export const PR_FIELDS = "state,isDraft,mergeable,mergeStateStatus,headRefOid,baseRefName,statusCheckRollup,comments,reviews";
+
+/** Comments the agent may act on: people with write access, like the issues feature's (anyone can comment). */
+const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
+
+const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
+
+/** Where the checks stand on the PR's head commit. "none": no checks at all (then the lab never merges). */
+export function checksOf(rollup: Check[]): { state: "none" | "pending" | "failed" | "passed"; failed: Check[] } {
+  if (!rollup.length) return { state: "none", failed: [] };
+  const done = (c: Check) => (c.__typename === "StatusContext" ? !["PENDING", "EXPECTED"].includes(c.state ?? "") : c.status === "COMPLETED");
+  const ok = (c: Check) => PASSED.has((c.__typename === "StatusContext" ? c.state : c.conclusion) ?? "");
+  const failed = rollup.filter((c) => done(c) && !ok(c));
+  if (rollup.some((c) => !done(c))) return { state: "pending", failed };
+  return { state: failed.length ? "failed" : "passed", failed };
+}
+
+/** A GitHub Actions job's id from its URL (…/actions/runs/1/job/2): its log is `gh run view --job 2 --log-failed`. */
+export const jobId = (c: Check): string | undefined => /\/actions\/runs\/\d+\/job(?:s)?\/(\d+)/.exec(c.detailsUrl ?? c.targetUrl ?? "")?.[1];
+
+/** New comments with something to say, from trusted people, not bots: PR comments, review bodies, line comments. */
+export function newComments(view: PrView, lines: Comment[], seen: Set<string>): Comment[] {
+  return [...view.comments, ...view.reviews, ...lines].filter((c) => {
+    const who = c.author?.login ?? c.user?.login ?? "";
+    return !seen.has(String(c.id)) && (c.body ?? "").trim() && TRUSTED.has(c.authorAssociation ?? c.author_association ?? "") && !who.endsWith("[bot]");
+  });
+}
+
+/** owner, name and number of a PR's URL. */
+export function prRef(url: string): { owner: string; name: string; number: string } | null {
+  const m = /^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/.exec(url);
+  return m && { owner: m[1], name: m[2], number: m[3] };
+}
+
+export function ciFixPrompt(failed: { name: string; log: string }[]): string {
+  const logs = failed.map((f) => `<job name="${f.name.replace(/"/g, "'")}">\n${f.log}\n</job>`).join("\n\n");
+  return `The pull request's CI failed. The end of each failed job's log is below. Fix the cause, then summarize what you changed.
+
+CI may run on other operating systems than yours (Windows, Linux, macOS). A test may need to change to work there (paths, line endings, shells, timing), but never what it checks: keep its assertions and inputs, and name every test change in your summary. Your commits are pushed to the same pull request.
+
+${logs}`;
+}
+
+export function commentsPrompt(comments: Comment[]): string {
+  const list = comments.map((c) => {
+    const where = c.path ? ` on \`${c.path}\`${c.line ? ` line ${c.line}` : ""}` : "";
+    const hunk = c.diff_hunk ? `\n  The code it's on:\n  \`\`\`diff\n${c.diff_hunk}\n  \`\`\`` : "";
+    return `- ${c.author?.login ?? c.user?.login ?? "someone"}${where}:\n  ${(c.body ?? "").trim().replace(/\n/g, "\n  ")}${hunk}`;
+  }).join("\n");
+  return `New review comments on the pull request, from people with write access to the repository:
+
+${list}
+
+Address each one, then summarize what you changed, comment by comment. If you disagree with one, don't change code for it: say why. Your commits are pushed to the same pull request.`;
+}
+
+export function conflictPrompt(base: string, files: string[]): string {
+  return `The lab merged \`${base}\` into your branch to keep the pull request up to date, and it conflicted in:
+
+${files.map((f) => `- \`${f}\``).join("\n")}
+
+Resolve each conflict in the files: keep what both sides meant (your change, and what \`${base}\` changed since), and remove every conflict marker. Don't run git to add, commit or abort: the lab commits the merge when you're done. Then summarize how you resolved each file.`;
+}
