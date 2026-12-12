@@ -9,7 +9,8 @@ const files = () =>
   execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8" })
     .split("\n").filter((f) => f && fs.existsSync(path.join(root, f)));
 const md = () => files().filter((f) => f.endsWith(".md"));
-const read = (f: string) => fs.readFileSync(path.join(root, f), "utf8");
+// CRLF-normalised: git on Windows checks files out with \r\n.
+const read = (f: string) => fs.readFileSync(path.join(root, f), "utf8").replace(/\r\n/g, "\n");
 
 // Built from parts so this file doesn't match itself.
 const OLD = [["agentic", "sdlc", "lab"].join("-"), ["agentic", "sdlc", "lab"].join(" "), ["agentic", "lab"].join("-")];
