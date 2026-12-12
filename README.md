@@ -4,7 +4,7 @@
 
 A local kanban board where Claude agents take each ticket through intent → spec → plan → build → checks → review → ship. You approve at the gates: the spec, the plan, and anything the agent asks to run.
 
-![The board: tickets in Needs you, Running and Done columns with status pills](docs/images/board.png)
+![The board: tickets in Needs you and In review columns with status pills](docs/images/board.png)
 
 ## Requirements
 

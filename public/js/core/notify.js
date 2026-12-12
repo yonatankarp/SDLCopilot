@@ -6,6 +6,7 @@ import { state, status } from "./state.js";
 // permission only from a click, so the header offers the button until you've answered.
 
 const NAME = document.title;
+const SETTLE_MS = 5000;
 const needsYou = (t) => t && status(t).column === "Needs you";
 
 /** The tab title: "(2) SDLCopilot" while two tickets need you. */
@@ -17,6 +18,18 @@ export function updateTitle() {
 /** A ticket's update arrived: notify if it just started waiting for you and you're looking elsewhere. */
 export function notifyIfWaiting(before, t, open) {
   if (!needsYou(t) || needsYou(before) || !document.hidden || globalThis.Notification?.permission !== "granted") return;
+  if (t.status === "done") {
+    // A GitHub ticket turns done into shipping at once: wait, and only tell you if it is still waiting.
+    setTimeout(() => {
+      const now = state.tickets.get(t.id);
+      if (needsYou(now) && document.hidden) show(now, open);
+    }, SETTLE_MS);
+    return;
+  }
+  show(t, open);
+}
+
+function show(t, open) {
   const n = new Notification(`${status(t).label}: ${t.title}`, { body: "A ticket needs you.", tag: t.id });
   n.onclick = () => (window.focus(), open(t.id), n.close());
 }

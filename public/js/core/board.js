@@ -30,12 +30,22 @@ const fold = (repo) => {
   renderBoard();
 };
 
+/** Who acts next, from the column the ticket is in. */
+export function nextActor(t) {
+  const column = status(t).column;
+  if (column === "Needs you") return "Next: you";
+  if (column === "Queued" || column === "Running") return "Next: the lab";
+  if (column === "In review") return "Next: GitHub review";
+  return "";
+}
+
 function card(t) {
   const c = el(
     "div",
     { className: `card${t.id === state.selectedId ? " selected" : ""}`, tabIndex: 0, role: "button" },
     el("div", {}, pill(t)),
     el("div", { className: "title" }, t.title),
+    ...(nextActor(t) ? [el("div", { className: "next" }, nextActor(t))] : []),
     el("div", { className: "meta" }, steps(t), ago(t.createdAt), el("span", { className: "cost" }, money(t.costUsd))),
   );
   c.onclick = () => select(t.id);

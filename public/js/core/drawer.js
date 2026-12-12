@@ -1,4 +1,4 @@
-import { pill, renderBoard } from "./board.js";
+import { nextActor, pill, renderBoard } from "./board.js";
 import { $, api, el, money, report } from "./dom.js";
 import { md } from "./markdown.js";
 import { repoName, state, status } from "./state.js";
@@ -55,7 +55,7 @@ export function renderHead() {
   if (!t) return;
   $("d-title").textContent = t.title;
   const m = t.models[t.phase];
-  $("d-sub").replaceChildren(pill(t), el("span", { title: t.repo }, repoName(t.repo)), el("code", { title: "Branch" }, t.branch),
+  $("d-sub").replaceChildren(pill(t), ...(nextActor(t) ? [el("span", { className: "next" }, nextActor(t))] : []), el("span", { title: t.repo }, repoName(t.repo)), el("code", { title: "Branch" }, t.branch),
     el("span", {}, `${t.phase} · ${m.tier} (${m.model})`), el("span", { className: "cost" }, money(t.costUsd)));
   $("d-actions").replaceChildren(...heads.flatMap((h) => h(t)));
   $("d-cancel").hidden = !status(t).cancellable;
@@ -88,7 +88,9 @@ function renderConversation() {
   const keys = shown.filter((_, i) => pinned.includes(nodes[i])).map((it) => it.id);
   // Waiting for you with nothing to approve (checks or review failed): say what you can do.
   if (!pinned.length && t && status(t).column === "Needs you" && status(t).followUp) {
-    pinned.push(el("div", { className: "decision hint" }, el("strong", {}, status(t).label), " · reply below to send the agent back to work, or cancel."));
+    const ready = status(t).shippable && !status(t).cancellable;
+    pinned.push(el("div", { className: "decision hint" }, el("strong", {}, status(t).label),
+      ready ? " · check Changes, then use the button above, or reply below to ask for more." : " · reply below to send the agent back to work, or cancel."));
     keys.push(`hint:${t.id}:${t.status}`);
   }
   box.replaceChildren(...nodes.filter((n) => !pinned.includes(n)));

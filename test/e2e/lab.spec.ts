@@ -45,6 +45,8 @@ test("Blank, spec first: approve the spec and the plan, the ticket ends as an op
   await page.getByRole("button", { name: "Approve and plan" }).click();
   await page.getByRole("button", { name: "Approve and build" }).click();
   await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 });
+  await expect(page.getByRole("region", { name: "demo" }).getByRole("group", { name: /^In review: / })).toContainText(title);
+  await expect(page.locator(".board-head h2")).toHaveText([/^Queued/, /^Running/, /^Needs you/, /^In review/, /^Done/, /^Stopped/]);
   await expect(page.getByRole("link", { name: "Pull request ↗" })).toHaveAttribute("href", "https://github.com/octo/demo/pull/1");
 
   // The change, loaded when opened; the Debug tab's record of the runs.
@@ -123,6 +125,7 @@ test("Cancel on a ticket waiting for you closes it", async ({ page }) => {
   // The board's swimlane for the repo: the card is in its "Needs you" column; folding the lane hides it, across a reload.
   const lane = page.getByRole("region", { name: "demo" });
   await expect(lane.getByRole("group", { name: /^Needs you: / })).toContainText(title);
+  await expect(card(page, title)).toContainText("Next: you");
   await lane.getByRole("button", { name: /^demo/ }).click();
   await expect(lane.getByRole("button", { name: /^demo/ })).toHaveAttribute("aria-expanded", "false");
   await expect(card(page, title)).toBeHidden();
@@ -144,6 +147,9 @@ test("accessibility: the board, the dialog and the drawer pass axe's WCAG A/AA r
   await dialog.getByLabel("Intent").fill("add() subtracts.");
   await dialog.getByRole("button", { name: "Create ticket" }).click();
   await expect(page.getByRole("button", { name: "Approve and plan" })).toBeVisible();
+  expect(await scan("#board")).toEqual([]);
+  expect(await scan("#drawer")).toEqual([]);
+  await page.emulateMedia({ colorScheme: "dark" });
   expect(await scan("#board")).toEqual([]);
   expect(await scan("#drawer")).toEqual([]);
 });

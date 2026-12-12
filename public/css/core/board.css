@@ -10,7 +10,7 @@ header select { min-width: 180px; }
 
 /* Swimlanes: one per repo, the status columns across; the board scrolls (both ways), the column titles stay on top. */
 #board { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--space-5) var(--space-5); }
-.lane-row { display: grid; grid-template-columns: repeat(5, minmax(232px, 1fr)); gap: var(--space-4); min-width: min-content; }
+.lane-row { display: grid; grid-template-columns: repeat(6, minmax(216px, 1fr)); gap: var(--space-4); min-width: min-content; }
 .board-head { position: sticky; top: 0; z-index: 1; padding: var(--space-4) 0 var(--space-2); background: var(--bg); }
 .board-head h2 {
   display: flex; align-items: center; gap: var(--space-2); margin: 0 2px;
@@ -18,7 +18,7 @@ header select { min-width: 180px; }
 }
 .count { min-width: 20px; padding: 0 6px; border-radius: var(--r-pill); background: var(--fill); font-size: var(--text-xs); text-align: center; color: var(--label-2); }
 .board-head h2.col-needs { color: var(--tone-attention); }
-.board-head h2.col-needs .count:not(:empty) { background: var(--tone-attention); color: #fff; }
+.board-head h2.col-needs .count:not(:empty) { background: var(--tone-attention); color: var(--on-tone); }
 
 .lane { padding: var(--space-2) 0 var(--space-3); border-top: .5px solid var(--separator); }
 .lane h3 { margin: 0 0 var(--space-2); font-size: var(--text-md); }
@@ -37,7 +37,7 @@ header select { min-width: 180px; }
   background: var(--surface); border-radius: var(--r-md); box-shadow: var(--shadow); cursor: pointer;
   transition: transform .12s ease, box-shadow .12s ease;
 }
-.card:hover { box-shadow: 0 4px 14px rgb(0 0 0 / .08), var(--shadow); }
+.card:hover { box-shadow: var(--shadow-hover); }
 .card.selected { box-shadow: 0 0 0 2px var(--accent); }
 .card .title { font-weight: 600; line-height: 1.35; }
 .card .meta { display: flex; align-items: center; gap: var(--space-2); color: var(--label-2); font-size: var(--text-sm); }

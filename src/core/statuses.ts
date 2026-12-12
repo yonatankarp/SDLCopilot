@@ -26,7 +26,7 @@ export interface StatusInfo {
   [flag: string]: unknown;
 }
 
-export const COLUMNS = ["Queued", "Running", "Needs you", "Done", "Stopped"] as const;
+export const COLUMNS = ["Queued", "Running", "Needs you", "In review", "Done", "Stopped"] as const;
 
 type Flags = Partial<Omit<StatusInfo, "column" | "label" | "tone">>;
 /** A status: its column, label and tone, then only the flags that are true. */
