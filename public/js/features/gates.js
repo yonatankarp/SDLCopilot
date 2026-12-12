@@ -17,7 +17,8 @@ function renderDoc(it) {
   const box = el("div", { className: `item ${it.kind}` }, el("strong", {}, isPlan ? "Plan" : "Spec"), ` (${docState.replace("_", " ")})\n\n`, md(it.text));
   if (feedback) box.append(`\n\nReviewer: ${feedback}`);
   const command = it.meta.checkCommand ?? "";
-  if (docState !== "pending" || state.tickets.get(it.ticketId)?.status !== `${it.kind}_review`) {
+  // "checking": the plan check had it, then handed it to you (it flagged something or failed).
+  if (!["pending", "checking"].includes(docState) || state.tickets.get(it.ticketId)?.status !== `${it.kind}_review`) {
     if (isPlan) box.append("\n\n", el("strong", {}, "Checks: "), command ? el("code", {}, command) : "none");
     return box;
   }
@@ -46,3 +47,10 @@ function renderDoc(it) {
 // The document repeats the agent's last message: the conversation shows it once, as the document.
 registerItem("spec", renderDoc, { repeatsAssistant: true });
 registerItem("plan", renderDoc, { repeatsAssistant: true });
+
+// The plan check (step 09): approved the plan for you, or handed it to you with what it found.
+registerItem("plancheck", (it) => {
+  if (it.meta.approved) return el("div", { className: "item plancheck pass" }, it.text);
+  const verdict = it.meta.passed ? "Plan check: passed" : "Plan check: needs you";
+  return el("div", { className: `item plancheck ${it.meta.passed ? "pass" : "fail"}` }, el("strong", {}, verdict), md(it.text));
+});

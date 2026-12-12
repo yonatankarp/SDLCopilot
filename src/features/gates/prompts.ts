@@ -121,7 +121,7 @@ export function buildPrompt(note: string, checkCommand: string, h: Handoff): str
     ? `When you finish, the server runs the agreed checks (\`${checkCommand}\`) and sends you any failures. You don't need to run them yourself.`
     : "No automatic checks were agreed for this ticket.";
   const source = h.spec ? "spec" : "request";
-  const base = `Implement this approved plan, then summarize what you changed. The ${source} and the plan below are everything decided so far: follow the plan. Where it leaves something open, take the simplest choice that meets the ${source}, and name it in your summary.
+  const base = `Implement this approved plan, then summarize what you changed. The ${source} and the plan below are everything decided so far: follow the plan. Where it leaves something open, take the choice most consistent with the ${source} and the plan; nobody is there to ask. End your summary with a "Decided without you" section listing each such choice in one line (or "none"): it goes into the pull request.
 
 <${source}>
 ${h.spec ?? h.request}
@@ -140,4 +140,67 @@ export function handoff(store: Store, ticketId: string): Handoff {
   const items = store.listItems(ticketId);
   const doc = (kind: string) => items.findLast((i) => i.kind === kind)?.text;
   return { spec: doc("spec"), request: store.getTicket(ticketId)!.prompt, plan: doc("plan") ?? "" };
+}
+
+/** The plan check's verdict: each acceptance criterion covered or not, and anything else wrong with the plan. */
+export interface PlanCheckOutput {
+  summary: string;
+  criteria: { id: string; covered: boolean; how: string }[];
+  problems: string[];
+}
+export const PLAN_CHECK_SCHEMA = {
+  type: "object",
+  properties: {
+    summary: { type: "string", description: "One or two sentences: can this plan be built as is?" },
+    criteria: {
+      type: "array",
+      description: "Every acceptance criterion in the spec (AC1, AC2, ...), in order",
+      items: {
+        type: "object",
+        properties: {
+          id: { type: "string", description: "The criterion's id as the spec writes it, e.g. AC3" },
+          covered: { type: "boolean", description: "The plan changes what the criterion needs and names a test or check that proves it" },
+          how: { type: "string", description: "Covered: the plan's step and test. Not covered: what is missing" },
+        },
+        required: ["id", "covered", "how"],
+        additionalProperties: false,
+      },
+    },
+    problems: {
+      type: "array",
+      description: "Anything else that would make the build go wrong; empty if none",
+      items: { type: "string" },
+    },
+  },
+  required: ["summary", "criteria", "problems"],
+  additionalProperties: false,
+};
+
+/**
+ * Step 09: the plan is checked by a fresh reader against the approved spec, instead of by you. It passes only if
+ * every acceptance criterion is covered and nothing else is wrong; otherwise it waits for you, with the reasons.
+ */
+export function planCheckPrompt(spec: string, plan: string, checkCommand: string): string {
+  return `You are checking an implementation plan before it is built. You did not write it, and nobody will read it after you: if you pass it, it is built as is. You can read the repository; you can't change anything.
+
+Go through every acceptance criterion in the spec (AC1, AC2, ...). A criterion is covered when the plan changes what it needs (files, functions) and names a test or check that would fail without the change. Read the code the plan names where you need to: a file, function or test it relies on that doesn't exist, or works differently than the plan assumes, is a problem.
+
+Also report as problems: the plan contradicts the spec or does something it rules out (non-goals), leaves out a requirement, drops or weakens an existing test, or its check command wouldn't run the repository's tests (the build is judged by it). Don't report style, or choices the spec leaves open: those are the plan's to make.
+
+<spec>
+${spec}
+</spec>
+
+<plan>
+${plan}
+</plan>
+
+The check command the plan proposes: ${checkCommand ? `\`${checkCommand}\`` : "none"}`;
+}
+
+/** The plan check as Markdown: the card's text. */
+export function renderPlanCheck(c: PlanCheckOutput): string {
+  const rows = c.criteria.map((r) => `- ${r.covered ? "✓" : "✗"} **${r.id}**: ${r.how}`).join("\n");
+  const problems = c.problems.length ? `\n\n### Problems\n\n${c.problems.map((p) => `- ${p}`).join("\n")}` : "";
+  return `${c.summary}\n\n${rows || "(The spec has no acceptance criteria.)"}${problems}`;
 }

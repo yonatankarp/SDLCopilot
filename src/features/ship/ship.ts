@@ -38,6 +38,18 @@ export function shipFields(core: Core, id: string): ShipFields {
   return { baseBranch: r?.base_branch ?? null, prUrl: r?.pr_url ?? null };
 }
 
+/** The "Decided without you" sections of the agent's summaries (the build prompt asks for one), latest first. */
+export function decisions(items: { kind: string; text: string }[]): string {
+  const found = new Set<string>();
+  for (const it of items.toReversed()) {
+    if (it.kind !== "assistant") continue;
+    const m = /^#*\s*\**Decided without you\**:?\s*\n+([\s\S]*?)(?=\n#|$)/im.exec(it.text);
+    const body = m?.[1].trim();
+    if (body && !/^[-*\s]*none\.?$/i.test(body)) found.add(body);
+  }
+  return [...found].join("\n");
+}
+
 export function createShipper(deps: ShipDeps) {
   const { core } = deps;
   const { store, addItem } = core;
@@ -68,7 +80,8 @@ export function createShipper(deps: ShipDeps) {
     const closes = issues()?.prNote(t);
     const request = closes ?? (t.prompt.length > 4000 ? `${t.prompt.slice(0, 4000)}\n\n[cut]` : t.prompt);
     const dir = trail(t);
-    return `${request}\n\n---\nOpened by agentic-sdlc-lab, ticket \`${t.id}\`.${dir ? ` The spec, plan, checks and review are in \`${dir}/\` on this branch.` : ""}`;
+    const decided = decisions(store.listItems(t.id));
+    return `${request}${decided ? `\n\n## Decided without you\n\n${decided}` : ""}\n\n---\nOpened by agentic-sdlc-lab, ticket \`${t.id}\`.${dir ? ` The spec, plan, checks and review are in \`${dir}/\` on this branch.` : ""}`;
   }
 
   /** Commit, push (never forced), open the PR the first time. Fails into ship_failed with git's or gh's message. */

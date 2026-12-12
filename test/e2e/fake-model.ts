@@ -4,7 +4,7 @@ import http from "node:http";
  * A stand-in for Anthropic's Messages API, for the end-to-end test that runs the real Agent SDK: everything but the
  * model is real (the SDK and its CLI, the tools, canUseTool, the check sandbox, git). It answers like a model would,
  * scripted by what the request offers:
- * - a StructuredOutput tool (spec, plan, review): calls it with an answer for its schema;
+ * - a StructuredOutput tool (spec, plan, plan check, review): calls it with an answer for its schema;
  * - the Write tool (the build): writes the fixed math.js in the working directory;
  * - anything else, or once its tool call has been answered: "Done."
  */
@@ -43,6 +43,7 @@ export async function startFakeModel(): Promise<{ url: string; requests: () => n
 function answerFor(fields: string[]): Record<string, unknown> {
   if (fields.includes("spec")) return { spec: "## Problem\nadd() subtracts.\n\n## Acceptance criteria\nAC1: add(2, 3) is 5." };
   if (fields.includes("plan")) return { plan: "## Steps\n1. Use + in add() (math.js).", checkCommand: `test -f node_modules/dep/package.json && node -e "import('./math.js').then((m) => process.exit(m.add(2, 3) === 5 ? 0 : 1))"` };
+  if (fields.includes("criteria")) return { summary: "Builds as is.", criteria: [{ id: "AC1", covered: true, how: "Step 1; the check command runs add(2, 3)." }], problems: [] };
   if (fields.includes("findings")) return { summary: "add() now adds, as the plan says.", findings: [] };
   throw new Error(`The fake model has no answer for ${fields.join(", ")}`);
 }

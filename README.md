@@ -32,6 +32,7 @@ The lessons in [`docs/lessons/`](docs/lessons/) walk through the code line by li
 | [07](docs/steps/07-context.md) | Context | Every session gets the repo's CLAUDE.md (with its @imports) and its skills, read at the commit the ticket started from, without the repo's settings; a skill can't grant tools that skip your approval | ✅ |
 | [07b](docs/steps/07b-issues.md) | Issue tracker | For a repo on GitHub, the new-ticket dialog starts a ticket from an open issue: its body and the comments of people with write access, read by the server with gh. The lab comments on the issue and the PR closes it | ✅ |
 | [08](docs/steps/08-scale.md) | Scale | Up to 3 tickets at once (`MAX_PARALLEL`); the agent's Bash runs in the step 03 sandbox without asking (leaving it still asks); the board has a swimlane per repo | ✅ |
+| [09](docs/steps/09-autonomy.md) | Autonomy | You approve the spec; a plan check (a fresh reader, one row per acceptance criterion) approves the plan or hands it to you; the build decides open details and lists them in the PR; 80 turns per run. Next: the lab watches the PR (CI, conflicts, comments) and auto-merges | 🚧 |
 
 The roadmap follows Anthropic's [AI-native SDLC playbook](https://claude.com/resources/articles/the-ai-native-sdlc-playbook) where it fits a single-user tool: intent → spec → plan → build → verify → review → ship, each stage leaving a committed artifact the next one reads. Production monitoring is out of scope.
 
@@ -54,7 +55,7 @@ npm run eval -- --models fast/low,balanced/medium --budget 1   # evals: real API
 | `DATA_DIR` | `~/.agentic-sdlc-lab` | SQLite database, worktrees, the API token's hash |
 | `PORT` | `3457` | Bound to 127.0.0.1 only |
 | `OPEN_BROWSER` | (off) | `1`: on the first start, open the token link in your default browser |
-| `MAX_TURNS` | `30` | Per run (planning, each revision and the build are separate runs) |
+| `MAX_TURNS` | `80` | Per run (planning, each revision and the build are separate runs) |
 | `MAX_BUDGET_USD` | `1` | Per run; the SDK stops the agent past this |
 | `MAX_PARALLEL` | `3` | Tickets whose agent runs at once; a ticket waiting for you doesn't count |
 | `VERIFY_ALLOWED_DOMAINS` | (none) | Comma-separated hosts checks, and the agent's sandboxed Bash, may reach (e.g. `registry.npmjs.org,repo.maven.apache.org`); none means no network. See the step 03 doc for Gradle's list |

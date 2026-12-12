@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { PLAN_TOOLS } from "../../../src/features/gates/index.ts";
 import { openStore, type Ticket } from "../../../src/core/store.ts";
-import { createTicket, makeLab, MODELS, PASS, setup, msg, result, PLAN, planResult, SPEC, specResult, verdict } from "../../lab.ts";
+import { createTicket, makeLab, MODELS, PASS, setup, msg, result, PLAN, planCheck, planResult, SPEC, specResult, verdict } from "../../lab.ts";
 
 test("plan phase: read-only tools, and the final message becomes a plan waiting for review", async () => {
   const { store, runner, calls, statusIs } = setup(async function* () {
@@ -161,12 +161,13 @@ test("approving without a command field keeps the proposed one; an empty one tur
   }
 });
 
-test("spec first: spec → changes → approved spec → plan (same session) → approved plan → build (new session)", async () => {
+test("spec first: spec → changes → approved spec → plan (same session) → plan check passes → build (new session), without you", async () => {
   let runs = 0;
   const { store, runner, calls, prompts, recorded, statusIs } = setup(async function* () {
     runs++;
     if (runs <= 2) yield specResult(runs === 1 ? SPEC : `${SPEC}\nAC2: add(-1, 1) is 0.`);
     else if (runs === 3) yield planResult("node --test");
+    else if (runs === 4) yield planCheck(true);
     else yield result(0.02);
   }, "spec");
 
@@ -183,25 +184,53 @@ test("spec first: spec → changes → approved spec → plan (same session) →
   assert.match(prompts[1], /changes to the spec:\n\nCover negatives too\.[\s\S]*revised spec,/);
   assert.equal(calls[1].resume, "s-1");
 
-  const planReview = statusIs("plan_review");
+  const done = statusIs("done");
   runner.reviewSpec("t-1", true, "Keep it small.");
-  await planReview;
+  await done;
   assert.match(prompts[2], /PLANNING phase[\s\S]*approved spec[\s\S]*Keep it small\./);
   assert.deepEqual(Object.keys((calls[2].outputFormat as any).schema.properties), ["plan", "checkCommand"]);
   assert.equal(calls[2].resume, "s-1", "the planner sees the spec conversation");
-
-  const done = statusIs("done");
-  runner.reviewPlan("t-1", true, "");
-  await done;
+  // The plan check: a fresh, read-only reader of the approved spec and the plan.
+  assert.deepEqual(calls[3].tools, ["Read", "Glob", "Grep"]);
+  assert.equal(calls[3].resume, undefined);
+  assert.match(prompts[3], /<spec>\n[\s\S]*AC2[\s\S]*<plan>/);
+  assert.equal(store.listItems("t-1").findLast((i) => i.kind === "plan")!.meta.state, "approved");
   await new Promise((r) => setImmediate(r));
   const specs = store.listItems("t-1").filter((i) => i.kind === "spec");
   assert.deepEqual(specs.map((s) => s.meta.state), ["changes_requested", "approved"]);
   assert.equal(specs[0].meta.feedback, "Cover negatives too.");
   assert.equal(store.getTicket("t-1")!.phase, "build");
   assert.deepEqual(recorded, ["spec approved", "plan approved", "done"]);
-  assert.equal(calls[3].resume, undefined);
-  assert.match(prompts[3], /<spec>\n[\s\S]*AC2: add\(-1, 1\) is 0\.\n<\/spec>/, "the build gets the approved (revised) spec");
-  assert.doesNotMatch(prompts[3], /<request>/);
+  assert.equal(calls[4].resume, undefined);
+  assert.deepEqual(calls[4].tools, ["Read", "Glob", "Grep", "Edit", "Write", "Bash"], "the build can't ask: it decides and names it");
+  assert.match(prompts[4], /<spec>\n[\s\S]*AC2: add\(-1, 1\) is 0\.\n<\/spec>/, "the build gets the approved (revised) spec");
+  assert.match(prompts[4], /Decided without you/);
+  assert.doesNotMatch(prompts[4], /<request>/);
+});
+
+test("a plan check that finds a gap, or returns no verdict, hands the plan to you", async () => {
+  for (const check of [planCheck(false), result(0.02)]) {
+    let runs = 0;
+    const { store, runner, statusIs } = setup(async function* () {
+      runs++;
+      if (runs === 1) yield specResult(SPEC);
+      else if (runs === 2) yield planResult("node --test");
+      else if (runs === 3) yield check;
+      else yield result(0.02);
+    }, "spec");
+    let review: Promise<unknown> = statusIs("spec_review");
+    runner.enqueue("t-1", "spec it");
+    await review;
+    review = statusIs("plan_review");
+    runner.reviewSpec("t-1", true, "");
+    await review;
+    await new Promise((r) => setImmediate(r));
+    assert.equal(runs, 3, "no build yet");
+    assert.equal(store.listItems("t-1").findLast((i) => i.kind === "plan")!.meta.state, "pending");
+    const done = statusIs("done");
+    assert.ok(runner.reviewPlan("t-1", true, ""), "you can approve it");
+    await done;
+  }
 });
 
 test("cancelling a spec waiting for review", async () => {

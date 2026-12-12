@@ -3,13 +3,15 @@ import type { FeatureFactory, Run } from "../../core/feature.ts";
 import { status } from "../../core/statuses.ts";
 import type { Item, Ticket } from "../../core/store.ts";
 import { when } from "../../core/markdown.ts";
-import { buildPrompt, handoff, PLAN_SCHEMA, planFromSpecPrompt, planPrompt, type PlanOutput, revisePrompt, SPEC_SCHEMA, specPrompt, type SpecOutput } from "./prompts.ts";
+import { buildPrompt, handoff, PLAN_CHECK_SCHEMA, PLAN_SCHEMA, planCheckPrompt, type PlanCheckOutput, planFromSpecPrompt, planPrompt, type PlanOutput, renderPlanCheck, revisePrompt, SPEC_SCHEMA, specPrompt, type SpecOutput } from "./prompts.ts";
 import { approvalRoutes } from "./routes.ts";
 
 type Doc = "spec" | "plan";
 
 /** The spec and plan phases can look but not touch: nothing here writes or runs commands. */
 export const PLAN_TOOLS = ["Read", "Glob", "Grep", "AskUserQuestion"];
+/** The plan check reads and reports: no questions (it decides for you, or hands the plan to you). */
+const CHECK_TOOLS = ["Read", "Glob", "Grep"];
 const strong = { tier: "strong", effort: "high" }; // a strong model decides what and how; a cheaper one builds
 
 /**
@@ -46,14 +48,45 @@ export const gates = (): FeatureFactory => (core) => {
         const out = (msg.structured_output ?? {}) as Partial<PlanOutput>;
         const text = (typeof out.plan === "string" ? out.plan : msg.result).trim() || "(The agent returned no plan text.)";
         const checkCommand = typeof out.checkCommand === "string" ? out.checkCommand.trim() : "";
-        addItem(ticketId, { kind: "plan", text, meta: { state: "pending", checkCommand, costUsd: meta.costUsd, turns: meta.turns, ...run.model } });
-        setStatus(ticketId, "plan_review");
+        // After an approved spec, a fresh reader checks the plan against it instead of you (step 09).
+        const spec = approvedSpec(ticketId);
+        addItem(ticketId, { kind: "plan", text, meta: { state: spec ? "checking" : "pending", checkCommand, costUsd: meta.costUsd, turns: meta.turns, ...run.model } });
+        if (!spec) return void setStatus(ticketId, "plan_review"); // no spec: the plan is the only thing you agree to
+        enqueue(ticketId, planCheckPrompt(spec, text, checkCommand), { phase: "plancheck", label: "plan check" });
       }
     };
   }
 
-  /** Your verdict on the spec or the plan. False: it isn't waiting for one. */
-  function decide(kind: Doc, ticketId: string, approve: boolean, feedback: string, edited?: string): boolean {
+  const approvedSpec = (ticketId: string): string | undefined => {
+    const spec = store.listItems(ticketId).findLast((i) => i.kind === "spec");
+    return spec?.meta.state === "approved" ? spec.text : undefined;
+  };
+
+  /** The plan check's verdict: all criteria covered and no problems approves the plan; anything else waits for you. */
+  function planChecked(run: Run, msg: SDKResultSuccess): void {
+    const ticketId = run.ticket.id;
+    const meta = { costUsd: msg.total_cost_usd, turns: msg.num_turns, ...run.model };
+    const out = msg.structured_output as Partial<PlanCheckOutput> | undefined;
+    if (typeof out?.summary !== "string" || !Array.isArray(out.criteria) || !Array.isArray(out.problems)) {
+      addItem(ticketId, { kind: "error", text: "The plan check returned no verdict, so the plan waits for you.", meta });
+      return toYou(ticketId);
+    }
+    const check = { summary: out.summary, criteria: out.criteria, problems: out.problems };
+    const passed = check.criteria.length > 0 && check.criteria.every((c) => c.covered) && !check.problems.length;
+    addItem(ticketId, { kind: "plancheck", text: renderPlanCheck(check), meta: { ...meta, passed, criteria: check.criteria, problems: check.problems } });
+    if (!passed) return toYou(ticketId);
+    setStatus(ticketId, "plan_review");
+    decide("plan", ticketId, true, "", undefined, "The plan check approved the plan: it covers every acceptance criterion.");
+  }
+
+  /** The plan waits for your review after all (the check flagged something, or failed). */
+  function toYou(ticketId: string): void {
+    setDocState(ticketId, "plan", "pending");
+    setStatus(ticketId, "plan_review");
+  }
+
+  /** Your verdict on the spec or the plan (or the plan check's: `by` says so). False: it isn't waiting for one. */
+  function decide(kind: Doc, ticketId: string, approve: boolean, feedback: string, edited?: string, by?: string): boolean {
     if (store.getTicket(ticketId)?.status !== `${kind}_review`) return false;
     if (!approve) {
       setDocState(ticketId, kind, "changes_requested", feedback);
@@ -61,7 +94,7 @@ export const gates = (): FeatureFactory => (core) => {
       enqueue(ticketId, revisePrompt(kind, feedback), { resume: true });
       return true;
     }
-    const approved = feedback ? `Approved the ${kind}.\n\n${feedback}` : `Approved the ${kind}.`;
+    const approved = by ?? (feedback ? `Approved the ${kind}.\n\n${feedback}` : `Approved the ${kind}.`);
     if (kind === "spec") {
       setDocState(ticketId, "spec", "approved", feedback);
       store.updateTicket(ticketId, { phase: "plan" });
@@ -74,7 +107,7 @@ export const gates = (): FeatureFactory => (core) => {
       setDocState(ticketId, "plan", "approved", feedback, { checkCommand });
       store.updateTicket(ticketId, { phase: "build" });
       store.db.prepare("UPDATE tickets SET check_command = ? WHERE id = ?").run(checkCommand, ticketId);
-      addItem(ticketId, { kind: "user", text: approved, meta: {} });
+      addItem(ticketId, by ? { kind: "plancheck", text: by, meta: { approved: true } } : { kind: "user", text: approved, meta: {} });
       milestone(ticketId, "plan approved");
       enqueue(ticketId, buildPrompt(feedback, checkCommand, handoff(store, ticketId)));
     }
@@ -86,10 +119,16 @@ export const gates = (): FeatureFactory => (core) => {
     statuses: {
       spec_review: status("Needs you", "Approve spec", "attention", { cancellable: true, resting: true }),
       plan_review: status("Needs you", "Approve plan", "attention", { cancellable: true, resting: true }),
+      plan_checking: status("Running", "Checking the plan", "active", { cancellable: true, afterRestart: "interrupted" }),
     },
     phases: [
       { name: "spec", order: 10, tools: PLAN_TOOLS, model: strong, schema: SPEC_SCHEMA, onSuccess: documentReady("spec") },
       { name: "plan", order: 20, tools: PLAN_TOOLS, model: strong, schema: PLAN_SCHEMA, onSuccess: documentReady("plan") },
+      // A reader of its own, like the review: the planner's session would share the plan's blind spots.
+      {
+        name: "plancheck", order: 25, tools: CHECK_TOOLS, model: strong, modelFallback: "plan", schema: PLAN_CHECK_SCHEMA, ownSession: true,
+        running: "plan_checking", failed: "plan_review", onSuccess: planChecked,
+      },
     ],
     // Requirements first unless you untick it (small fixes): then the plan.
     begin: (_ticket, { prompt, body }) => (body.specFirst !== false ? { phase: "spec", prompt: specPrompt(prompt) } : { phase: "plan", prompt: planPrompt(prompt) }),

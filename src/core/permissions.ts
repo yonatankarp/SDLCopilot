@@ -1,8 +1,11 @@
 import fs from "node:fs";
 import path from "node:path";
 
-/** The only tools the agent is offered at all (the SDK `tools` option). Anything else does not exist for it. */
-export const TOOLS = ["Read", "Glob", "Grep", "Edit", "Write", "Bash", "AskUserQuestion"];
+/**
+ * The only tools the build is offered at all (the SDK `tools` option). Anything else does not exist for it. No
+ * AskUserQuestion (step 09): after an approved spec and plan, what's left is a detail the agent decides and names.
+ */
+export const TOOLS = ["Read", "Glob", "Grep", "Edit", "Write", "Bash"];
 
 /** Which input field holds the path for each file tool. */
 const PATH_FIELD: Record<string, string> = {

@@ -24,7 +24,8 @@ test("a ticket runs on the real SDK: its sandboxed Bash runs unasked, its Write 
   await dialog.getByRole("button", { name: "Create ticket" }).click();
 
   await page.getByRole("button", { name: "Approve and plan" }).click({ timeout: 60_000 });
-  await page.getByRole("button", { name: "Approve and build" }).click({ timeout: 60_000 });
+  // No plan gate: the plan check approves it (step 09).
+  await expect(page.locator(".item.plancheck.pass").first()).toContainText("Plan check: passed", { timeout: 60_000 });
   const card = page.locator(".card", { hasText: title });
   await expect(card).toContainText("PR open", { timeout: 90_000 });
 
