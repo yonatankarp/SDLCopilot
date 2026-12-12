@@ -125,7 +125,7 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
       }),
       review({ maxRounds: Number(env.MAX_REVIEW_ROUNDS ?? 2), diff: changeOf }),
       artifacts(),
-      shipping({ gh, diff: changeOf, pollMin: Number(env.PR_POLL_MIN ?? 3) }),
+      shipping({ gh, diff: changeOf, pollMin: Number(env.PR_POLL_MIN ?? 3), maxPrRuns: Number(env.MAX_PR_RUNS ?? 3) }),
       // The intent forms, for other features (issues fills one in from an issue form).
       ticketForms(repos),
       // Tickets from GitHub issues you pick; only for the repos the lab offers.

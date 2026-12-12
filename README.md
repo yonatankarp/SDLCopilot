@@ -37,7 +37,7 @@ The first start prints a `http://localhost:3457/#token=…` link, once. Open it;
 
    ![A spec waiting for approval in the ticket drawer](docs/images/approval.png)
 
-3. The build runs, then the checks and a review. A GitHub repo gets a pull request on its own; any other repo gets a Merge button.
+3. The build runs, then the checks and a review. A GitHub repo gets a pull request on its own, which the lab then looks after: it keeps it up to date with its base branch, sends failed CI and your review comments back to the agent, and merges it once CI passes. Any other repo gets a Merge button.
 
    ![A reviewed ticket's changes, with its pull request](docs/images/review-ship.png)
 

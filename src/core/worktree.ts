@@ -39,7 +39,16 @@ export function createWorktree(repo: string, root: string, ticketId: string, tit
 /** The commit the ticket's branch started from: where it left `baseRef` (the repo's HEAD, or a clone's default branch). */
 export function baseCommit(repo: string, worktree: string, baseRef = "HEAD"): string {
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
-  return git(worktree, "merge-base", "HEAD", git(repo, "rev-parse", baseRef));
+  const base = git(worktree, "merge-base", "HEAD", git(repo, "rev-parse", baseRef));
+  // The lab may have merged the base branch's newer commits from GitHub (09c) while your checkout is behind: then
+  // the branch left from where its upstream is, or the reviewer would see those commits as the ticket's.
+  try {
+    const newer = git(worktree, "merge-base", "HEAD", git(repo, "rev-parse", `${baseRef}@{upstream}`));
+    execFileSync("git", ["merge-base", "--is-ancestor", base, newer], { cwd: worktree, stdio: "ignore" });
+    return newer;
+  } catch {
+    return base; // no upstream, or it isn't newer
+  }
 }
 
 /**

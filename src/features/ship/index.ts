@@ -10,8 +10,10 @@ export interface ShipSettings {
   gh: Gh;
   /** The ticket's change without the audit trail: what ships, and the diff view. */
   diff: (t: Ticket) => string;
-  /** How often to look for merged or closed PRs (minutes). 0: never (tests). */
+  /** How often to look at open PRs (minutes). 0: never (tests). */
   pollMin: number;
+  /** Agent runs the lab starts for an open PR since your last message (09c). */
+  maxPrRuns?: number;
 }
 
 /**
@@ -19,8 +21,8 @@ export interface ShipSettings {
  * ticket's base branch and PR (fields), the ship statuses, the diff view, and the PR polling.
  * done → shipping → pr_open → merged | pr_closed (GitHub), or done → merged (a local merge).
  */
-export const shipping = ({ gh, diff, pollMin }: ShipSettings): FeatureFactory => (core) => {
-  const shipper = createShipper({ core, gh, diff });
+export const shipping = ({ gh, diff, pollMin, maxPrRuns }: ShipSettings): FeatureFactory => (core) => {
+  const shipper = createShipper({ core, gh, diff, maxPrRuns });
   const ticketOf = (id: string) => found(core.store.getTicket(id), "No such ticket");
   return {
     name: "ship",
@@ -29,6 +31,8 @@ export const shipping = ({ gh, diff, pollMin }: ShipSettings): FeatureFactory =>
       shipping: status("Running", "Shipping", "active", { step: "ship", afterRestart: "ship_failed" }), // the work is done: Retry ships it, no agent run needed
       ship_failed: status("Needs you", "Ship failed", "danger", { step: "ship", cancellable: true, resting: true, followUp: true, shippable: true }),
       pr_open: status("Done", "PR open", "success", { step: "ship", followUp: true }), // a follow-up's commits go to the same PR
+      // The lab stopped looking after the PR (09c): CI fails on a commit it already tried, a merge failed, the run cap.
+      pr_needs_you: status("Needs you", "PR needs you", "danger", { step: "ship", followUp: true }),
       merged: status("Done", "Merged", "merged", { step: "finished" }), // merged and pr_closed: the worktree is gone
       pr_closed: status("Stopped", "PR closed", "neutral", { step: "ship" }),
     },
@@ -62,7 +66,7 @@ export const shipping = ({ gh, diff, pollMin }: ShipSettings): FeatureFactory =>
     ],
     start() {
       if (!pollMin) return;
-      // Merged or closed PRs free their worktrees: now, then every few minutes.
+      // Open PRs: CI, conflicts, comments, merge (09c). Now, then every few minutes.
       const poll = () => shipper.poll().catch((e) => console.error(`Checking pull requests: ${e.message}`));
       void poll();
       setInterval(poll, pollMin * 60_000).unref();
