@@ -75,6 +75,7 @@ test("Request changes on the spec: the feedback goes back, and the revised spec 
 });
 
 test("the agent's requests: approve a command, answer a question, and the build goes on", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 420 });
   const title = unique("Fix add, asking first");
   const dialog = await openDialog(page);
   await dialog.getByRole("button", { name: "Blank" }).click();
@@ -85,7 +86,12 @@ test("the agent's requests: approve a command, answer a question, and the build 
   await page.getByRole("button", { name: "Approve and build" }).click();
 
   await expect(page.locator(".item.request.decision")).toContainText("touch built.txt");
+  // What waits for you is the conversation's last card, scrolled into view as it comes (the short window makes it overflow).
+  await expect(page.locator("#items > .item").last()).toHaveClass(/request decision|decision request|request.*decision/);
+  await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeInViewport();
   await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page.locator("#items > .item").last()).toContainText("Which operator?"); // the question comes next, last
+  await expect(page.getByRole("radio", { name: "+" })).toBeInViewport();
   // One question at a time: picking a single choice moves on to the next one.
   await expect(page.getByText("1 of 2 ·")).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "math.js" })).toBeHidden();

@@ -5,7 +5,7 @@ import { repoName, state, status } from "./state.js";
 
 // The ticket drawer. Features plug in through three small registries instead of editing this file:
 // item cards (registerItem), tabs next to the conversation (registerTab), parts of the head (registerHead).
-// A card that waits for your decision carries the class "decision": it is pinned above the conversation.
+// A card that waits for your decision carries the class "decision": it comes last in the conversation.
 
 const cards = new Map(); // item kind → render(item), or null: recorded, not shown in the conversation
 const tabs = [{ id: "chat", render: renderConversation }];
@@ -72,6 +72,9 @@ export function renderItems() {
   tabs.find((t) => t.id === tab).render();
 }
 
+// What was waiting for you at the last render: a new one scrolls into view.
+let waiting = "";
+
 function renderConversation() {
   const box = $("items");
   const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
@@ -80,16 +83,27 @@ function renderConversation() {
   const shown = chat.filter((it, i) => !(it.kind === "assistant" && repeats.has(chat[i + 1]?.kind) && chat[i + 1].text === it.text));
   const nodes = shown.map((it) => (cards.get(it.kind) ?? plain)(it));
   const t = state.tickets.get(state.selectedId);
+  // What waits for you (an approval, a question, the spec or plan) goes last, where the conversation ends.
   const pinned = nodes.filter((n) => n.classList.contains("decision"));
+  const keys = shown.filter((_, i) => pinned.includes(nodes[i])).map((it) => it.id);
   // Waiting for you with nothing to approve (checks or review failed): say what you can do.
   if (!pinned.length && t && status(t).column === "Needs you" && status(t).followUp) {
     pinned.push(el("div", { className: "decision hint" }, el("strong", {}, status(t).label), " · reply below to send the agent back to work, or cancel."));
+    keys.push(`hint:${t.id}:${t.status}`);
   }
-  $("decision").replaceChildren(...pinned);
   box.replaceChildren(...nodes.filter((n) => !pinned.includes(n)));
   // Streamed text is hidden from screen readers: the finished item replaces it and is read once.
   if (state.live) box.append(el("div", { className: `item ${state.live.kind} live`, ariaHidden: "true" }, state.live.text));
-  if (nearBottom) box.scrollTop = box.scrollHeight;
+  box.append(...pinned);
+  const now = keys.join(" ");
+  const fresh = now && now !== waiting;
+  waiting = now;
+  if (fresh) {
+    // Something new waits for you: bring it into view. A long one (a spec) from its top; its buttons stay in view.
+    const first = pinned[0];
+    if (first.offsetHeight > box.clientHeight) box.scrollTop += first.getBoundingClientRect().top - box.getBoundingClientRect().top - 16;
+    else box.scrollTop = box.scrollHeight;
+  } else if (nearBottom) box.scrollTop = box.scrollHeight;
 }
 
 // The conversation's own cards: messages, tool calls, results and errors.
