@@ -103,7 +103,7 @@ The rules that read GitHub's answer are pure functions in `ship/watch.ts` (`chec
 
 ### Why the lab merges, not GitHub's auto-merge
 
-`gh pr merge --auto` waits only for what branch protection requires. On a repo without protection, like this one, it merges at once, before CI has even started. So the lab merges itself, and only when every check on the head commit finished green. `--match-head-commit` makes GitHub refuse if anything was pushed after the checks ran. A PR with no checks at all is never merged by the lab, and a draft is yours to hold.
+`gh pr merge --auto` waits only for what branch protection requires. On a repo without protection, like this one, it merges at once, before CI has even started. So the lab merges itself, and only when every check on the head commit finished green. `--match-head-commit` makes GitHub refuse if anything was pushed after the checks ran. A PR with no checks at all is never merged by the lab, and neither is one whose checks were all skipped: this repo's dependabot job completes as SKIPPED on every PR, so right after a push, before the real CI registers, it would otherwise read as "all passed". A draft is yours to hold.
 
 It doesn't pass `--delete-branch`, which also switches branches in the folder gh runs in. The lab deletes the branch itself.
 

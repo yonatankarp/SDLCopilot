@@ -55,15 +55,21 @@ export function checksOf(rollup: Check[]): { state: "none" | "pending" | "failed
   const ok = (c: Check) => PASSED.has((c.__typename === "StatusContext" ? c.state : c.conclusion) ?? "");
   const failed = rollup.filter((c) => done(c) && !ok(c));
   if (rollup.some((c) => !done(c))) return { state: "pending", failed };
-  return { state: failed.length ? "failed" : "passed", failed };
+  if (failed.length) return { state: "failed", failed };
+  // Skipped or neutral checks alone (a dependabot job, before the real CI registers) prove nothing: no merge on them.
+  const ran = rollup.some((c) => (c.__typename === "StatusContext" ? c.state : c.conclusion) === "SUCCESS");
+  return { state: ran ? "passed" : "none", failed };
 }
 
 /** A GitHub Actions job's id from its URL (…/actions/runs/1/job/2): its log is `gh run view --job 2 --log-failed`. */
 export const jobId = (c: Check): string | undefined => /\/actions\/runs\/\d+\/job(?:s)?\/(\d+)/.exec(c.detailsUrl ?? c.targetUrl ?? "")?.[1];
 
-/** New comments with something to say, from trusted people, not bots: PR comments, review bodies, line comments. */
+/**
+ * New comments with something to say, from trusted people, not bots: PR comments, review bodies, line comments. Not
+ * an approval's body ("LGTM"): it asks for nothing, and a run for it would push nothing.
+ */
 export function newComments(view: PrView, lines: Comment[], seen: Set<string>): Comment[] {
-  return [...view.comments, ...view.reviews, ...lines].filter((c) => {
+  return [...view.comments, ...view.reviews.filter((r) => r.state !== "APPROVED"), ...lines].filter((c) => {
     const who = c.author?.login ?? c.user?.login ?? "";
     return !seen.has(String(c.id)) && (c.body ?? "").trim() && TRUSTED.has(c.authorAssociation ?? c.author_association ?? "") && !who.endsWith("[bot]");
   });

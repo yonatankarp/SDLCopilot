@@ -186,6 +186,9 @@ export function createShipper(deps: ShipDeps) {
   async function watch(t: ShipTicket): Promise<void> {
     const gh = (args: string[]) => deps.gh(args, t.repo);
     const view = JSON.parse(await gh(["pr", "view", t.prUrl!, "--json", PR_FIELDS])) as PrView;
+    const now = store.getTicket(t.id)?.status;
+    // Waiting for you (09c), you may merge or close it on GitHub yourself: then it's cleaned up, nothing more.
+    if (now === "pr_needs_you" && (view.state === "MERGED" || view.state === "CLOSED")) return closed(t, view.state === "MERGED");
     const still = () => store.getTicket(t.id)?.status === "pr_open";
     if (!still()) return; // a follow-up started while gh answered: its worktree is in use
     if (view.state === "MERGED" || view.state === "CLOSED") return closed(t, view.state === "MERGED");
@@ -313,7 +316,7 @@ export function createShipper(deps: ShipDeps) {
       if (polling) return;
       polling = true;
       try {
-        for (const t of store.listTickets().filter((x) => x.status === "pr_open").map((x) => ticket(x.id)!).filter((x) => x.prUrl)) {
+        for (const t of store.listTickets().filter((x) => x.status === "pr_open" || x.status === "pr_needs_you").map((x) => ticket(x.id)!).filter((x) => x.prUrl)) {
           await watch(t).catch((e) => console.error(`Watching ${t.prUrl}: ${message(e)}`)); // offline or gh logged out: next time
         }
       } finally {
