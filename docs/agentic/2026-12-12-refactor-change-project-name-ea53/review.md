@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxkcanly-ea53` |
-| Rounds | 7 |
+| Rounds | 8 |
 
 ## Round 1: passed
 
@@ -129,3 +129,16 @@ The change does what the spec and plan ask. Every user-facing and repo-written s
 - **Step 08 is marked done, unlike what AC20 and the plan say** (`docs/design-notes/README.md`): R20, AC20 and plan step 6 say step 08 is unfinished and should have an empty status. The table shows ✅ instead. That matches today's README, and MAX_PARALLEL is implemented in src/core/runner.ts and src/app.ts, so ✅ looks correct and the spec appears to be out of date. Since this departs from AC20 as written, say so in the PR so the owner can confirm it. The docs test's regex `/^\| \[?08\b/m` only checks that a step 08 row exists, so it can't catch this either way.
 - **The design-notes test leaves out 08-scale.md** (`test/docs/docs.test.ts`): The plan says to check all 20 step files from docs/steps/. The `steps` constant lists only 19 and leaves out "08-scale". The file was moved, but nothing checks that it stays. Add "08-scale" to the list.
 - **The board screenshot's alt text mentions a column that is empty** (`README.md`): The alt text says "tickets in Needs you, Running and Done columns". In the committed board.png, Running (and Queued and Stopped) say "Nothing here", and the tickets are only in Needs you and Done. R12 asks for alt text that describes what the image shows, so either change the alt text to "Needs you and Done columns" or adjust the screenshot so a ticket is running when it is taken.
+
+## Round 1: passed
+
+2026-12-12 19:09:11 UTC · strong (high), opus
+
+The change does what the spec and plan ask. The name, the token header, the default data folder, the git author and commit prefix, and the ship, PR, issue and label texts all use SDLCopilot now, and the tests that cover them were updated. The README was rewritten with the badges and the four screenshots, and the user guide, developer doc, upgrade note and design notes were added. I looked at board.png and review-ship.png: they show only the demo repo and tickets, with no paths or tokens. The design-notes link to step 08 resolves, and the checks pass. The only gaps are small ones in the docs test and one alt text.
+
+### Suggestions
+
+- **The design-notes test leaves out 08-scale.md** (`test/docs/docs.test.ts`): The plan says the test lists all 20 step files from today's docs/steps/. The `steps` constant has only 19 and leaves out "08-scale", even though the diff moves docs/steps/08-scale.md to docs/design-notes/steps/. So AC20's "every file still exists" isn't fully tested. The roadmap's link to steps/08-scale.md would catch a missing file indirectly, through the link check. Fix: add "08-scale" to the list.
+- **Step 08 is marked ✅, while R20/AC20 say it should be marked not done** (`docs/design-notes/README.md`): The spec was written when step 08 wasn't finished. Since then, main merged step 08 (MAX_PARALLEL in src/app.ts, swimlanes, the sandboxed Bash), and the builder merged that into this branch. Copying the current table as it is, with ✅, is the accurate choice, but it departs from the wording of AC20 and from the plan's "empty status". Say so in the PR or the audit trail so the change doesn't look like an oversight. The docs test only checks that a `| [08` row exists, not its status.
+- **The board screenshot's alt text names a Running column that has no tickets** (`README.md`): In board.png, the tickets are in Needs you (Answer needed, Approve spec) and Done (PR open). Running and Queued say "Nothing here". The alt text "tickets in Needs you, Running and Done columns" suggests Running has tickets. Something like "The board: tickets waiting in Needs you and an open PR in Done, each with a status pill" would match the image.
+- **The issue-comment and label-description checks went into ship.test.ts instead of issues.test.ts** (`test/features/ship/ship.test.ts`): The plan put the AC8 checks (the comment names SDLCopilot, the label says "Set by SDLCopilot") in issues.test.ts. They were added to the ship test's issue flow instead. They still cover AC8, so this is fine, but issues.test.ts is where a later reader would look for them.
