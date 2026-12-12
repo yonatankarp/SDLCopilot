@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxkcanly-ea53` |
-| Rounds | 6 |
+| Rounds | 7 |
 
 ## Round 1: passed
 
@@ -117,3 +117,15 @@ The change does what the spec and plan ask. The product constants are used every
 - **The board screenshot's alt text mentions a Running ticket the image doesn't have** (`README.md`): The alt text says "tickets in Needs you, Running and Done columns with status pills", but in the committed board.png the Running column says "Nothing here". The tickets are only in Needs you (Answer needed, Approve spec) and Done (PR open). R12 asks for alt text that describes what the image shows. Change it to something like "The board: tickets waiting in Needs you and an open pull request in Done, each with its status pill".
 - **The screenshot run can pick up settings from your shell, such as TARGET_REPO** (`playwright.screenshots.config.ts`): `test/e2e/serve.ts` starts the server with `{ ...process.env, DATA_DIR, REPO_ROOTS, PORT, PR_POLL_MIN }`. If your shell has `TARGET_REPO` set, `npm run screenshots` checks that real repo and offers it in the repo picker. R14 says the command must never read your real repos. Any `MODEL_*`, `TIER_*` or `MAX_*` settings also leak in, so the dialog's "Models: …" line and the drawer's model labels would change from one run to the next. That breaks the "equivalent images" part of R14. To fix it, clear these variables for the screenshot server: pass empty values in the config's `webServer.env`, or have serve.ts delete `TARGET_REPO` and the `MODEL_`/`TIER_` variables before it starts. The spread was already in serve.ts, but the screenshot command now relies on it.
 - **The checks for the issue comment and label description are in ship.test.ts, not issues.test.ts as planned** (`test/features/ship/ship.test.ts`): The plan put the "in SDLCopilot (ticket" and "Set by SDLCopilot" checks in the issues test. The builder added them to the ship test's issue scenario instead. AC8 is still covered, and the checks are correct. But the issues feature's own tests don't check its wording, so a change to the issues feature wouldn't show up there. If that test already records the `label create` and `issue comment` calls, consider moving or copying the two checks into it.
+
+## Round 1: passed
+
+2026-12-12 18:54:46 UTC · strong (high), opus
+
+The change does what the spec and plan ask. Every user-facing and repo-written string now comes from PRODUCT_NAME or PRODUCT_SLUG. The token header changed and the old one is rejected. The default data folder is ~/.sdlcopilot, and the internal file names are unchanged. The README is restructured and has its badges and four screenshots. The user guide, developer doc, upgrade note and design-notes move are in place, and a docs test enforces them. I looked at board.png and review-ship.png: both show only demo data, and the moved design notes have no links that broke. The only issues are small ones in documentation and tests.
+
+### Suggestions
+
+- **Step 08 is marked done, unlike what AC20 and the plan say** (`docs/design-notes/README.md`): R20, AC20 and plan step 6 say step 08 is unfinished and should have an empty status. The table shows ✅ instead. That matches today's README, and MAX_PARALLEL is implemented in src/core/runner.ts and src/app.ts, so ✅ looks correct and the spec appears to be out of date. Since this departs from AC20 as written, say so in the PR so the owner can confirm it. The docs test's regex `/^\| \[?08\b/m` only checks that a step 08 row exists, so it can't catch this either way.
+- **The design-notes test leaves out 08-scale.md** (`test/docs/docs.test.ts`): The plan says to check all 20 step files from docs/steps/. The `steps` constant lists only 19 and leaves out "08-scale". The file was moved, but nothing checks that it stays. Add "08-scale" to the list.
+- **The board screenshot's alt text mentions a column that is empty** (`README.md`): The alt text says "tickets in Needs you, Running and Done columns". In the committed board.png, Running (and Queued and Stopped) say "Nothing here", and the tickets are only in Needs you and Done. R12 asks for alt text that describes what the image shows, so either change the alt text to "Needs you and Done columns" or adjust the screenshot so a ticket is running when it is taken.
