@@ -3,7 +3,7 @@ import type { FeatureFactory, Run, StepContext } from "../../core/feature.ts";
 import { status } from "../../core/statuses.ts";
 import type { Item, Ticket } from "../../core/store.ts";
 import { when } from "../../core/markdown.ts";
-import { type Handoff, renderReview, REVIEW_SCHEMA, type ReviewOutput, reviewFixPrompt, reviewPrompt } from "./prompts.ts";
+import { type Handoff, renderReview, REVIEW_SCHEMA, type ReviewOutput, reviewFixPrompt, reviewPrompt, rowFindings } from "./prompts.ts";
 
 /** The reviewer reads code and nothing else: no Bash, no questions (it reports, the build fixes). */
 export const REVIEW_TOOLS = ["Read", "Glob", "Grep"];
@@ -48,7 +48,10 @@ export const review = ({ maxRounds, diff }: ReviewSettings): FeatureFactory => (
       addItem(ticket.id, { kind: "error", text: "The reviewer returned no findings list.", meta });
       return void setStatus(ticket.id, "review_failed");
     }
-    const result = { summary: out.summary, findings: out.findings };
+    // The rows' gaps join the reviewer's own findings (09d); against the spec the review saw.
+    const spec = core.feature<{ handoff: (id: string) => Handoff }>("gates")?.handoff(ticket.id).spec;
+    const result = { summary: out.summary, criteria: out.criteria ?? [], tests: out.tests ?? [], findings: [...out.findings] };
+    result.findings.push(...rowFindings(spec, result).filter((f) => !result.findings.some((g) => g.title === f.title)));
     const blocking = result.findings.filter((f) => f.severity === "blocking");
     addItem(ticket.id, { kind: "review", text: renderReview(result), meta: { ...meta, round: round + 1, findings: result.findings, blocking: blocking.length } });
     if (!blocking.length) return core.continueAfter("review", { ticket: store.getTicket(ticket.id)!, job, signal: run.signal });
