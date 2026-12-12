@@ -1,4 +1,5 @@
 import type { Store } from "../../core/store.ts";
+import { SAFE_NETWORK_HINT } from "../../core/permissions.ts";
 
 /**
  * The process every ticket follows: spec and plan (read-only) → human approves → build.
@@ -131,7 +132,9 @@ ${h.spec ?? h.request}
 ${h.plan}
 </plan>
 
-${checks}`;
+${checks}
+
+${SAFE_NETWORK_HINT}`;
   return note ? `${base}\n\nNote from the reviewer:\n${note}` : base;
 }
 

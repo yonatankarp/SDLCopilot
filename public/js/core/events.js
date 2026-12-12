@@ -1,6 +1,7 @@
 import { loadTickets, renderBoard } from "./board.js";
 import { $, TOKEN } from "./dom.js";
 import { renderHead, renderItems, select } from "./drawer.js";
+import { notifyIfWaiting } from "./notify.js";
 import { state } from "./state.js";
 
 // Live updates over server-sent events: tickets, items, and streamed text.
@@ -15,7 +16,9 @@ export function connect() {
   };
   es.addEventListener("ticket", (e) => {
     const t = JSON.parse(e.data);
+    const before = state.tickets.get(t.id);
     state.tickets.set(t.id, t);
+    notifyIfWaiting(before, t, select);
     renderBoard();
     if (t.id !== state.selectedId) return;
     $("drawer").dispatchEvent(new CustomEvent("ticket", { detail: t })); // features follow it (debug's timeline)

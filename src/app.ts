@@ -30,6 +30,16 @@ import { baseRef, listRepos, repoRoots, resolveRepo, type RepoSettings } from ".
 import { hasApiToken, isAllowedRequest, loadOrCreateTokenHash } from "./core/web/guard.ts";
 import type { Gh } from "./core/git.ts";
 import { assertGitRepo, baseCommit, reviewDiff } from "./core/worktree.ts";
+import { isInside } from "./core/permissions.ts";
+
+/**
+ * The server must not run from a ticket's worktree: it would serve that ticket's code (old, or half-built), and
+ * the ticket's merge would delete the folder it runs from. Ticket #26 did both for four hours.
+ */
+export function assertNotInWorktree(codeDir: string, worktreeRoot: string): void {
+  if (isInside(fs.realpathSync(codeDir), fs.realpathSync(worktreeRoot)))
+    throw new Error(`${PRODUCT_NAME} is running from a ticket's worktree (${codeDir}). Start it from your own checkout of the project.`);
+}
 
 /** Where the data lives when DATA_DIR is not set. */
 export function defaultDataDir(home: string = os.homedir()): string {
@@ -66,6 +76,7 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
   const repos: RepoSettings = { roots: repoRoots(env.REPO_ROOTS), clones: path.join(dataDir, "repos"), extra: targetRepo ? [targetRepo] : [] };
   const worktreeRoot = path.join(dataDir, "worktrees");
   fs.mkdirSync(worktreeRoot, { recursive: true });
+  assertNotInWorktree(path.dirname(import.meta.dirname), worktreeRoot);
   const tokenFile = path.join(dataDir, "token-hash");
   const { hash: tokenHash, token: newToken } = loadOrCreateTokenHash(tokenFile);
 

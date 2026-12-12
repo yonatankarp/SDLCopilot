@@ -27,7 +27,7 @@ const unique = (title: string) => `${title} ${Math.random().toString(36).slice(2
 
 test("the page is titled SDLCopilot", async ({ page }) => {
   await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
-  await expect(page).toHaveTitle("SDLCopilot");
+  await expect(page).toHaveTitle(/^(\(\d+\) )?SDLCopilot$/); // the count of tickets waiting for you comes first
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("SDLCopilot");
 });
 
@@ -182,4 +182,23 @@ test("from an issue: the Bug form is filled, the issue hears about it and gets t
   await expect(page.getByRole("link", { name: "octo/demo#5 ↗" })).toBeVisible();
   await expect.poll(() => ghCalls().some((c) => c[0] === "issue" && c[1] === "comment" && c[2] === "5")).toBe(true);
   await expect.poll(() => ghCalls().some((c) => c[1] === "edit" && c.includes("agent: spec"))).toBe(true);
+});
+
+test("a ticket that starts waiting for you: a desktop notification while the tab is in the background, and a count in its title", async ({ page }) => {
+  // The browser's side, stubbed: notifications allowed, the tab hidden.
+  await page.addInitScript(() => {
+    const w = window as unknown as { notes: string[]; Notification: unknown };
+    w.notes = [];
+    w.Notification = class { static permission = "granted"; onclick = null; constructor(title: string) { w.notes.push(title); } close() {} };
+    Object.defineProperty(document, "hidden", { get: () => true });
+  });
+  const title = unique("Notify me");
+  const dialog = await openDialog(page);
+  await dialog.getByRole("button", { name: "Blank" }).click();
+  await dialog.getByLabel("Title", { exact: true }).fill(title);
+  await dialog.getByLabel("Intent").fill("add() subtracts.");
+  await dialog.getByRole("button", { name: "Create ticket" }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { notes: string[] }).notes)).toContain(`Approve spec: ${title}`);
+  await expect(page).toHaveTitle(/^\(\d+\) SDLCopilot$/);
+  await expect(page.getByRole("button", { name: "Notify me", exact: true })).toHaveCount(0); // already allowed: nothing to ask
 });
