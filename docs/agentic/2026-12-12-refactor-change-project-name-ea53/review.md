@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxkcanly-ea53` |
-| Rounds | 1 |
+| Rounds | 4 |
 
 ## Round 1: passed
 
@@ -16,3 +16,81 @@ The change does what the spec and plan ask, and I found nothing blocking. Everyt
 - **Screenshot server passes your own shell settings through (TARGET_REPO, MODEL_*, TIER_*)** (`test/e2e/serve.ts`): serve.ts builds the server's env as `{ ...process.env, DATA_DIR, REPO_ROOTS, PORT, PR_POLL_MIN }`, so any settings in the developer's shell reach the server unchanged. If TARGET_REPO is set, the server checks and lists a real repo, which breaks R14's "never reads the user's real repos" (the `noPrivate` check would most likely fail the run before the path leaks into an image). If MODEL_* or TIER_* are set, the model labels in the screenshots change (e.g. "strong (opus)", "Models: spec strong…"), so retaking the shots with an unchanged UI no longer gives the same images. Fix: delete TARGET_REPO and the MODEL_*/TIER_* variables when the server runs for screenshots, for example in the screenshots config's `webServer.env` or with a flag that serve.ts reads.
 - **Board alt text names a Running column that is empty in the image** (`README.md`): The alt text reads "tickets in Needs you, Running and Done columns", but in board.png the Running column says "Nothing here". The tickets are in Needs you (2) and Done (1). Change it to something like "The board: tickets in the Needs you and Done columns with their status pills" so it describes what the picture shows (R12).
 - **New-ticket screenshot shows the per-phase model choices only as a collapsed summary** (`test/e2e/screenshots.spec.ts`): R12 says the new-ticket image shows "the per-phase model choices", and the alt text says "models per phase". In new-ticket.png the Models disclosure is closed and only its one-line summary is visible ("Models: spec strong, plan strong, build balanced, review strong"). That is defensible, but expanding the disclosure before the dialog screenshot would show the actual choices.
+
+## Round 1: 3 blocking, sent back to the build
+
+2026-12-12 17:52:51 UTC · strong (high), opus
+
+Most of the change is done as specified: the rename, the token header, the default data folder, the moved design notes, the README with badges and screenshots, the user guide, the developer doc, the screenshot command and the docs test. One required piece is missing: the upgrade note (`docs/guide/upgrading.md`, R19/AC23), together with the links to it and the test the plan named for it. Without the note there is no written path for existing users to keep their tickets after the default data folder changes.
+
+### Blocking
+
+- **The "Upgrading from Agentic SDLC Lab" note is missing (R19, AC23)** (`docs/guide/upgrading.md`): The diff never creates `docs/guide/upgrading.md`, and `docs/guide/` has only the other 18 pages. R19 requires a note that covers five points:
+- the new default data folder `~/.sdlcopilot`, and that `~/.agentic-sdlc-lab` is left untouched;
+- running `DATA_DIR=~/.agentic-sdlc-lab npm start` to keep old tickets;
+- the switch from `X-Lab-Token` to `X-SDLCopilot-Token`, which matters only to API scripts;
+- the new audit-commit author `sdlcopilot <sdlcopilot@localhost>` and the `sdlcopilot:` prefix;
+- `docs/agentic/` in repos is unchanged.
+
+R9 also relies on this note to tell existing users how to get their tickets back. Without it, an upgraded user sees an empty board and no documented way back. Fix: add the page with these five points.
+- **Neither the README nor the guide index links to the upgrade note** (`README.md`): Plan step 10.6 lists `docs/guide/upgrading.md` (link text "Upgrading from Agentic SDLC Lab") in the README's Documentation section. Plan step 7 also puts it in the guide index. Neither `README.md` nor `docs/guide/README.md` links to it, so existing users can't find the upgrade note. Fix: add the link to both, once the page exists.
+- **The upgrade-note test the plan named is missing, and the old-name rule doesn't allow the note** (`test/docs/docs.test.ts`): Plan step 11 names a test, "the upgrade note covers the rename", which checks that `upgrading.md` contains:
+- `~/.sdlcopilot`;
+- `DATA_DIR=~/.agentic-sdlc-lab`, built from parts;
+- `X-SDLCopilot-Token`;
+- `sdlcopilot <sdlcopilot@localhost>`;
+- `docs/agentic/`.
+
+The diff doesn't include this test. The old-name test also needs two exceptions from the plan:
+- `docs/guide/upgrading.md` in its allowed paths;
+- the phrase "Upgrading from Agentic SDLC Lab" in `README.md`.
+
+The guide test's `pages` list should include `upgrading`, which makes 18 pages. With these exceptions added, the note and the README link pass the test once they exist.
+
+### Suggestions
+
+- **The `[asks]` ticket skips the spec, unlike the plan's step 2** (`test/e2e/screenshots.spec.ts`): The plan creates "Add a sub() helper" with Spec first on, then clicks "Approve and plan" and "Approve and build". The spec creates it with `specFirst=false` and waits for `.item.request.decision`. The resulting board state is equivalent and the shot list is unchanged, so this is fine. If it was done on purpose, a short comment saying why would help whoever retakes the images later.
+- **The test's temp folder is never removed** (`test/core/app.test.ts`): The test creates `sdlcopilot-app-*` under `os.tmpdir()` (a database, the token hash and folders) and never removes it. Adding `fs.rmSync(dir, { recursive: true, force: true })` in the `finally` block would stop these folders piling up across test runs.
+
+## Round 2: 3 blocking, sent back to the build
+
+2026-12-12 17:54:14 UTC · strong (high), opus
+
+The rename itself is complete and tested. That covers the constants, the git author and commit prefix, the token header with no fallback, the data folder default, the startup lines, the ship, PR, issue and label texts, the page title, the package name and the lockfile. The docs restructure, the four demo-only screenshots, the screenshot command and the docs test also match the plan. The one gap: the upgrade note required by R19/AC23 and plan step 7 is missing. There is no `docs/guide/upgrading.md`, nothing links to it, and the docs test that would check it is gone.
+
+### Blocking
+
+- **The "Upgrading from Agentic SDLC Lab" note is missing** (`docs/guide/upgrading.md`): R19 and AC23 require an upgrade note, and plan step 7 names `docs/guide/upgrading.md`. That file doesn't exist; only 18 files are in `docs/guide/`. So nothing tells users that:
+- the default data folder is now `~/.sdlcopilot` and the old one is left untouched;
+- they can keep old tickets with `DATA_DIR=~/.agentic-sdlc-lab npm start` (R9 also says the upgrade note documents this);
+- API scripts must send `X-SDLCopilot-Token` instead of `X-Lab-Token`;
+- audit commits now use the author `sdlcopilot <sdlcopilot@localhost>` and the prefix `sdlcopilot:`;
+- `docs/agentic/` is unchanged.
+
+Fix: add the page with each of these points.
+- **The README and the guide index don't link the upgrade note** (`README.md`): Plan step 10 puts `docs/guide/upgrading.md` (link text "Upgrading from Agentic SDLC Lab") in the README's Documentation section. Plan step 7 lists it last in `docs/guide/README.md`. Neither link is there, so users coming from the old name have no path to the upgrade information. Fix: add both links once the page exists.
+- **The docs test leaves out the upgrade note, which the plan named** (`test/docs/docs.test.ts`): Plan step 11 names these checks:
+- a test, "the upgrade note covers the rename", that `upgrading.md` contains `~/.sdlcopilot`, `DATA_DIR=~/.agentic-sdlc-lab` (built from parts), `X-SDLCopilot-Token`, `sdlcopilot <sdlcopilot@localhost>` and `docs/agentic/`;
+- `upgrading.md` in the old-name allowlist;
+- an allowance for the single phrase "Upgrading from Agentic SDLC Lab" in README.md;
+- the guide index linking all 18 pages, including upgrading.
+
+All of these were dropped: the old-name test was renamed to leave out the upgrade note, and the page list has 17 entries. The checks therefore pass without the note. Fix: restore these tests along with the page.
+
+### Suggestions
+
+- **The issue comment and label asserts are in ship.test.ts, not issues.test.ts** (`test/features/ship/ship.test.ts`): The plan put the "in SDLCopilot (ticket" and "Set by SDLCopilot" asserts in `test/features/issues/issues.test.ts`. They were added to the issue scenario in `ship.test.ts` instead. They still cover AC8, but anyone looking for the issues feature's own guarantees won't find them in its own test file. Consider moving them there, or also adding them there.
+
+## Round 3: 1 blocking, sent back to the build
+
+2026-12-12 17:56:35 UTC · strong (high), opus
+
+The rename, header change, default data folder, README, user guide, developer doc, design-notes move and screenshot tooling all match the spec and plan, and the tests the plan named are there; I opened review-ship.png and it shows only demo data, the diff and the Pull request link. One required piece is missing, though: there is no "Upgrading from Agentic SDLC Lab" note (R19/AC23), and the docs test that would have caught that was left out.
+
+### Blocking
+
+- **Upgrade note (R19/AC23) is missing, along with its links and its docs test** (`docs/guide/upgrading.md`): `docs/guide/upgrading.md` doesn't exist; the only files in docs/guide/ are the 17 topic pages and the index. R19 requires an "Upgrading from Agentic SDLC Lab" note with five points: the new default `~/.sdlcopilot` and that the old folder is left untouched; `DATA_DIR=~/.agentic-sdlc-lab` to keep old tickets; the header change to `X-SDLCopilot-Token`; the new audit-commit author and prefix (`sdlcopilot <sdlcopilot@localhost>`, `sdlcopilot:`); and that `docs/agentic/` in repos is unchanged. The plan (steps 7 and 10) also asks for a link to it from the README's Documentation section and from the guide index. Neither link is there. The plan's docs test "the upgrade note covers the rename" was dropped too, and the old-name test's allow-list leaves out `docs/guide/upgrading.md`, so adding the note as specified would currently fail that test. That is likely why it was dropped. Fix: add the page with all five points, link it from README.md and docs/guide/README.md, add `docs/guide/upgrading.md` to the old-name allow-list (and allow the phrase "Upgrading from Agentic SDLC Lab" in README.md, as the plan describes), and add the upgrade-note test.
+
+### Suggestions
+
+- **Link check skips docs/agentic/ although AC21 covers all Markdown** (`test/docs/docs.test.ts`): The link test filters out `docs/agentic/`. Past audit trails are out of scope for rewriting, so the exclusion may be on purpose. If so, a short comment saying why would stop a later reader from treating it as an AC21 gap. Otherwise, check those files as well.
