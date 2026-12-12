@@ -178,6 +178,7 @@ export function createLab(deps: LabDeps) {
       const adds = features.flatMap((f) => { try { return f.session?.(r) ?? []; } catch (err) { console.error(`Feature ${f.name}: session:`, err); return []; } });
       const instructions = adds.map((a) => a.instructions).filter(Boolean).join("\n\n");
       const skills = adds.flatMap((a) => a.skills ?? []);
+      const sandbox = adds.find((a) => a.sandbox)?.sandbox;
       const messages = query({
         prompt: job.prompt,
         options: {
@@ -189,7 +190,7 @@ export function createLab(deps: LabDeps) {
           ...(instructions && { systemPrompt: instructions }),
           ...(skills.length && { skills, plugins: adds.flatMap((a) => a.plugins ?? []) }),
           // Bash in a sandbox: what it may do runs without asking; a command that leaves it still asks you.
-          ...(adds.find((a) => a.sandbox) && { sandbox: adds.find((a) => a.sandbox)!.sandbox }),
+          ...(sandbox && { sandbox }),
           permissionMode: "default",
           // No user/project settings: their allow-rules would be checked before canUseTool and skip our gate.
           settingSources: [],
@@ -201,11 +202,16 @@ export function createLab(deps: LabDeps) {
           outputFormat: phase.schema && { type: "json_schema", schema: phase.schema },
           // The features' rules first: they can only make a call ask you (a fix changing a test), never skip the
           // core's rule. Then the core's rule, then you.
-          canUseTool: (tool, input, { signal, toolUseID }) => {
+          canUseTool: (tool, input, { signal, toolUseID, decisionReason }) => {
             for (const f of features) {
               const d = f.decide?.({ tool, input, ticket, job });
               if (d) return ask(ticket.id, tool, input, signal, d.ask).then(decided(toolUseID, d.how));
             }
+            // A command that stays in the sandbox reaches us only when one of the SDK's own checks on its text flagged
+            // it (e.g. a sed or a heredoc edit): the sandbox bounds it whatever the text says, so it runs, and its Debug
+            // row says why the SDK flagged it. Not on Windows (no sandbox auto-allow there). Leaving the sandbox asks.
+            if (tool === "Bash" && sandbox?.enabled && process.platform !== "win32" && input.dangerouslyDisableSandbox !== true)
+              return Promise.resolve({ behavior: "allow" as const }).then(decided(toolUseID, `sandboxed (the SDK's check: ${decisionReason ?? "no reason given"})`));
             return decide(tool, input, ticket.worktree) === "allow"
               ? Promise.resolve({ behavior: "allow" as const }).then(decided(toolUseID, "allowed by rule"))
               : ask(ticket.id, tool, input, signal).then(decided(toolUseID, "asked you"));

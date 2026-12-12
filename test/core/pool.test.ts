@@ -126,3 +126,32 @@ test("the agent's Bash: sandboxed in the build, test files read-only in a fix ru
   assert.equal(calls[2].sandbox, undefined, "the plan has no Bash");
   fs.rmSync(wt, { recursive: true, force: true });
 });
+
+test("a sandboxed command the SDK's own check flagged (a sed with `\\]`) runs without asking; one that leaves the sandbox asks", { skip: process.platform === "win32" && "the SDK doesn't auto-allow sandboxed Bash on Windows" }, async () => {
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const wt = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lab-sandbox-")));
+  const store = openStore(":memory:");
+  const events = new EventEmitter();
+  const decisions: unknown[] = [];
+  const query: QueryFn = ({ options }) => (async function* () {
+    const ask = (input: Record<string, unknown>) => options.canUseTool!("Bash", input, { signal: options.abortController!.signal, toolUseID: "t", decisionReason: "contains a backslash-escaped character" } as never);
+    // Ticket t-mxkwetx2-e10f asked you for this one.
+    decisions.push(await ask({ command: `sed -i 's/"Done"\\] as const/"In review"] as const/' src/core/statuses.ts` }));
+    decisions.push(await ask({ command: "git fetch origin", dangerouslyDisableSandbox: true })); // still the safe-network rule
+    decisions.push(await ask({ command: "curl example.com", dangerouslyDisableSandbox: true }));
+    yield result(0);
+  })();
+  const lab = makeLab({ store, events, query, agentSandbox: { allowedDomains: [], env: { PATH: "" }, home: "/Users/me" } });
+  createTicket(store, { id: "t-1", repo: wt, baseBranch: "main", prUrl: null, title: "t", prompt: "p", models: MODELS, status: "queued", phase: "build", branch: "agent/t-1", worktree: wt, sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  const asked = new Promise<string>((resolve) => events.on("item", (i: { kind: string; id: string }) => i.kind === "request" && resolve(i.id)));
+  lab.enqueue("t-1", "p");
+  lab.answer(await asked, { allow: false });
+  await new Promise<void>((resolve) => events.on("ticket", (t: Ticket) => ["done", "failed"].includes(t.status) && resolve()));
+  assert.equal((decisions[0] as { behavior: string }).behavior, "allow");
+  assert.equal((decisions[1] as { behavior: string }).behavior, "allow", "a safe network command runs outside without asking");
+  assert.equal((decisions[2] as { behavior: string }).behavior, "deny", "leaving the sandbox still asks you");
+  assert.equal(store.listItems("t-1").filter((i) => i.kind === "request").length, 1);
+  fs.rmSync(wt, { recursive: true, force: true });
+});
