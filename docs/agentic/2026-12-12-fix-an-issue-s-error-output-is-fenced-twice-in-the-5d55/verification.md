@@ -16,6 +16,7 @@
 | 12 | 2026-12-12 13:59:31 UTC | after fix 2 | failed | 1 | 0.2s |
 | 13 | 2026-12-12 13:59:37 UTC | after fix 3 | failed | 1 | 0.2s |
 | 14 | 2026-12-12 14:02:31 UTC | build | passed | 0 | 5.3s |
+| 15 | 2026-12-12 17:52:15 UTC | build | passed | 0 | 5.1s |
 
 ## Run 1
 
@@ -703,4 +704,185 @@ Feature broken: session: Error: boom
 ℹ skipped 10
 ℹ todo 0
 ℹ duration_ms 4824.723334
+````
+
+## Run 15
+
+Command: `npm run check && npm test`
+
+End of the output:
+
+````
+
+> agentic-sdlc-lab@0.1.0 check
+> tsc
+
+
+> agentic-sdlc-lab@0.1.0 test
+> node --test "test/**/*.test.ts"
+
+✔ server: the core imports no feature; a feature imports only the core and itself (21.706917ms)
+✔ page: the same rule for public/js (5.456917ms)
+✔ parseGitHub: owner/name or a github.com link; nothing else is cloned (0.7195ms)
+✔ same-origin browser and curl are allowed (0.412583ms)
+✔ other websites and DNS rebinding are blocked (0.076416ms)
+✔ the token is made once, only its hash is saved, and the API needs it (10.202958ms)
+✔ no features: a ticket is a build run that ends done, and only the core's statuses exist (3.150209ms)
+Feature broken, runStart: Error: boom
+    at Object.runStart (file:///Users/yonatankarp-rudin/.agentic-sdlc-lab/worktrees/t-mxkcwwdx-5d55/test/core/lab.test.ts:89:149)
+    at hook (file:///Users/yonatankarp-rudin/.agentic-sdlc-lab/worktrees/t-mxkcwwdx-5d55/src/core/runner.ts:63:68)
+    at run (file:///Users/yonatankarp-rudin/.agentic-sdlc-lab/worktrees/t-mxkcwwdx-5d55/src/core/runner.ts:163:7)
+    at pump (file:///Users/yonatankarp-rudin/.agentic-sdlc-lab/worktrees/t-mxkcwwdx-5d55/src/core/runner.ts:92:39)
+    at Object.enqueue (file:///Users/yonatankarp-rudin/.agentic-sdlc-lab/worktrees/t-mxkcwwdx-5d55/src/core/runner.ts:88:5)
+    at TestContext.<anonymous> (file:///Users/yonatankarp-rudin/.agentic-sdlc-lab/worktrees/t-mxkcwwdx-5d55/test/core/lab.test.ts:95:7)
+    at Test.runInAsyncScope (node:async_hooks:226:14)
+    at Test.run (node:internal/test_runner/test:1402:25)
+    at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+    at Test.postRun (node:internal/test_runner/test:1542:19)
+Feature broken: session: Error: boom
+    at Object.session (file:///Users/yonatankarp-rudin/.agentic-sdlc-lab/worktrees/t-mxkcwwdx-5d55/test/core/lab.test.ts:123:82)
+    at file:///Users/yonatankarp-rudin/.agentic-sdlc-lab/worktrees/t-mxkcwwdx-5d55/src/core/runner.ts:167:70
+    at Array.flatMap (<anonymous>)
+    at run (file:///Users/yonatankarp-rudin/.agentic-sdlc-lab/worktrees/t-mxkcwwdx-5d55/src/core/runner.ts:167:29)
+    at pump (file:///Users/yonatankarp-rudin/.agentic-sdlc-lab/worktrees/t-mxkcwwdx-5d55/src/core/runner.ts:92:39)
+    at Object.enqueue (file:///Users/yonatankarp-rudin/.agentic-sdlc-lab/worktrees/t-mxkcwwdx-5d55/src/core/runner.ts:88:5)
+    at runOnce (file:///Users/yonatankarp-rudin/.agentic-sdlc-lab/worktrees/t-mxkcwwdx-5d55/test/core/lab.test.ts:111:9)
+    at TestContext.<anonymous> (file:///Users/yonatankarp-rudin/.agentic-sdlc-lab/worktrees/t-mxkcwwdx-5d55/test/core/lab.test.ts:124:23)
+    at async Test.run (node:internal/test_runner/test:1409:7)
+    at async Test.processPendingSubtests (node:internal/test_runner/test:974:7)
+✔ a feature from outside the core: its phase, status, fields, route and hooks, in order (10.873875ms)
+✔ a phase no installed feature runs fails its ticket (never a build with write tools); the queue goes on (2.4195ms)
+✔ session additions: features' instructions, skills and tools reach the SDK; none leaves the options as they were (4.993916ms)
+✔ settings: built-in defaults, TIER_<PHASE>=tier[:effort], MODEL_<TIER>=any model name; a typo is an error (0.857458ms)
+✔ a ticket names tiers; the model each stands for is fixed when the ticket is created (0.186625ms)
+✔ older tickets: their one model everywhere, tier guessed from its name (0.0825ms)
+✔ paths inside the worktree are inside (0.562166ms)
+✔ escapes are outside (0.324334ms)
+✔ decide: file tools in the worktree run, everything else asks (0.223792ms)
+✔ decide: only the exact safe git commands skip the prompt (0.070125ms)
+✔ decide: anything under .git asks, because it controls what git runs (0.248958ms)
+✔ Bash waits for approval, then the run completes and is stored (9.111042ms)
+✔ AskUserQuestion answers are keyed by the question text (1.308125ms)
+✔ cancel settles a pending request and marks the ticket cancelled (0.977625ms)
+✔ a run that throws is marked failed with the error (0.756125ms)
+✔ an error result followed by the SDK's throw shows one error, not two (6.934416ms)
+✔ resume passes the stored session id (1.171625ms)
+✔ restart marks unfinished tickets and open requests as interrupted (0.890375ms)
+✔ a resumed session's run cost is its own, not the session's running total (1.276458ms)
+✔ a step-01 database is migrated in place: old tickets become build phase (6.079417ms)
+✔ a feature's own tables: its migrations run once each, in order, tracked per feature (0.790917ms)
+✔ ticket names: a readable slug of the title plus the end of the id, for the branch and the folder (168.01025ms)
+✔ reviewDiff: the ticket's change, committed or not, new files included, the audit trail left out (536.999125ms)
+✔ the tasks load, each with a request, a plan, its code and hidden tests (9.028958ms)
+✔ parseChoice: tier/effort, checked (0.48525ms)
+✔ a build passes only if the hidden tests pass; the agent never saw them (676.311916ms)
+✔ the budget: no new build starts once it is spent (586.681292ms)
+✔ evalQuery: Bash only in the SDK's sandbox, and nobody to ask: what the core wouldn't allow is denied (0.440667ms)
+✔ intent, plan, verification and approvals are rendered from the database and committed (278.19725ms)
+✔ only the artifacts are committed; the agent's code stays as it is (392.075708ms)
+✔ nothing new: no commit; a tampered file is restored, and the history shows it (562.219708ms)
+✔ the server's commit runs no hooks, even ones the agent could write (226.214667ms)
+✔ the agent can read the audit artifacts but writing them asks (the artifacts feature's rule, then the core's) (0.711792ms)
+✔ artifacts are recorded when the plan is approved and when the ticket stops, not on every run (12.767375ms)
+✔ a failure to record shows as an error card and doesn't stop the ticket (3.950167ms)
+✔ no agreed command: the build finishes without checks (33.447542ms)
+✔ failing checks go back to the agent, which fixes them in the same session (5.105083ms)
+✔ only the last fix round escalates to the plan model (5.819833ms)
+✔ after maxFixRounds failed fixes the ticket waits for you; a message starts a fresh round (2.672459ms)
+✔ a timed-out check counts as failed (2.652667ms)
+✔ cancelling while checks run stops them and cancels the ticket (1.112334ms)
+✔ each OS gets the policy it can enforce: per command, or (Windows) granted at start (1.33325ms)
+✔ parentFolders: every folder above the grants, once, drive root left out (0.137292ms)
+﹣ a check runs in the worktree and reports exit code and output (0.054667ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-37445-0.sock
+
+﹣ reads: worktree and toolchains yes, the rest of home no (0.045625ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-37445-0.sock
+
+﹣ writes: worktree and check home yes, elsewhere no (0.041667ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-37445-0.sock
+
+﹣ network: loopback for the check's own processes yes, outside no (0.035458ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-37445-0.sock
+
+﹣ no Unix sockets in home (Docker's lives there), even with network on (11.517542ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-37445-0.sock
+
+﹣ a check that runs too long is killed, with what it started (0.0665ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-37445-0.sock
+
+﹣ cancelling the ticket kills the check (0.050958ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-37445-0.sock
+
+﹣ checks get a private HOME and none of your other env vars (0.079875ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-37445-0.sock
+
+﹣ the lab's data folder stays unreadable even outside home: lab.db, other tickets' worktrees (0.043583ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-37445-0.sock
+
+✔ toolchainDirs: the top folder in home of each PATH entry, never home itself (0.542167ms)
+﹣ Ctrl+C and kill still stop a process that started the sandbox (0.048666ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-37445-0.sock
+
+✔ changesTest: test folders and the usual test names, case-sensitive; only Edit and Write (1.215833ms)
+✔ importPath: relative to the importing file, never outside the repo (0.416708ms)
+✔ instructions: CLAUDE.md files and their imports at the base commit; mentions in code, e-mails and escapes are not imports (586.848291ms)
+✔ a skill copy keeps only its description and its folder's name: allowed-tools would skip your approval (5.465667ms)
+✔ skills: copied from the base commit as a plugin with their files; a skill added later, or none, gives nothing (440.41875ms)
+✔ the Debug tab's record: one run item (setup, then stats), tool results with how each call was allowed (4.372208ms)
+✔ plan phase: read-only tools, and the final message becomes a plan waiting for review (4.3185ms)
+✔ approving the plan starts the build in a new session, from the plan, on the build model (2.008042ms)
+✔ requesting changes re-runs planning with the feedback, still read-only (1.629625ms)
+✔ cancelling while a plan waits closes the plan (1.196125ms)
+✔ planning returns structured output: the plan and a proposed check command (0.9795ms)
+✔ approving saves the command as edited; the build is checked and passes (1.5055ms)
+✔ approving without a command field keeps the proposed one; an empty one turns checks off (5.012959ms)
+✔ spec first: spec → changes → approved spec → plan (same session) → approved plan → build (new session) (4.463791ms)
+✔ cancelling a spec waiting for review (8.638833ms)
+✔ the request: the issue's body, and only the comments of people with write access (3.105042ms)
+✔ getIssue reads what gh returns, with each comment's role (0.867125ms)
+✔ routes: only for repos the lab offers; a repo not on GitHub gets no picker (89.637375ms)
+✔ an issue-form issue's sections; this repo's issue templates are the built-in forms (0.901292ms)
+✔ from a form: the appendix has the comments and where they came from, not the body (0.145958ms)
+✔ the issue's label: the step, or that it needs you or stopped; none once merged (0.110583ms)
+✔ unfence: GitHub's ```text fence comes off (0.608083ms)
+✔ unfence: backticks inside stay (0.078958ms)
+✔ unfence: anything but one whole block is left as is (0.073333ms)
+✔ unfence: an empty block is empty (0.050791ms)
+✔ prefillFrom: a Bug-form issue fills the Bug form, Error output without GitHub's fence (0.514666ms)
+✔ prefillFrom: only render fields lose a fence, and only a whole one (0.130417ms)
+✔ prefillFrom: labels match case and spaces aside; checkboxes and dropdowns keep only known options (0.177417ms)
+✔ prefillFrom: no sections, or no form with every label, is no prefill (0.059417ms)
+✔ route: an issue form's issue comes back as the matched form's answers; a plain issue as the request (82.077292ms)
+✔ review.md: each round with its verdict and who reviewed (193.981584ms)
+✔ a passing build is reviewed in a new session, read-only, on the review tier; no blocking findings: done (34.673666ms)
+✔ blocking findings go back to the build's session; a fix may change a test only with your approval; then it waits (6.796375ms)
+✔ a build that changed nothing isn't reviewed; a reviewer without a findings list stops the ticket for you (2.322ms)
+✔ a done GitHub ticket ships on its own: commit, push (hooks off), PR against the branch it started from (1198.734875ms)
+✔ never a forced push: if the PR branch moved on GitHub, the ticket waits in ship_failed with git's reason (647.249084ms)
+✔ nothing ships on its own without a change, without GitHub, or once the ticket moved on (335.654167ms)
+✔ a merged or closed PR removes the worktree, unless a follow-up started meanwhile (402.181541ms)
+✔ Ship on a local repo merges into the branch it started from, only into a clean checkout on that branch (517.8145ms)
+✔ a merge conflict leaves your checkout as it was (319.307625ms)
+✔ a restart cuts a push off: the ticket can ship again without a new agent run (173.961958ms)
+✔ a ticket from an issue: the PR closes it, and the issue hears when the ticket starts and when the PR opens (444.280167ms)
+✔ the built-in forms: Feature (the playbook's intent sections) and Bug (183.960541ms)
+✔ a repo's committed forms replace built-ins by name and add their own; broken ones are reported (319.837083ms)
+✔ a form is checked when it's read: GitHub's schema, nothing half-used (1.257292ms)
+✔ answers become Markdown, one heading per answered field, the way GitHub writes an issue (0.297417ms)
+✔ renderAnswers: a fence typed into a render field stays, inside one outer block (0.152458ms)
+✔ the server's check of the answers: what the browser would also stop, and what only a crafted request sends (0.313166ms)
+✔ findRepos: git repos a few levels down; not inside one, not in node_modules or hidden folders, not worktrees (691.307916ms)
+✔ repoRoots: ~ is your home; folders that don't exist are left out (0.207375ms)
+✔ resolveRepo: only repos in the roots, the clones or TARGET_REPO, with a commit (300.561708ms)
+✔ cloneGitHub refuses anything that isn't a GitHub repo before running anything (0.429417ms)
+✔ a clone: branch from GitHub's default branch, fetched first; the review diff is measured from there (265.787083ms)
+ℹ tests 114
+ℹ suites 0
+ℹ pass 104
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 10
+ℹ todo 0
+ℹ duration_ms 4546.686791
 ````
