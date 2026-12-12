@@ -10,6 +10,7 @@ import { prefillFrom, type PrefillForm } from "./prefill.ts";
 /** The step a status shows on the issue, as a label; null: none (merged, the issue is closed). */
 export function labelFor(status: string, info: StatusInfo | undefined, phase: string): string | null {
   if (status === "merged" || info?.step === "finished") return null;
+  if (status === "done") return "agent: shipping";
   if (info?.column === "Needs you") return "agent: needs you";
   if (info?.column === "Stopped") return "agent: stopped";
   if (status === "pr_open") return "agent: pr open";

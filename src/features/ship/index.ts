@@ -27,10 +27,10 @@ export const shipping = ({ gh, diff, pollMin, maxPrRuns }: ShipSettings): Featur
   return {
     name: "ship",
     statuses: {
-      done: { step: "ship", shippable: true },
+      done: { column: "Needs you", label: "Ready to merge", step: "ship", shippable: true },
       shipping: status("Running", "Shipping", "active", { step: "ship", afterRestart: "ship_failed" }), // the work is done: Retry ships it, no agent run needed
       ship_failed: status("Needs you", "Ship failed", "danger", { step: "ship", cancellable: true, resting: true, followUp: true, shippable: true }),
-      pr_open: status("Done", "PR open", "success", { step: "ship", followUp: true }), // a follow-up's commits go to the same PR
+      pr_open: status("In review", "PR open", "success", { step: "ship", followUp: true }), // a follow-up's commits go to the same PR
       // The lab stopped looking after the PR (09c): CI fails on a commit it already tried, a merge failed, the run cap.
       pr_needs_you: status("Needs you", "PR needs you", "danger", { step: "ship", followUp: true }),
       merged: status("Done", "Merged", "merged", { step: "finished" }), // merged and pr_closed: the worktree is gone

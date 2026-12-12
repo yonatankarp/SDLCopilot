@@ -1,7 +1,7 @@
 #new-open { margin-left: auto; }
 /* A sheet (HIG): a focused task over the dimmed board. */
 #new-dialog { width: min(720px, 94vw); max-height: 88vh; padding: 0; border: 0; border-radius: var(--r-lg); background: var(--surface); color: var(--label); box-shadow: var(--shadow-lg); overflow: hidden; }
-#new-dialog::backdrop { background: rgb(0 0 0 / .35); backdrop-filter: blur(2px); }
+#new-dialog::backdrop { background: var(--scrim); }
 form#new { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-5); max-height: 88vh; }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; }
 .dialog-head h2 { font-size: var(--text-xl); font-weight: 700; letter-spacing: -.02em; margin: 0; }
