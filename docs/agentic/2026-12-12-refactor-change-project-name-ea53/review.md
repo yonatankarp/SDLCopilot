@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxkcanly-ea53` |
-| Rounds | 5 |
+| Rounds | 6 |
 
 ## Round 1: passed
 
@@ -105,3 +105,15 @@ The change does what the spec and plan ask. The name, token header, default data
 
 - **Board screenshot alt text mentions a Running column that is empty in the image** (`README.md`): The alt text reads "tickets in Needs you, Running and Done columns". In the committed board.png, Running (like Queued and Stopped) shows "Nothing here". The tickets are in Needs you (2) and Done (1). R12 asks for alt text that describes what the image shows. A fix is to change it to something like "The board: tickets waiting in Needs you and one with an open PR in Done, with status pills".
 - **The old-name exemption also covers docs/guide/README.md, which R22 and AC11 don't list** (`test/docs/docs.test.ts`): The old-name test removes the phrase "Upgrading from Agentic SDLC Lab" from docs/guide/README.md as well as from README.md. R22 and AC11 allow the old name only in the design notes, the upgrade note, evals/results/ and docs/agentic/. The plan already accepted the one README link label as a deliberate exception, but a manual grep for AC11 will now also find the guide index. If that matters, label the guide-index link "Upgrading" (or "Upgrading from the previous name") and drop docs/guide/README.md from the exemption. The README exception can stay as the plan describes.
+
+## Round 1: passed
+
+2026-12-12 18:14:08 UTC · strong (high), opus
+
+The change does what the spec and plan ask. The product constants are used everywhere the tool shows or writes its name. The header has changed, with no fallback to the old one, and the default data folder is now `~/.sdlcopilot` while the file names inside it stay the same. The README, user guide, developer doc, upgrade note and design notes are restructured as planned, and the new docs test covers them. The README screenshots show demo data only. I found nothing blocking: the departures from the plan are small, they make sense, and the acceptance criteria are still covered. Three suggestions follow.
+
+### Suggestions
+
+- **The board screenshot's alt text mentions a Running ticket the image doesn't have** (`README.md`): The alt text says "tickets in Needs you, Running and Done columns with status pills", but in the committed board.png the Running column says "Nothing here". The tickets are only in Needs you (Answer needed, Approve spec) and Done (PR open). R12 asks for alt text that describes what the image shows. Change it to something like "The board: tickets waiting in Needs you and an open pull request in Done, each with its status pill".
+- **The screenshot run can pick up settings from your shell, such as TARGET_REPO** (`playwright.screenshots.config.ts`): `test/e2e/serve.ts` starts the server with `{ ...process.env, DATA_DIR, REPO_ROOTS, PORT, PR_POLL_MIN }`. If your shell has `TARGET_REPO` set, `npm run screenshots` checks that real repo and offers it in the repo picker. R14 says the command must never read your real repos. Any `MODEL_*`, `TIER_*` or `MAX_*` settings also leak in, so the dialog's "Models: …" line and the drawer's model labels would change from one run to the next. That breaks the "equivalent images" part of R14. To fix it, clear these variables for the screenshot server: pass empty values in the config's `webServer.env`, or have serve.ts delete `TARGET_REPO` and the `MODEL_`/`TIER_` variables before it starts. The spread was already in serve.ts, but the screenshot command now relies on it.
+- **The checks for the issue comment and label description are in ship.test.ts, not issues.test.ts as planned** (`test/features/ship/ship.test.ts`): The plan put the "in SDLCopilot (ticket" and "Set by SDLCopilot" checks in the issues test. The builder added them to the ship test's issue scenario instead. AC8 is still covered, and the checks are correct. But the issues feature's own tests don't check its wording, so a change to the issues feature wouldn't show up there. If that test already records the `label create` and `issue comment` calls, consider moving or copying the two checks into it.
