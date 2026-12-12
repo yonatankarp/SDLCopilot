@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { defaultDataDir, startServer } from "../../src/app.ts";
+import { assertNotInWorktree, defaultDataDir, startServer } from "../../src/app.ts";
 import type { QueryFn } from "../../src/core/runner.ts";
 
 test("defaultDataDir is ~/.sdlcopilot", () => {
@@ -42,4 +42,13 @@ test("first start prints the token link, a restart names SDLCopilot and keeps th
   } finally {
     console.log = log;
   }
+});
+
+test("the server refuses to run from a ticket's worktree, and runs from anywhere else", () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), "lab-data-"));
+  const worktrees = path.join(data, "worktrees");
+  fs.mkdirSync(path.join(worktrees, "t-1"), { recursive: true });
+  assert.throws(() => assertNotInWorktree(path.join(worktrees, "t-1"), worktrees), /running from a ticket's worktree/);
+  assert.doesNotThrow(() => assertNotInWorktree(data, worktrees));
+  assert.doesNotThrow(() => assertNotInWorktree(path.dirname(import.meta.dirname), worktrees), "this checkout");
 });

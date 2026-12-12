@@ -5,6 +5,7 @@ import { fenced, when } from "../../core/markdown.ts";
 import { fixPrompt } from "./prompts.ts";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { agentSandbox, type RunCheck } from "./sandbox.ts";
 import { changesTest, TEST_PATTERNS } from "./tests.ts";
@@ -37,10 +38,17 @@ export const checks = ({ runCheck, maxFixRounds, testPatterns = TEST_PATTERNS, l
     const r = await runCheck(command, ticket.worktree, ticket.repo, signal);
     if (signal.aborted) return void setStatus(ticket.id, "cancelled");
     const passed = r.exitCode === 0 && !r.timedOut;
-    const meta = { command, passed, exitCode: r.exitCode, timedOut: r.timedOut, durationMs: r.durationMs, fixRound };
+    const tree = treeOf(ticket.worktree);
+    const last = core.store.listItems(ticket.id).findLast((i) => i.kind === "check");
+    const meta = { command, passed, exitCode: r.exitCode, timedOut: r.timedOut, durationMs: r.durationMs, fixRound, tree };
     addItem(ticket.id, { kind: "check", text: r.output.slice(-16_000), meta });
     if (passed) return next();
     if (fixRound >= maxFixRounds) return void setStatus(ticket.id, "checks_failed");
+    // The same files failed before: another fix round would run the same code (ticket #26 ran 12 of them).
+    if (tree && last && !last.meta.passed && last.meta.tree === tree) {
+      addItem(ticket.id, { kind: "error", text: "No file changed since the last failing check, so another fix round would fail the same way. The cause is likely outside the code: dependencies, the environment or the check command. Fix that, then send a message to try again.", meta: {} });
+      return void setStatus(ticket.id, "checks_failed");
+    }
     const round = fixRound + 1;
     enqueue(ticket.id, fixPrompt(command, r), {
       resume: true, fix: true, label: `fix after checks, round ${round}`, counters: { ...job.counters, fixRound: round }, ...(round === maxFixRounds && lastRoundModel && { modelOf: lastRoundModel }),
@@ -76,6 +84,25 @@ export const checks = ({ runCheck, maxFixRounds, testPatterns = TEST_PATTERNS, l
     artifacts: (t, items) => ({ "verification.md": renderVerification(t, items) }),
   };
 };
+
+/**
+ * The worktree's files as one git tree id: everything but ignored files, staged into a throwaway index (the real
+ * one is the agent's). Same id, same files. Undefined when git can't say (not a repo).
+ */
+export function treeOf(worktree: string): string | undefined {
+  const index = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "lab-tree-")), "index");
+  try {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: worktree, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, GIT_INDEX_FILE: index } }).trim();
+    const real = path.resolve(worktree, execFileSync("git", ["rev-parse", "--git-path", "index"], { cwd: worktree, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim());
+    if (fs.existsSync(real)) fs.copyFileSync(real, index); // a head start: git rehashes only what changed
+    git("add", "-A");
+    return git("write-tree");
+  } catch {
+    return undefined;
+  } finally {
+    fs.rmSync(path.dirname(index), { recursive: true, force: true });
+  }
+}
 
 /** The worktree's test files, as absolute paths: tracked, and new ones the build wrote (not yet committed). */
 function testFiles(worktree: string, patterns: RegExp[]): string[] {

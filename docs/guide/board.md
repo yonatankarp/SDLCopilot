@@ -16,6 +16,8 @@ Always: it is the front door.
 - **Ticket drawer:** click a card. The Conversation tab shows the agent's work, your approvals and the decision waiting for you, pinned; a Changes section shows the diff; the Debug tab shows the record of runs ([Debug tab](debug.md)). A follow-up box resumes the session once the run stops.
 - **New ticket:** the button opens a dialog: repository, an intent form (or Blank), a title, "Spec first", and a tier and effort per phase ([Models and effort](models.md)).
 - **Filter:** the select in the header shows one repository's tickets, or all.
+- **When a ticket needs you:** the tab's title starts with how many do, e.g. "(2) SDLCopilot". Click **Notify me** in the header once to also get a desktop notification while the tab is in the background; click it to open the ticket.
+- **Start it from your own checkout.** The server refuses to start from inside a ticket's worktree: it would run that ticket's code, and the ticket's merge would delete it.
 
 ## Settings
 

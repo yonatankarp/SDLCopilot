@@ -1,5 +1,6 @@
 import { $, api, el, money } from "./dom.js";
 import { select } from "./drawer.js";
+import { updateTitle } from "./notify.js";
 import { repoName, state, status } from "./state.js";
 
 /** The status table's label, in its colour. */
@@ -73,6 +74,7 @@ export function renderBoard() {
     return lane;
   });
   board.replaceChildren(head, ...(lanes.length ? lanes : [el("div", { className: "empty" }, "No tickets yet. Start one with New ticket.")]));
+  updateTitle(); // all repos, whatever the filter shows
 }
 
 export async function loadTickets() {

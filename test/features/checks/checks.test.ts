@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
+import fs from "node:fs";
+import os from "node:os";
+import { execFileSync } from "node:child_process";
+import { treeOf } from "../../../src/features/checks/index.ts";
 import type { RunCheck } from "../../../src/features/checks/sandbox.ts";
 import { PASS, FAIL, setup, result } from "../../lab.ts";
 
@@ -89,4 +93,58 @@ test("cancelling while checks run stops them and cancels the ticket", async () =
   assert.ok(runner.cancel("t-1"));
   await cancelled;
   assert.ok(!store.listItems("t-1").some((i) => i.kind === "check"), "a killed check is not a result");
+});
+
+/** A git repo with one commit: a worktree the fingerprint can read. */
+function repo(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-checks-"));
+  const git = (...a: string[]) => execFileSync("git", a, { cwd: dir, stdio: "ignore" });
+  git("init", "-q");
+  fs.writeFileSync(path.join(dir, "math.js"), "export const add = (a, b) => a - b;\n");
+  fs.writeFileSync(path.join(dir, ".gitignore"), "node_modules/\n");
+  git("add", "-A");
+  git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init");
+  return dir;
+}
+
+test("treeOf: changes with tracked and new files, not with ignored ones or the agent's index", () => {
+  const dir = repo();
+  const t0 = treeOf(dir)!;
+  assert.match(t0, /^[0-9a-f]{40,64}$/);
+  fs.mkdirSync(path.join(dir, "node_modules"));
+  fs.writeFileSync(path.join(dir, "node_modules", "x.js"), "");
+  assert.equal(treeOf(dir), t0, "ignored files don't count");
+  fs.writeFileSync(path.join(dir, "new.test.js"), "");
+  const t1 = treeOf(dir)!;
+  assert.notEqual(t1, t0, "a new file counts");
+  assert.equal(execFileSync("git", ["status", "--porcelain"], { cwd: dir, encoding: "utf8" }), "?? new.test.js\n", "the agent's index is untouched");
+  fs.writeFileSync(path.join(dir, "math.js"), "export const add = (a, b) => a + b;\n");
+  assert.notEqual(treeOf(dir), t1, "an edit counts");
+  assert.equal(treeOf(path.join(os.tmpdir(), "not-a-repo-" + Date.now())), undefined);
+});
+
+test("a fix round that changes no files stops the rounds: it would fail the same way", async () => {
+  const worktree = repo();
+  const { store, runner, calls, checkCalls, statusIs } = setup(async function* () {
+    yield result(0.01);
+  }, "build", { checkCommand: "npm test", checks: [FAIL], maxFixRounds: 3, worktree });
+  const waiting = statusIs("checks_failed");
+  runner.enqueue("t-1", "build", { resume: true });
+  await waiting;
+  assert.equal(checkCalls.length, 2, "the build's check, then the one after fix 1; no fix 2 or 3");
+  assert.equal(calls.length, 2);
+  assert.match(store.listItems("t-1").findLast((i) => i.kind === "error")!.text, /No file changed/);
+});
+
+test("a fix round that changes a file gets another round", async () => {
+  const worktree = repo();
+  let runs = 0;
+  const { checkCalls, runner, statusIs } = setup(async function* () {
+    fs.writeFileSync(path.join(worktree, "math.js"), `// try ${++runs}\n`);
+    yield result(0.01);
+  }, "build", { checkCommand: "npm test", checks: [FAIL], maxFixRounds: 2, worktree });
+  const waiting = statusIs("checks_failed");
+  runner.enqueue("t-1", "build", { resume: true });
+  await waiting;
+  assert.equal(checkCalls.length, 3, "all rounds ran");
 });
