@@ -148,3 +148,21 @@ test("a fix round that changes a file gets another round", async () => {
   await waiting;
   assert.equal(checkCalls.length, 3, "all rounds ran");
 });
+
+test("after the rounds stop, your message gets a fix round even if nothing changed: you may have fixed the environment", async () => {
+  const worktree = repo();
+  const NEW = { ...FAIL, output: "a real failure, now that the dependencies are there" };
+  const { prompts, checkCalls, runner, statusIs } = setup(async function* () {
+    yield result(0.01);
+  }, "build", { checkCommand: "npm test", checks: [FAIL, FAIL, NEW], maxFixRounds: 3, worktree });
+  let waiting = statusIs("checks_failed");
+  runner.enqueue("t-1", "build", { resume: true });
+  await waiting;
+  assert.equal(checkCalls.length, 2, "stopped early");
+
+  waiting = statusIs("checks_failed");
+  runner.enqueue("t-1", "Dependencies are installed now, try again", { resume: true });
+  await waiting;
+  assert.equal(checkCalls.length, 4, "your run's check, then fix 1's");
+  assert.match(prompts[3], /a real failure, now that the dependencies are there/, "the agent saw the new output");
+});

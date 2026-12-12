@@ -57,23 +57,19 @@ export function isSafeNetwork(command: string): boolean {
     return false;
   }
   if (cmd === "gh") {
-    // Read-only subcommands, on this repo only (no --repo); --web would open your browser.
-    const reads: Record<string, string[]> = { pr: ["view", "checks", "diff"], run: ["list", "view"], issue: ["view"] };
-    return reads[sub]?.includes(args[0] ?? "") === true && !flags.some((f) => /^(-R|--repo|-w|--web)(=|$)/.test(f) || /^-R./.test(f));
+    // The ticket's own PR's checks (no number: the PR of the branch it's on), and CI runs, on this repo only (no
+    // --repo); --web would open your browser. Nothing that reads comments: anyone can write those (issues filters them).
+    const badFlag = flags.some((f) => /^(-R|--repo|-w|--web)(=|$)/.test(f) || /^-R./.test(f));
+    if (sub === "pr") return args.length === 1 && args[0] === "checks" && !badFlag;
+    return sub === "run" && ["list", "view"].includes(args[0] ?? "") && !badFlag;
   }
-  // The lab's own install commands (tickets/deps.ts): from the lockfile, no install scripts.
-  return INSTALLS.has(w.join(" "));
+  // No package installs: config files the agent can write (.pnpmfile.cjs, .yarnrc.yml's yarnPath, .npmrc) run code
+  // even with --ignore-scripts. With the registry in VERIFY_ALLOWED_DOMAINS, `npm ci` runs in the sandbox anyway.
+  return false;
 }
 
-const INSTALLS = new Set([
-  "npm ci --ignore-scripts --no-audit --no-fund",
-  "pnpm install --frozen-lockfile --ignore-scripts",
-  "yarn install --frozen-lockfile --ignore-scripts",
-  "bun install --frozen-lockfile --ignore-scripts",
-]);
-
 /** What the build is told about them. */
-export const SAFE_NETWORK_HINT = "Outside the sandbox, these run without asking, each as a single command (no pipes, `;`, `&&` or redirects): `git fetch origin [branch]`, `git pull origin [branch]`, `git merge origin/<branch>`, `gh pr view|checks|diff`, `gh run list|view` (filter with --json/--jq), `gh issue view`, and `npm ci --ignore-scripts --no-audit --no-fund`. Anything else outside the sandbox asks the human, who may be away for hours.";
+export const SAFE_NETWORK_HINT = "Outside the sandbox, these run without asking, each as a single command (no pipes, `;`, `&&` or redirects): `git fetch origin [branch]`, `git pull origin [branch]`, `git merge origin/<branch>`, `gh pr checks` (no number: this branch's PR), and `gh run list|view` (filter with --json/--jq). Anything else outside the sandbox asks the human, who may be away for hours.";
 
 /**
  * A command's words, or null if it uses any shell syntax: operators, redirects, expansions, globs, `~`, newlines.

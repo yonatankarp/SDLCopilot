@@ -44,8 +44,9 @@ export const checks = ({ runCheck, maxFixRounds, testPatterns = TEST_PATTERNS, l
     addItem(ticket.id, { kind: "check", text: r.output.slice(-16_000), meta });
     if (passed) return next();
     if (fixRound >= maxFixRounds) return void setStatus(ticket.id, "checks_failed");
-    // The same files failed before: another fix round would run the same code (ticket #26 ran 12 of them).
-    if (tree && last && !last.meta.passed && last.meta.tree === tree) {
+    // The same files failed before, in this chain of fix rounds: another would run the same code (#26 ran 12). Not
+    // after your message (round 0): you may have fixed the environment, and the agent should see the new output.
+    if (fixRound > 0 && tree && last && !last.meta.passed && last.meta.tree === tree) {
       addItem(ticket.id, { kind: "error", text: "No file changed since the last failing check, so another fix round would fail the same way. The cause is likely outside the code: dependencies, the environment or the check command. Fix that, then send a message to try again.", meta: {} });
       return void setStatus(ticket.id, "checks_failed");
     }
