@@ -193,7 +193,7 @@ test("spec first: spec → changes → approved spec → plan (same session) →
   // The plan check: a fresh, read-only reader of the approved spec and the plan.
   assert.deepEqual(calls[3].tools, ["Read", "Glob", "Grep"]);
   assert.equal(calls[3].resume, undefined);
-  assert.match(prompts[3], /<spec>\n[\s\S]*AC2[\s\S]*<plan>/);
+  assert.match(prompts[3], /<spec>\n[\s\S]*AC2[\s\S]*<note>\nKeep it small\.\n<\/note>[\s\S]*<plan>/, "the check holds the plan to your note too");
   assert.equal(store.listItems("t-1").findLast((i) => i.kind === "plan")!.meta.state, "approved");
   await new Promise((r) => setImmediate(r));
   const specs = store.listItems("t-1").filter((i) => i.kind === "spec");
@@ -246,3 +246,26 @@ test("cancelling a spec waiting for review", async () => {
 });
 
 // ---- review (step 04) ----
+
+test("a plan you sent back comes back to you, not to the plan check", async () => {
+  let runs = 0;
+  const { store, runner, statusIs } = setup(async function* () {
+    runs++;
+    if (runs === 1) yield specResult(SPEC);
+    else if (runs === 2 || runs === 4) yield planResult("node --test");
+    else if (runs === 3) yield planCheck(false);
+    else yield result(0.02);
+  }, "spec");
+  let review: Promise<unknown> = statusIs("spec_review");
+  runner.enqueue("t-1", "spec it");
+  await review;
+  review = statusIs("plan_review");
+  runner.reviewSpec("t-1", true, "");
+  await review; // the check handed it to you
+  review = statusIs("plan_review");
+  assert.ok(runner.reviewPlan("t-1", false, "Test negatives."));
+  await review;
+  await new Promise((r) => setImmediate(r));
+  assert.equal(runs, 4, "the revised plan was not checked");
+  assert.deepEqual(store.listItems("t-1").filter((i) => i.kind === "plan").map((p) => p.meta.state), ["changes_requested", "pending"]);
+});

@@ -48,18 +48,22 @@ export const gates = (): FeatureFactory => (core) => {
         const out = (msg.structured_output ?? {}) as Partial<PlanOutput>;
         const text = (typeof out.plan === "string" ? out.plan : msg.result).trim() || "(The agent returned no plan text.)";
         const checkCommand = typeof out.checkCommand === "string" ? out.checkCommand.trim() : "";
-        // After an approved spec, a fresh reader checks the plan against it instead of you (step 09).
+        // After an approved spec, a fresh reader checks the plan against it instead of you (step 09). Not a plan
+        // you sent back: whether your feedback landed is yours to judge. No spec: the plan is all you agree to.
         const spec = approvedSpec(ticketId);
-        addItem(ticketId, { kind: "plan", text, meta: { state: spec ? "checking" : "pending", checkCommand, costUsd: meta.costUsd, turns: meta.turns, ...run.model } });
-        if (!spec) return void setStatus(ticketId, "plan_review"); // no spec: the plan is the only thing you agree to
-        enqueue(ticketId, planCheckPrompt(spec, text, checkCommand), { phase: "plancheck", label: "plan check" });
+        const youSentBack = store.listItems(ticketId).some((i) => i.kind === "plan" && i.meta.state === "changes_requested");
+        const check = spec && !youSentBack;
+        addItem(ticketId, { kind: "plan", text, meta: { state: check ? "checking" : "pending", checkCommand, costUsd: meta.costUsd, turns: meta.turns, ...run.model } });
+        if (!check) return void setStatus(ticketId, "plan_review");
+        enqueue(ticketId, planCheckPrompt(spec.text, spec.note, text, checkCommand), { phase: "plancheck", label: "plan check" });
       }
     };
   }
 
-  const approvedSpec = (ticketId: string): string | undefined => {
+  /** The approved spec and the note you approved it with (the plan check holds the plan to both). */
+  const approvedSpec = (ticketId: string): { text: string; note: string } | undefined => {
     const spec = store.listItems(ticketId).findLast((i) => i.kind === "spec");
-    return spec?.meta.state === "approved" ? spec.text : undefined;
+    return spec?.meta.state === "approved" ? { text: spec.text, note: String(spec.meta.feedback ?? "") } : undefined;
   };
 
   /** The plan check's verdict: all criteria covered and no problems approves the plan; anything else waits for you. */
@@ -135,7 +139,7 @@ export const gates = (): FeatureFactory => (core) => {
     routes: approvalRoutes(core, decide),
     on: {
       cancelling: (ticketId, s) => {
-        if (s === "spec_review" || s === "plan_review") setDocState(ticketId, s === "spec_review" ? "spec" : "plan", "cancelled");
+        if (s === "spec_review" || s === "plan_review" || s === "plan_checking") setDocState(ticketId, s === "spec_review" ? "spec" : "plan", "cancelled");
       },
     },
     // The plan's check command, as you approved it: what checks runs and the reviewer is told about.
@@ -165,6 +169,9 @@ export function renderDoc(t: Ticket, items: Item[], kind: "spec" | "plan"): stri
   out.push(`| Versions | ${plans.length} |`);
   if (current.meta.feedback) out.push("", "## Note from the reviewer", "", String(current.meta.feedback));
   out.push("", `## ${name}`, "", current.text);
+  // Who approved the plan: the plan check's verdict, when it had one (step 09).
+  const check = kind === "plan" ? items.findLast((i) => i.kind === "plancheck" && !i.meta.approved) : undefined;
+  if (check) out.push("", `## Plan check: ${check.meta.passed ? "passed, approved without you" : "handed to you"}`, "", check.text);
   if (plans.length > 1) {
     out.push("", "## Earlier versions", "");
     plans.slice(0, -1).forEach((p, i) => {

@@ -43,7 +43,7 @@ export function decisions(items: { kind: string; text: string }[]): string {
   const found = new Set<string>();
   for (const it of items.toReversed()) {
     if (it.kind !== "assistant") continue;
-    const m = /^#*\s*\**Decided without you\**:?\s*\n+([\s\S]*?)(?=\n#|$)/im.exec(it.text);
+    const m = /(?:^|\n)#*\s*\**Decided without you\**:?\s*\n+([\s\S]*?)(?=\n#|(?![\s\S]))/i.exec(it.text);
     const body = m?.[1].trim();
     if (body && !/^[-*\s]*none\.?$/i.test(body)) found.add(body);
   }

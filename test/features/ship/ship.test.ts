@@ -231,11 +231,11 @@ test("a ticket from an issue: the PR closes it, and the issue hears when the tic
 
 test("decisions: the agent's latest 'Decided without you' sections, none left out, 'none' skipped", () => {
   const items = [
-    { kind: "assistant", text: "Done.\n\n## Decided without you\n\n- Kept the old flag name." },
+    { kind: "assistant", text: "Done.\n\n## Decided without you\n\n- Kept the old flag name.\n- Kept the log format." },
     { kind: "user", text: "## Decided without you\n\n- not the agent's" },
     { kind: "assistant", text: "Fixed.\n\n**Decided without you:**\nnone" },
     { kind: "assistant", text: "Fixed again.\n\n### Decided without you\n- Used a Set.\n\n## Tests\nall pass" },
   ];
-  assert.equal(decisions(items), "- Used a Set.\n- Kept the old flag name.");
+  assert.equal(decisions(items), "- Used a Set.\n- Kept the old flag name.\n- Kept the log format.");
   assert.equal(decisions([{ kind: "assistant", text: "No section." }]), "");
 });

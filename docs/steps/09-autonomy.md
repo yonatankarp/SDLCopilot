@@ -14,7 +14,7 @@ Step 08 removed most approval cards (sandboxed Bash). Step 09 removes the rest o
 
 - **The plan check replaces your plan approval.** After you approve a spec, the plan goes to a fresh reader instead of to you.
 - **The build doesn't ask questions.** It decides and says so in the pull request.
-- **A build gets 80 turns** (`MAX_TURNS`), not 30. The rename ticket stopped at 30 halfway through, and needed two follow-ups to get going again.
+- **A build gets 80 turns** (`MAX_TURNS`), not 30. The rename ticket stopped at 30 halfway through, and needed two follow-ups to get going again. The per-run budget (`MAX_BUDGET_USD`, $1) is unchanged, so on a Sonnet build it now usually stops a long run first (the rename's 30 turns cost $0.56).
 
 ## The plan check
 
@@ -32,7 +32,12 @@ const passed = check.criteria.length > 0 && check.criteria.every((c) => c.covere
 
 Passed: the plan is approved (the conversation says the plan check approved it) and the build starts. Anything else (a criterion not covered, a problem, no criteria at all, or no verdict) hands the plan to you as before, with the check's card above it saying why. The check proposes nothing and changes nothing; the worst a wrong "passed" does is what a careless click on "Approve and build" did.
 
-A ticket without a spec (you unticked "Spec first") still waits for your plan approval: there's nothing to check the plan against, so the plan is the only thing you agree to.
+The check holds the plan to the note you approved the spec with, too ("Keep it small"). Two cases still come to you:
+
+- **A ticket without a spec** (you unticked "Spec first"): there's nothing to check the plan against, so the plan is the only thing you agree to.
+- **A plan you sent back.** Whether your feedback landed is yours to judge, so the revised plan comes back to you rather than to the check.
+
+`plan.md` in the audit trail says which it was: a "Plan check" section with the verdict, per criterion.
 
 In Kotlin terms, the rule is the `when` over a sealed result you'd write anyway: the LLM fills in a data class, and plain code decides on it. Keeping the decision in code makes it testable (`gates.test.ts` drives both paths with a fake verdict) and makes it impossible for the model to talk its way past "every criterion covered".
 
@@ -41,6 +46,11 @@ In Kotlin terms, the rule is the `when` over a sealed result you'd write anyway:
 The build's tools no longer include AskUserQuestion (`TOOLS` in `core/permissions.ts`). An approved spec and plan settle what and how; what's left open is a detail. The build prompt tells it to take the choice most consistent with them and to end its summary with a **Decided without you** section.
 
 Ship copies those sections into the pull request (`decisions()` in `ship.ts`), so you review the agent's choices where you review its code. Questions during the spec still come to you: that's where a guess would get built exactly as guessed.
+
+## Still waiting for you
+
+- **A question while planning.** The plan phase still has AskUserQuestion, so a planner that asks parks the ticket in "Needs you".
+- **Everything after the pull request opens**: CI failures, conflicts, your review comments, the merge. That's parts b and c.
 
 ## Try it yourself
 

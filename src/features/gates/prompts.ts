@@ -180,7 +180,7 @@ export const PLAN_CHECK_SCHEMA = {
  * Step 09: the plan is checked by a fresh reader against the approved spec, instead of by you. It passes only if
  * every acceptance criterion is covered and nothing else is wrong; otherwise it waits for you, with the reasons.
  */
-export function planCheckPrompt(spec: string, plan: string, checkCommand: string): string {
+export function planCheckPrompt(spec: string, note: string, plan: string, checkCommand: string): string {
   return `You are checking an implementation plan before it is built. You did not write it, and nobody will read it after you: if you pass it, it is built as is. You can read the repository; you can't change anything.
 
 Go through every acceptance criterion in the spec (AC1, AC2, ...). A criterion is covered when the plan changes what it needs (files, functions) and names a test or check that would fail without the change. Read the code the plan names where you need to: a file, function or test it relies on that doesn't exist, or works differently than the plan assumes, is a problem.
@@ -190,7 +190,7 @@ Also report as problems: the plan contradicts the spec or does something it rule
 <spec>
 ${spec}
 </spec>
-
+${note ? `\nThe human approved the spec with this note, which binds the plan like the spec does:\n<note>\n${note}\n</note>\n` : ""}
 <plan>
 ${plan}
 </plan>
