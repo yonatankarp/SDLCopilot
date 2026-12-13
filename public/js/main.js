@@ -13,6 +13,7 @@ import "./features/review.js";
 import "./features/ship.js";
 import "./features/issues.js";
 import "./features/debug.js";
+import "./features/report.js";
 
 // The board's columns and what each status allows come from the server (statuses.ts): one table, not two.
 const { columns, statuses } = await api("GET", "/api/statuses").catch((err) => (report(err), { columns: [], statuses: {} }));

@@ -37,3 +37,22 @@ test("a failure to record shows as an error card and doesn't stop the ticket", a
   assert.equal(store.getTicket("t-1")!.status, "done");
   assert.match(store.listItems("t-1").find((i) => i.kind === "error")!.text, /audit artifacts: disk full/);
 });
+
+test("a report section that throws becomes an error card: AC7", async () => {
+  const store = openStore(":memory:");
+  const events = new EventEmitter();
+  const broken = () => () => ({ name: "report", artifacts: () => { throw new Error("report broke"); } });
+  const runner = makeLab({
+    store, events, runCheck: async () => PASS, more: [broken()],
+    // What the real recording does with the sections: render each.
+    record: ((s: typeof store, id: string, _m: string, sections: ((t: Ticket, i: unknown[]) => unknown)[]) => sections.forEach((f) => f(s.getTicket(id)!, s.listItems(id)))) as any,
+    query: () => (async function* () { yield result(0.01); })(),
+  });
+  createTicket(store, { id: "t-1", repo: "/tmp/repo", baseBranch: "main", prUrl: null, title: "t", prompt: "p", models: MODELS, status: "queued", phase: "build", branch: "b", worktree: "/tmp/w", sessionId: null, checkCommand: "", costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  const done = new Promise<void>((r) => events.on("ticket", (t: Ticket) => t.status === "done" && r()));
+  runner.enqueue("t-1", "go", { resume: true });
+  await done;
+  await new Promise((r) => setImmediate(r));
+  assert.equal(store.getTicket("t-1")!.status, "done");
+  assert.match(store.listItems("t-1").find((i) => i.kind === "error")!.text, /audit artifacts: report broke/);
+});
