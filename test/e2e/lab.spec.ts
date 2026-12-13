@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 // The core loop through the real page: a ticket made in the dialog goes spec → plan → build → review → PR.
 const dir = path.join(os.tmpdir(), "sdlcopilot-e2e-lab"); // playwright.config.ts
@@ -44,6 +44,23 @@ async function open(page: Page, title: string) {
 }
 // The tests share one board: a title of its own per run finds this run's card.
 const unique = (title: string) => `${title} ${Math.random().toString(36).slice(2, 7)}`;
+
+/** Holds issue n's response until the returned release() (a 500 "GitHub is down" if fail): a pick that lands late, without sleeping. */
+async function holdIssue(page: Page, n: number, { fail = false } = {}) {
+  const url = new RegExp(`/api/issues/${n}\\?`);
+  let open!: () => void;
+  const held = new Promise<void>((r) => (open = r));
+  await page.route(url, async (route) => {
+    await held;
+    await (fail ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "GitHub is down" }) }) : route.continue());
+  });
+  return async () => {
+    const done = page.waitForEvent("requestfinished", (r) => url.test(r.url()));
+    open();
+    await done;
+    await page.evaluate(() => new Promise((r) => setTimeout(r, 0))); // the page has handled it
+  };
+}
 
 test("a browser without the key is told how to get one, not shown an empty page", async ({ page }) => {
   const alerts: string[] = [];
@@ -343,6 +360,144 @@ test("unlinking an issue keeps the text, and a new form unlinks it", async ({ pa
     dialog.getByRole("button", { name: "Create ticket" }).click(),
   ]);
   expect(req.postDataJSON().issue).toBeUndefined();
+});
+
+test.describe("an issue that loads late", () => {
+  const issueInput = (dialog: Locator) => dialog.locator("input[name=issue]"); // what options() sends with the ticket
+  const pickFive = async (dialog: Locator) => {
+    await dialog.getByRole("button", { name: "Start from an issue" }).click();
+    await dialog.getByRole("button", { name: "#5 Fix: add() subtracts" }).click();
+  };
+  const reopen = (page: Page) =>
+    Promise.all([page.waitForResponse((r) => r.url().includes("/api/issues?")), page.getByRole("button", { name: "New ticket" }).click()]);
+
+  test("a form chosen meanwhile keeps it unlinked and your text", async ({ page }) => {
+    const release = await holdIssue(page, 5);
+    const dialog = await openDialog(page);
+    await pickFive(dialog);
+    await dialog.getByRole("button", { name: "Feature" }).click();
+    const field = dialog.locator("#fields").locator("input, textarea").first();
+    await dialog.getByLabel("Title", { exact: true }).fill("Mine");
+    await field.fill("Typed while it loaded.");
+    await release();
+    await expect(dialog.getByRole("button", { name: "Start from an issue" })).toBeVisible();
+    await expect(dialog.getByText("From #5")).toBeHidden();
+    await expect(dialog.getByRole("button", { name: "Feature" })).toHaveAttribute("aria-pressed", "true");
+    await expect(dialog.getByRole("button", { name: "Bug" })).toHaveAttribute("aria-pressed", "false");
+    await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue("Mine");
+    await expect(field).toHaveValue("Typed while it loaded.");
+    await expect(issueInput(dialog)).toHaveValue("");
+  });
+
+  test("a repo chosen meanwhile keeps it unlinked", async ({ page }) => {
+    const release = await holdIssue(page, 5);
+    const dialog = await openDialog(page);
+    await pickFive(dialog);
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes("/api/issues?")),
+      dialog.getByLabel("Repository", { exact: true }).selectOption({ label: "demo" }),
+    ]);
+    await release();
+    await expect(dialog.getByRole("button", { name: "Start from an issue" })).toBeVisible();
+    await expect(dialog.getByText("From #5")).toBeHidden();
+    await expect(dialog.getByRole("button", { name: "Bug" })).toHaveAttribute("aria-pressed", "false");
+    await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue("");
+    await expect(issueInput(dialog)).toHaveValue("");
+  });
+
+  test("a ticket created meanwhile: the next one starts clean", async ({ page }) => {
+    const release = await holdIssue(page, 5);
+    const dialog = await openDialog(page);
+    await dialog.getByRole("button", { name: "Blank" }).click();
+    await dialog.getByLabel("Title", { exact: true }).fill(unique("Created while it loaded"));
+    await dialog.getByLabel("Intent").fill("add() subtracts.");
+    await dialog.getByLabel("Spec first").uncheck();
+    await pickFive(dialog);
+    const [req] = await Promise.all([
+      page.waitForRequest((r) => r.url().endsWith("/api/tickets") && r.method() === "POST"),
+      dialog.getByRole("button", { name: "Create ticket" }).click(),
+    ]);
+    expect(req.postDataJSON().issue).toBeUndefined();
+    await expect(dialog).toBeHidden();
+    await release();
+    await reopen(page);
+    await expect(dialog.getByRole("button", { name: "Start from an issue" })).toBeVisible();
+    await expect(dialog.getByText("From #5")).toBeHidden();
+    await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue("");
+    await expect(dialog.getByLabel("Intent")).toHaveValue("");
+    await expect(dialog.getByRole("button", { name: "Bug" })).toHaveAttribute("aria-pressed", "false");
+    await expect(issueInput(dialog)).toHaveValue("");
+  });
+
+  test("of two picks, the last one wins whatever order they land in", async ({ page }) => {
+    const release = await holdIssue(page, 5);
+    await page.route(/\/api\/issues\?repo=/, async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      await route.fulfill({ response, json: { ...json, issues: [...json.issues, { ...json.issues[0], number: 6, title: "Fix: add() is slow" }] } });
+    });
+    await page.route(/\/api\/issues\/6\?/, async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      await route.fulfill({ response, json: { ...json, number: 6, title: "Fix: add() is slow" } });
+    });
+    const dialog = await openDialog(page);
+    await pickFive(dialog);
+    await dialog.getByRole("button", { name: "Start from an issue" }).click();
+    await dialog.getByRole("button", { name: "#6 Fix: add() is slow" }).click();
+    await expect(dialog.getByText("From #6 Fix: add() is slow")).toBeVisible();
+    await release();
+    await expect(dialog.getByText("From #6 Fix: add() is slow")).toBeVisible();
+    await expect(dialog.getByText("From #5")).toBeHidden();
+    await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue("Fix: add() is slow");
+    await expect(issueInput(dialog)).toHaveValue("6");
+  });
+
+  test("a pick taken back that fails says nothing", async ({ page }) => {
+    const release = await holdIssue(page, 5, { fail: true });
+    const alerts: string[] = [];
+    page.on("dialog", (d) => {
+      alerts.push(d.message());
+      void d.dismiss();
+    });
+    const dialog = await openDialog(page);
+    await pickFive(dialog);
+    await dialog.getByRole("button", { name: "Feature" }).click();
+    await release();
+    expect(alerts).toEqual([]);
+    await expect(dialog.getByRole("button", { name: "Start from an issue" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Feature" })).toHaveAttribute("aria-pressed", "true");
+    await expect(issueInput(dialog)).toHaveValue("");
+  });
+
+  test("the current pick failing unlinks and says why", async ({ page }) => {
+    const release = await holdIssue(page, 5, { fail: true });
+    const dialog = await openDialog(page);
+    await pickFive(dialog);
+    const alert = page.waitForEvent("dialog");
+    const released = release(); // the page's alert() blocks it until dismissed, so release() can't finish first
+    const d = await alert;
+    expect(d.message()).toBe("GitHub is down");
+    await d.dismiss();
+    await released;
+    await expect(dialog.getByRole("button", { name: "Start from an issue" })).toBeVisible();
+    await expect(dialog.getByText("From #5")).toBeHidden();
+    await expect(issueInput(dialog)).toHaveValue("");
+  });
+
+  test("closing the dialog meanwhile keeps the pick", async ({ page }) => {
+    const release = await holdIssue(page, 5);
+    const dialog = await openDialog(page);
+    await pickFive(dialog);
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(dialog).toBeHidden();
+    await release();
+    await reopen(page);
+    await expect(dialog.getByText("From #5 Fix: add() subtracts")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Bug" })).toHaveAttribute("aria-pressed", "true");
+    await expect(dialog.getByLabel("What happens")).toHaveValue("add(2, 3) returns -1.");
+    await expect(issueInput(dialog)).toHaveValue("5");
+  });
 });
 
 test("More: the models you choose go with the ticket", async ({ page }) => {
