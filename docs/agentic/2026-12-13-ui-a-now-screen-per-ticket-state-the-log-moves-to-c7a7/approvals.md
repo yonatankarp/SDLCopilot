@@ -1,0 +1,27 @@
+# Approvals: UI: a "Now" screen per ticket state; the log moves to History
+
+What the agent asked to do that needed a human, and the answer.
+
+| Time | Tool | Request | Answer |
+|---|---|---|---|
+| 2026-12-13 06:47:33 UTC | AskUserQuestion | `"Hold the merge" on the PR-open screen doesn't exist today. Right now the lab merges on its own once CI and review pass, and it never merges a draft PR. What should Hold do? / The request asks for a 'Retry' option on the Checks-failed screen, but there's no retry action today (only reply and cancel)` | answered ({"\"Hold the merge\" on the PR-open screen doesn't exist today. Right now the lab merges on its own once CI and review pass, and it never merges a draft PR. What should Hold do?":"Turn PR into a draft (Recommended)","The request asks for a 'Retry' option on the Checks-failed screen, but there's no r) |
+| 2026-12-13 06:58:37 UTC | Bash | `python3 - <<'EOF' p='public/index.html' s=open(p).read() a=s.index('    <div id="drawer-head">') b=s.index('    <form id="followup"') s=s[:a]+'''    <div id="drawer-head">       <div class="head-top">         <div id="head-text">           <div id="d-turn"></div>           <h2 id="d-title"></h2>    ` | approved |
+| 2026-12-13 07:00:46 UTC | Bash | `python3 - <<'EOF' p='public/js/core/requests.js' s=open(p).read() s=s.replace('import { registerItem } from "./drawer.js";','import { registerItem, registerNow } from "./drawer.js";\nimport { state } from "./state.js";') s=s.replace('function renderRequest(it) {','/** live: the form (on Now). Otherw` | approved |
+| 2026-12-13 07:03:59 UTC | Bash | `python3 - <<'EOF' p='public/js/features/gates.js' s=open(p).read() a=s.index('// The spec (what and why)') b=s.index('// The document repeats') new='''// The spec and the plan in History: always a record. Earlier versions are folded under a one-line summary. function renderDoc(it) {   const isPlan =` | approved |
+| 2026-12-13 07:05:40 UTC | Bash | `cat > public/js/features/ship.js <<'EOF' import { api, el, report, stylesheet, $ } from "../core/dom.js"; import { activityNow, costLine, focusReply, registerHead, registerItem, registerNow, select } from "../core/drawer.js"; import { ago } from "../core/board.js"; import { md } from "../core/markdo` | approved |
+| 2026-12-13 07:06:17 UTC | Bash | `python3 - <<'EOF' p='test/e2e/lab.spec.ts' s=open(p).read() s=s.replace('''  await page.getByText("Changes", { exact: true }).click();   await expect(page.locator("#d-diff pre")).toContainText("+export const add = (a, b) => a + b;");''','''  await expect(page.locator("#now-body")).toContainText("mat` | approved |
+| 2026-12-13 07:06:51 UTC | Bash | `cat >> test/e2e/serve.ts <<'EOF'  // A ticket shaped like #27 (about 300 items, a spec sent back once, a plan with 14 criteria), for the long-ticket test. if (process.env.E2E_LONG_TICKET === "1") {   const { openStore } = await import("../../src/core/store.ts");   const store = openStore(path.join(d` | approved |
+| 2026-12-13 07:12:56 UTC | Bash | `cat >> test/features/checks/checks.test.ts <<'EOF'  /** The retry route, called as the server would. */ const retryRoute = (runner: ReturnType<typeof setup>["runner"], id = "t-1") => {   const route = runner.routes().find((r) => r.path.test(`/api/tickets/${id}/checks/retry`))!;   return route.handle` | expired |
+| 2026-12-13 07:27:14 UTC | Edit | `A fix run wants to change a test. Edit: /Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxlhdmib-c7a7/test/e2e/serve.ts` | approved |
+| 2026-12-13 07:27:31 UTC | Edit | `A fix run wants to change a test. Edit: /Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxlhdmib-c7a7/test/e2e/serve.ts` | approved |
+| 2026-12-13 07:27:38 UTC | Edit | `A fix run wants to change a test. Edit: /Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxlhdmib-c7a7/test/e2e/serve.ts` | approved |
+| 2026-12-13 07:27:38 UTC | Edit | `A fix run wants to change a test. Edit: /Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxlhdmib-c7a7/test/e2e/serve.ts` | approved |
+| 2026-12-13 07:27:39 UTC | Edit | `A fix run wants to change a test. Edit: /Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxlhdmib-c7a7/test/e2e/serve.ts` | approved |
+| 2026-12-13 07:27:52 UTC | Edit | `A fix run wants to change a test. Edit: /Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxlhdmib-c7a7/test/e2e/lab.spec.ts` | approved |
+| 2026-12-13 07:28:03 UTC | Edit | `A fix run wants to change a test. Edit: /Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxlhdmib-c7a7/test/e2e/screenshots.spec.ts` | approved |
+| 2026-12-13 07:28:04 UTC | Edit | `A fix run wants to change a test. Edit: /Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxlhdmib-c7a7/test/e2e/screenshots.spec.ts` | approved |
+| 2026-12-13 07:38:56 UTC | Edit | `A fix run wants to change a test. Edit: /Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxlhdmib-c7a7/test/core/ui-doc.test.ts` | expired |
+| 2026-12-13 07:42:27 UTC | Glob | `Glob: public/js/features/debug/model.js` | approved |
+| 2026-12-13 07:51:34 UTC | Grep | `Grep: needs_decision\|leftForYou` | approved |
+| 2026-12-13 08:16:19 UTC | Edit | `A fix run wants to change a test. Edit: /Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxlhdmib-c7a7/test/e2e/lab.spec.ts` | approved |
+| 2026-12-13 12:23:13 UTC | Edit | `A fix run wants to change a test. Edit: /Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxlhdmib-c7a7/test/e2e/lab.spec.ts` | approved |

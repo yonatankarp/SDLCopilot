@@ -223,6 +223,78 @@ test("after the rounds stop, your message gets a fix round even if nothing chang
   assert.match(prompts[3], /a real failure, now that the dependencies are there/, "the agent saw the new output");
 });
 
+/** The retry route, called as the server would. */
+const retryRoute = (runner: ReturnType<typeof setup>["runner"], id = "t-1") => {
+  const route = runner.routes().find((r) => new RegExp(r.path).test(`/api/tickets/${id}/checks/retry`))!;
+  return route.handle({ params: [id] } as never);
+};
+
+test("retry runs the agreed checks again without an agent run: a pass moves on", async () => {
+  const { store, runner, calls, checkCalls, statusIs } = setup(async function* () {
+    yield result(0.01);
+  }, "build", { checkCommand: "npm test", checks: [FAIL, PASS], maxFixRounds: 0 });
+  const waiting = statusIs("checks_failed");
+  runner.enqueue("t-1", "build", { resume: true });
+  await waiting;
+  assert.equal(calls.length, 1);
+
+  const done = statusIs("done");
+  await retryRoute(runner);
+  await done;
+  assert.equal(calls.length, 1, "no agent run");
+  assert.equal(checkCalls.length, 2);
+  assert.deepEqual(store.listItems("t-1").filter((i) => i.kind === "check").map((c) => c.meta.passed), [false, true]);
+});
+
+test("a retry that fails again returns to checks_failed with the new output", async () => {
+  const { store, runner, calls, checkCalls, statusIs } = setup(async function* () {
+    yield result(0.01);
+  }, "build", { checkCommand: "npm test", checks: [FAIL, { ...FAIL, output: "still failing: new output" }], maxFixRounds: 0 });
+  let waiting = statusIs("checks_failed");
+  runner.enqueue("t-1", "build", { resume: true });
+  await waiting;
+  waiting = statusIs("checks_failed");
+  await retryRoute(runner);
+  await waiting;
+  assert.equal(calls.length, 1, "no agent run");
+  assert.equal(checkCalls.length, 2);
+  assert.match(store.listItems("t-1").findLast((i) => i.kind === "check")!.text, /new output/);
+});
+
+test("retry is refused unless the checks failed", async () => {
+  const { runner } = setup(async function* () {
+    yield result(0.01);
+  }, "build", { checkCommand: "npm test", maxFixRounds: 0 });
+  await assert.rejects(async () => retryRoute(runner), (e: { status?: number }) => e.status === 409);
+});
+
+test("cancelling a retry ends the ticket as cancelled", async () => {
+  let calls = 0;
+  let started!: () => void;
+  const running = new Promise<void>((r) => (started = r));
+  const check: RunCheck = (_c, _w, _r, signal) => {
+    if (++calls === 1) return Promise.resolve(FAIL);
+    return new Promise((resolve) => {
+      started();
+      signal.addEventListener("abort", () => resolve({ ...FAIL, exitCode: null }));
+    });
+  };
+  const { store, runner, statusIs } = setup(async function* () {
+    yield result(0.01);
+  }, "build", { checkCommand: "npm test", runCheck: check, maxFixRounds: 0 });
+  const waiting = statusIs("checks_failed");
+  runner.enqueue("t-1", "build", { resume: true });
+  await waiting;
+  await retryRoute(runner);
+  await running;
+  assert.equal(store.getTicket("t-1")!.status, "checking");
+  const cancelled = statusIs("cancelled");
+  assert.ok(runner.cancel("t-1"));
+  await cancelled;
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(store.getTicket("t-1")!.status, "cancelled");
+});
+
 test("checks_failed summary counts consecutive failures and detects the same error", () => {
   const store = openStore(":memory:");
   const lab = makeLab({ store });
