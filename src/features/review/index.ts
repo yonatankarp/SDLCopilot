@@ -62,7 +62,7 @@ export const review = ({ maxRounds, diff }: ReviewSettings): FeatureFactory => (
   return {
     name: "review",
     statuses: {
-      reviewing: status("Running", "In review", "active", { step: "review", cancellable: true, afterRestart: "interrupted" }),
+      reviewing: status("Running", "Reviewing", "active", { step: "review", cancellable: true, afterRestart: "interrupted" }),
       review_failed: status("Needs you", "Review failed", "danger", { step: "review", cancellable: true, resting: true, followUp: true, recorded: true }),
     },
     phases: [{

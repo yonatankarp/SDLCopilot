@@ -15,3 +15,12 @@ test("changesTest: test folders and the usual test names, case-sensitive; only E
   assert.ok(!is("test/a.ts", "Read"), "reading a test is fine");
   assert.ok(!changesTest("Edit", { file_path: "/elsewhere/test/a.ts" }, root, TEST_PATTERNS), "outside the worktree: decide's business, not this rule's");
 });
+
+test("changesTest: a fix may create a new test file (the test a review says is missing), not rewrite or edit one", () => {
+  fs.mkdirSync(path.join(root, "test"), { recursive: true });
+  fs.writeFileSync(path.join(root, "test", "old.test.ts"), "assert.ok(true);\n");
+  const change = (tool: string, f: string) => changesTest(tool, { file_path: path.join(root, f) }, root, TEST_PATTERNS);
+  assert.equal(change("Write", "test/keyboard.test.ts"), false, "a new test file");
+  assert.equal(change("Write", "test/old.test.ts"), true, "rewriting one asks");
+  assert.equal(change("Edit", "test/old.test.ts"), true, "editing one asks");
+});

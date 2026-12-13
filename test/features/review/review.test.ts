@@ -115,3 +115,19 @@ test("a review that says 'nothing blocking' in prose still blocks on a missing c
   assert.deepEqual(rs.map((r) => r.meta.blocking), [1, 0]);
   assert.match(rs[0].text, /### Acceptance criteria\n\n- ✗ \*\*AC1\*\*: docs\/upgrading\.md/);
 });
+
+test("a fix run that leaves something for you stops at Needs you, instead of going round the checks and review again (ticket #67)", async () => {
+  let builds = 0;
+  const { store, runner, prompts, checkCalls, statusIs } = setup(async function* (o) {
+    if (isReview(o)) return yield verdict([BLOCKING]);
+    yield ++builds === 1 ? result(0.01)
+      : msg({ type: "result", subtype: "success", result: "Fixed nothing yet.\n\n## Needs you\n\n- AC7 needs CI state ship doesn't poll: build the polling?", total_cost_usd: 0.01, num_turns: 2, session_id: "s-1" });
+  }, "build", { checkCommand: "npm test", checks: [PASS], review: { maxRounds: 3, diff: () => "+x" } });
+  const stopped = statusIs("needs_decision");
+  runner.enqueue("t-1", "build");
+  await stopped;
+  assert.match(prompts[2], /You can't ask the person during this run[\s\S]*A missing test goes in a new test file[\s\S]*## Needs you/, "the fix prompt says how");
+  assert.equal(prompts.length, 3, "no second review");
+  assert.equal(checkCalls.length, 1, "no second check");
+  assert.match(store.listItems("t-1").findLast((i) => i.kind === "error")!.text, /left something for you/);
+});

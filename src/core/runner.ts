@@ -253,7 +253,11 @@ export function createLab(deps: LabDeps) {
       if (!gotResult) failure = "Agent stopped without a result.";
       // Inside the run's slot: Cancel still reaches what a phase or a step does next (checks run here).
       if (success && phase.onSuccess) await phase.onSuccess(r, success);
-      else if (success) await stepsFrom(0, { ticket: store.getTicket(ticket.id)!, job, signal: abort.signal });
+      else if (success && job.fix && leftForYou(success.result)) {
+        // A fix run can't ask you: what it couldn't settle stops here, instead of going round the checks and review again.
+        addItem(ticket.id, { kind: "error", text: "The fix run left something for you: see its \"Needs you\" section. Reply to send it back to work.", meta: {} });
+        setStatus(ticket.id, "needs_decision");
+      } else if (success) await stepsFrom(0, { ticket: store.getTicket(ticket.id)!, job, signal: abort.signal });
     } catch (err) {
       // After an error result the SDK also throws; the result item already says what went wrong.
       if (!gotResult) failure = err instanceof Error ? err.message : String(err);
@@ -370,4 +374,10 @@ export function createLab(deps: LabDeps) {
     start: () => features.forEach((f) => f.start?.()),
     feature: core.feature,
   };
+}
+
+/** A "## Needs you" section with something in it: what a fix run couldn't settle without you (its prompt asks for it). */
+export function leftForYou(text: string): boolean {
+  const m = /^#{1,3}\s*Needs you\s*$([\s\S]*?)(?=^#{1,3}\s|(?![\s\S]))/im.exec(text);
+  return !!m && /\S/.test(m[1]) && !/^\s*(-\s*)?(none|nothing)\.?\s*$/i.test(m[1]);
 }

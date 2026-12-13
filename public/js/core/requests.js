@@ -1,5 +1,6 @@
 import { api, el, report } from "./dom.js";
 import { registerItem, registerNow } from "./drawer.js";
+import { editDiff } from "./editdiff.js";
 import { state } from "./state.js";
 
 // The agent's tool requests and questions, which wait for your answer (the core's ask, on the server).
@@ -14,7 +15,11 @@ export function renderRequest(it, { live = false } = {}) {
   if (it.meta.why) box.append(`${it.meta.why}.\n`);
 
   if (!isQuestion) {
-    box.append(el("pre", {}, tool === "Bash" ? input.command : JSON.stringify(input, null, 2)));
+    const shown = ["Edit", "Write", "MultiEdit"].includes(tool) && typeof input.file_path === "string"
+      ? el("pre", { className: "diff" }, ...editDiff(tool, input, state.tickets.get(it.ticketId)?.worktree).map(([k, l]) =>
+          el("span", { className: { "+": "add", "-": "del", "@": "hunk" }[k] ?? "" }, k === "@" ? `${l}\n` : `${k} ${l}\n`)))
+      : el("pre", {}, tool === "Bash" ? input.command : JSON.stringify(input, null, 2));
+    box.append(shown);
     if (reqState === "pending" && !live) box.append(el("p", { className: "muted" }, "Waiting for your answer on Now"));
     if (reqState === "pending" && live) {
       const approve = el("button", { className: "primary", type: "button" }, "Approve");
