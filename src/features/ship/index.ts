@@ -14,6 +14,8 @@ export interface ShipSettings {
   pollMin: number;
   /** Agent runs the lab starts for an open PR since your last message (09c). */
   maxPrRuns?: number;
+  /** Undoes a merge in progress (git merge --abort); tests pass one that fails. */
+  abortMerge?: (worktree: string) => void;
 }
 
 /**
@@ -21,8 +23,8 @@ export interface ShipSettings {
  * ticket's base branch and PR (fields), the ship statuses, the diff view, and the PR polling.
  * done → shipping → pr_open → merged | pr_closed (GitHub), or done → merged (a local merge).
  */
-export const shipping = ({ gh, diff, pollMin, maxPrRuns }: ShipSettings): FeatureFactory => (core) => {
-  const shipper = createShipper({ core, gh, diff, maxPrRuns });
+export const shipping = ({ gh, diff, pollMin, maxPrRuns, abortMerge }: ShipSettings): FeatureFactory => (core) => {
+  const shipper = createShipper({ core, gh, diff, maxPrRuns, abortMerge });
   const ticketOf = (id: string) => found(core.store.getTicket(id), "No such ticket");
   /** "Review passed · CI 3 of 4 · merges when green": what is known of the PR; unknown parts are left out. */
   const REVIEWS: Record<string, string> = { APPROVED: "Review passed", CHANGES_REQUESTED: "Changes requested", REVIEW_REQUIRED: "Review pending" };
