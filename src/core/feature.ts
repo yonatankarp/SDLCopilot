@@ -102,6 +102,8 @@ export interface Core {
   milestone: (ticketId: string, name: string) => void;
   /** Run the after-build steps from the one after `from` (a step that passed later, like the review). */
   continueAfter: (from: string, ctx: Omit<StepContext, "next">) => Promise<void>;
+  /** Run the after-build steps starting at the step named `step`. */
+  continueAt: (step: string, ctx: Omit<StepContext, "next">) => Promise<void>;
   /** Every feature's files of the audit trail (Feature.artifacts), in feature order. */
   sections: () => NonNullable<Feature["artifacts"]>[];
   /** Another feature's api (undefined when it isn't installed). */

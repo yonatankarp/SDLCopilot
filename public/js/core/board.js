@@ -64,8 +64,15 @@ function row(t, ...parts) {
 const title = (t) => el("button", { type: "button", className: "row-title" }, t.title);
 const line = (text) => el("div", { className: "line" }, text);
 
+/** "item 3 of 7: title" while an item-by-item build runs, "stopped at item 3 of 7" when it stops; null otherwise. */
+function taskText(t) {
+  const p = t.taskProgress;
+  if (!p) return null;
+  return p.stopped ? `stopped at item ${p.n} of ${p.total}` : `item ${p.n} of ${p.total}: ${p.title}`;
+}
+
 function needsRow(t) {
-  const parts = [repoName(t.repo), t.issue ? `#${t.issue.number}` : null, t.summary?.line ?? status(t).label, `waiting ${ago(t.statusSince)}`];
+  const parts = [repoName(t.repo), t.issue ? `#${t.issue.number}` : null, t.summary?.line ?? status(t).label, taskText(t), `waiting ${ago(t.statusSince)}`];
   const act = el("button", { type: "button", className: "primary action" }, t.summary?.action ?? "Open");
   act.onclick = (e) => {
     e.stopPropagation();
@@ -79,7 +86,7 @@ function workingRow(t) {
   const i = stepOf(t, all);
   const queued = status(t).column === "Queued";
   const phase = (t.summary?.phase ?? status(t).label) + (!queued && i >= 0 ? ` · step ${i + 1} of ${all.length}` : "");
-  return row(t, title(t), line(repoName(t.repo)),
+  return row(t, title(t), line([repoName(t.repo), taskText(t)].filter(Boolean).join(" · ")),
     el("div", { className: "phase" }, phase, el("progress", { className: "thin", max: all.length, value: queued || i < 0 ? 0 : i + 1, ariaHidden: "true" })),
     el("span", { className: "when" }, ago(t.statusSince)));
 }
@@ -92,7 +99,7 @@ function githubRow(t) {
 
 function chip(t) {
   const c = el("button", { type: "button", className: `chip${sectionOf(t) === "stopped" ? " stopped" : ""}${t.id === state.selectedId ? " selected" : ""}` },
-    t.title, el("span", { className: "cost" }, money(t.costUsd)));
+    t.title, ...(taskText(t) ? [el("span", { className: "cost" }, taskText(t))] : []), el("span", { className: "cost" }, money(t.costUsd)));
   c.onclick = () => select(t.id);
   return c;
 }

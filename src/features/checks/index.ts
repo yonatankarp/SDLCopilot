@@ -31,7 +31,9 @@ export const checks = ({ runCheck, maxFixRounds, testPatterns = TEST_PATTERNS, l
   const { addItem, setStatus, enqueue } = core;
 
   async function verify({ ticket, job, signal, next }: StepContext): Promise<void> {
-    const command = core.view(ticket).checkCommand; // agreed with the plan (gates); none: nothing to run
+    // An item-by-item build (tasks) checks one item at a time, then the full command; otherwise the plan's, as you approved it.
+    const scoped = core.feature<{ checkFor: (t: Ticket) => { command: string; label: string } | null }>("tasks")?.checkFor(ticket);
+    const command = scoped ? scoped.command : core.view(ticket).checkCommand; // agreed with the plan (gates); none: nothing to run
     if (typeof command !== "string" || !command) return next();
     const fixRound = job.counters.fixRound ?? 0;
     setStatus(ticket.id, "checking");
@@ -40,7 +42,7 @@ export const checks = ({ runCheck, maxFixRounds, testPatterns = TEST_PATTERNS, l
     const passed = r.exitCode === 0 && !r.timedOut;
     const tree = treeOf(ticket.worktree);
     const last = core.store.listItems(ticket.id).findLast((i) => i.kind === "check");
-    const meta = { command, passed, exitCode: r.exitCode, timedOut: r.timedOut, durationMs: r.durationMs, fixRound, tree };
+    const meta = { command, passed, exitCode: r.exitCode, timedOut: r.timedOut, durationMs: r.durationMs, fixRound, tree, scope: scoped?.label ?? null };
     addItem(ticket.id, { kind: "check", text: r.output.slice(-16_000), meta });
     if (passed) return next();
     if (fixRound >= maxFixRounds) return void setStatus(ticket.id, "checks_failed");
@@ -134,11 +136,11 @@ function testFiles(worktree: string, patterns: RegExp[]): string[] {
 export function renderVerification(t: Ticket, items: Item[]): string | null {
   const checks = items.filter((i) => i.kind === "check");
   if (!checks.length) return null;
-  const out = [`# Verification: ${t.title}`, "", "| # | Time | Round | Result | Exit | Duration |", "|---|---|---|---|---|---|"];
+  const out = [`# Verification: ${t.title}`, "", "| # | Time | Check | Round | Result | Exit | Duration |", "|---|---|---|---|---|---|---|"];
   checks.forEach((c, i) => {
     const m = c.meta;
     const result = m.passed ? "passed" : m.timedOut ? "timed out" : "failed";
-    out.push(`| ${i + 1} | ${when(c.ts)} | ${m.fixRound ? `after fix ${m.fixRound}` : "build"} | ${result} | ${m.exitCode ?? "-"} | ${(Number(m.durationMs) / 1000).toFixed(1)}s |`);
+    out.push(`| ${i + 1} | ${when(c.ts)} | ${m.scope ?? "full check"} | ${m.fixRound ? `after fix ${m.fixRound}` : "build"} | ${result} | ${m.exitCode ?? "-"} | ${(Number(m.durationMs) / 1000).toFixed(1)}s |`);
   });
   checks.forEach((c, i) => {
     out.push("", `## Run ${i + 1}`, "", `Command: \`${c.meta.command}\``, "", "End of the output:", "", fenced(c.text || "(no output)"));

@@ -16,6 +16,13 @@ function renderDoc(it) {
   const { state: docState, feedback } = it.meta;
   const box = el("div", { className: `item ${it.kind}` }, el("strong", {}, isPlan ? "Plan" : "Spec"), ` (${docState.replace("_", " ")})\n\n`, md(it.text));
   if (feedback) box.append(`\n\nReviewer: ${feedback}`);
+  // The plan's task list, with each item's check command: you approve the plan and the list together.
+  const tasks = isPlan && Array.isArray(it.meta.tasks) ? it.meta.tasks : [];
+  if (tasks.length) {
+    const list = el("ol", { className: "task-list" }, ...tasks.map((t) => el("li", {},
+      el("strong", {}, t.title), `: ${t.does}`, t.criteria?.length ? ` (${t.criteria.join(", ")})` : "", " Check: ", t.checkCommand ? el("code", {}, t.checkCommand) : "none")));
+    box.append("\n\n", el("strong", {}, `Task list (${tasks.length})`), list);
+  }
   const command = it.meta.checkCommand ?? "";
   // "checking": the plan check had it, then handed it to you (it flagged something or failed).
   if (!["pending", "checking"].includes(docState) || state.tickets.get(it.ticketId)?.status !== `${it.kind}_review`) {
