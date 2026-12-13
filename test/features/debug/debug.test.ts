@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { setup, msg, result } from "../../lab.ts";
+import { EventEmitter } from "node:events";
+import { openStore } from "../../../src/core/store.ts";
+import { setup, msg, result, makeLab, createTicket, MODELS } from "../../lab.ts";
 
 test("the Debug tab's record: one run item (setup, then stats), tool results with how each call was allowed", async () => {
   const { store, runner, statusIs, nextRequest } = setup(async function* (options) {
@@ -31,5 +33,40 @@ test("the Debug tab's record: one run item (setup, then stats), tool results wit
   ]);
   assert.match(results[0].text, /^x{8000}\n\[cut: 9000 characters in all\]$/);
   assert.equal(items.find((i) => i.kind === "tool" && i.meta.tool === "Bash")!.meta.toolUseId, "tu-2");
+  const runId = runs[0].id;
+  assert.deepEqual(items.filter((i) => i.kind === "tool" || i.kind === "tool_result").map((i) => i.meta.runId), [runId, runId, runId, runId], "calls and results carry their run");
+  assert.equal(typeof runs[0].meta.startedAt, "number");
+  assert.equal(typeof runs[0].meta.endedAt, "number");
+  assert.equal((runs[0].meta.loaded as { promptChars: number }).promptChars, 1);
   assert.deepEqual(store.listStatusLog("t-1").map((s) => s.status), ["queued", "running", "needs_input", "running", "done"]);
+});
+
+test("subagent calls keep their parent", async () => {
+  const { store, runner, statusIs } = setup(async function* () {
+    yield msg({ type: "assistant", message: { content: [{ type: "tool_use", id: "tu-a", name: "Agent", input: { description: "look" } }] }, session_id: "s-1" });
+    yield msg({ type: "assistant", parent_tool_use_id: "tu-a", message: { content: [{ type: "tool_use", id: "tu-b", name: "Read", input: { file_path: "/tmp/wt-t-1/a.js" } }] }, session_id: "s-1" });
+    yield msg({ type: "user", parent_tool_use_id: "tu-a", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "tu-b", content: "x" }] }, session_id: "s-1" });
+    yield msg({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "tu-a", content: "done" }] }, tool_use_result: { totalDurationMs: 900, totalTokens: 1234, totalToolUseCount: 1 }, session_id: "s-1" });
+    yield result(0.01);
+  });
+  const done = statusIs("done");
+  runner.enqueue("t-1", "p");
+  await done;
+  const items = store.listItems("t-1");
+  assert.equal(items.find((i) => i.kind === "tool" && i.meta.toolUseId === "tu-b")!.meta.parentToolUseId, "tu-a");
+  assert.equal(items.find((i) => i.kind === "tool" && i.meta.toolUseId === "tu-a")!.meta.parentToolUseId, null);
+  assert.deepEqual(items.find((i) => i.kind === "tool_result" && i.meta.toolUseId === "tu-a")!.meta.agent, { durationMs: 900, tokens: 1234, toolCalls: 1 });
+});
+
+test("a run records the instruction files it loaded", async () => {
+  const store = openStore(":memory:");
+  const events = new EventEmitter();
+  const query = () => (async function* () { yield msg({ type: "system", subtype: "init", session_id: "s-1", tools: [], skills: [], slash_commands: [], mcp_servers: [], model: "m" }); yield result(0.01); })();
+  const lab = makeLab({ store, events, query, more: [() => ({ name: "fake", session: () => ({ instructions: "abc", files: [{ path: "CLAUDE.md", chars: 3 }] }) })] });
+  createTicket(store, { id: "t-1", repo: "/tmp/repo", baseBranch: "main", prUrl: null, title: "t", prompt: "p", models: MODELS, status: "queued", phase: "build", branch: "agent/t-1", worktree: "/tmp/wt-t-1", sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  const done = new Promise<void>((resolve) => events.on("ticket", (t) => t.status === "done" && resolve()));
+  lab.enqueue("t-1", "prompt");
+  await done;
+  const run = store.listItems("t-1").find((i) => i.kind === "run")!;
+  assert.deepEqual(run.meta.loaded, { files: [{ path: "CLAUDE.md", chars: 3 }], promptChars: "prompt".length, added: [{ feature: "fake", chars: 3 }] });
 });

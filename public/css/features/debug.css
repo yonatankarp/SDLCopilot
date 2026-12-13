@@ -11,3 +11,46 @@
 #debug pre { white-space: pre-wrap; word-break: break-word; font-size: var(--text-xs); margin: var(--space-1) 0; max-height: 300px; overflow: auto; }
 #debug .err { color: var(--tone-danger); }
 #debug .chips span { display: inline-block; padding: 2px 8px; margin: 0 4px 4px 0; border-radius: var(--r-pill); background: var(--fill); font-size: var(--text-xs); }
+
+/* Cards: time, cost, asks. */
+#debug .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-3); margin-bottom: var(--space-4); }
+@media (max-width: 900px) { #debug .cards { grid-template-columns: 1fr; } }
+#debug .card { background: var(--surface); border-radius: var(--r-md); box-shadow: var(--shadow); padding: var(--space-3) var(--space-4); font-size: var(--text-sm); }
+#debug .card h3 { margin-top: 0; }
+#debug .card .big { font-size: var(--text-lg, 1.25rem); font-weight: 600; margin-bottom: var(--space-2); }
+#debug .bar { display: flex; height: 8px; border-radius: var(--r-pill); overflow: hidden; background: var(--fill); margin-bottom: var(--space-2); }
+#debug .bar > span { display: block; height: 100%; background: var(--accent); }
+#debug .bar > .lab, #debug .dot.lab { background: var(--label-2); }
+#debug .bar > .you, #debug .dot.you { background: var(--tone-attention, var(--tone-danger)); }
+#debug .bar > .ci, #debug .dot.ci { background: var(--tone-success, var(--accent)); }
+#debug .bar > .queued, #debug .dot.queued { background: var(--separator); }
+#debug .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--accent); }
+#debug .line { display: flex; gap: var(--space-2); padding: 3px 0; align-items: baseline; }
+#debug .line.total { border-top: .5px solid var(--separator); margin-top: var(--space-1); font-weight: 600; }
+#debug .grow { flex: 1; min-width: 0; }
+#debug .muted { color: var(--label-2); font-size: var(--text-xs); }
+#debug .muted.empty { padding: var(--space-5); text-align: center; font-size: var(--text-sm); }
+#debug .sub { margin-top: var(--space-2); }
+
+/* Filters: a segmented control. */
+#debug .segmented { display: inline-flex; padding: 2px; margin-bottom: var(--space-3); border-radius: var(--r-md); background: var(--fill); }
+#debug .segmented button { border: 0; background: transparent; padding: 4px 12px; border-radius: calc(var(--r-md) - 2px); font-size: var(--text-sm); cursor: pointer; color: inherit; }
+#debug .segmented button.on { background: var(--surface); box-shadow: var(--shadow); font-weight: 600; }
+
+/* Runs and their calls: expandable rows. */
+#debug .runs > details { background: var(--surface); border-radius: var(--r-md); box-shadow: var(--shadow); margin-bottom: var(--space-2); padding: var(--space-2) var(--space-3); font-size: var(--text-sm); }
+#debug .runs > details > summary { display: grid; grid-template-columns: 8rem 1fr 14rem 5rem 6rem 5rem; gap: var(--space-2); align-items: baseline; }
+#debug .runs .name { font-weight: 600; }
+#debug .runs .n { text-align: right; }
+#debug .ctx { background: var(--surface-2); border-radius: var(--r-md); padding: var(--space-2) var(--space-3); margin: var(--space-2) 0; }
+#debug .label { margin: var(--space-2) 0 2px; font-size: var(--text-xs); font-weight: 600; color: var(--label-2); text-transform: uppercase; letter-spacing: .05em; }
+#debug .calls { margin-top: var(--space-2); }
+#debug .call { border-bottom: .5px solid var(--separator); padding: 3px var(--space-2); }
+#debug .call > summary { display: grid; grid-template-columns: 6rem 6rem 1fr 12rem 4rem; gap: var(--space-2); align-items: baseline; }
+#debug .call .text { font-family: var(--mono, monospace); font-size: var(--text-xs); overflow-wrap: anywhere; }
+#debug .call .note { grid-column: 1 / -1; font-size: var(--text-xs); }
+#debug .call .calls { margin-left: var(--space-4); }
+#debug .call.ask { background: color-mix(in srgb, var(--tone-attention, orange) 12%, transparent); }
+#debug .call.err { background: color-mix(in srgb, var(--tone-danger) 12%, transparent); }
+#debug .call.err .note { color: var(--tone-danger); }
+#debug .call.skill, #debug .call.agent { background: color-mix(in srgb, var(--accent) 10%, transparent); }

@@ -12,17 +12,22 @@ export function toItems(msg: SDKMessage): NewItem[] {
       else if (block.type === "thinking" && block.thinking) out.push({ kind: "thinking", text: block.thinking, meta: {} });
       // AskUserQuestion shows up as a request item instead, StructuredOutput as the plan.
       else if (block.type === "tool_use" && block.name !== "AskUserQuestion" && block.name !== "StructuredOutput")
-        out.push({ kind: "tool", text: describe(block.name, block.input), meta: { tool: block.name, input: block.input, toolUseId: block.id } });
+        out.push({ kind: "tool", text: describe(block.name, block.input), meta: { tool: block.name, input: block.input, toolUseId: block.id, parentToolUseId: (msg as any).parent_tool_use_id ?? null } });
     }
     return out;
   }
   // What each tool returned (for the Debug tab), cut: a Read of a big file would fill the database.
   if (msg.type === "user" && Array.isArray(msg.message.content)) {
+    const parentToolUseId = (msg as any).parent_tool_use_id ?? null;
+    const stats = (msg as any).tool_use_result;
+    const agent = stats && typeof stats === "object" && ("totalDurationMs" in stats || "totalTokens" in stats || "totalToolUseCount" in stats)
+      ? { durationMs: stats.totalDurationMs, tokens: stats.totalTokens, toolCalls: stats.totalToolUseCount }
+      : undefined;
     return (msg.message.content as any[])
       .filter((b) => b.type === "tool_result")
       .map((b) => {
         const text = typeof b.content === "string" ? b.content : Array.isArray(b.content) ? b.content.map((c: any) => (c.type === "text" ? c.text : `[${c.type}]`)).join("\n") : "";
-        return { kind: "tool_result" as const, text: text.length > 8000 ? `${text.slice(0, 8000)}\n[cut: ${text.length} characters in all]` : text, meta: { toolUseId: b.tool_use_id, isError: !!b.is_error } };
+        return { kind: "tool_result" as const, text: text.length > 8000 ? `${text.slice(0, 8000)}\n[cut: ${text.length} characters in all]` : text, meta: { toolUseId: b.tool_use_id, isError: !!b.is_error, parentToolUseId, ...(agent && { agent }) } };
       });
   }
   if (msg.type === "result") {

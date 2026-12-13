@@ -77,3 +77,9 @@ test("skills: copied from the base commit as a plugin with their files; a skill 
   assert.deepEqual(buildSkills(empty.dir, empty.base, out), []);
   assert.ok(!fs.existsSync(out), "no skills: no plugin folder (and the old one is gone)");
 });
+
+test("readInstructions reports each file's size", () => {
+  const { dir, base } = repo({ "CLAUDE.md": "See @docs/a.md\n", "docs/a.md": "Twelve chars" });
+  const got = readInstructions(dir, base)!;
+  assert.deepEqual(got.sizes, { "CLAUDE.md": "See @docs/a.md\n".length, "docs/a.md": "Twelve chars".length });
+});
