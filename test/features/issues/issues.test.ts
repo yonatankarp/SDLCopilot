@@ -62,6 +62,11 @@ test("an issue-form issue's sections; this repo's issue templates are the built-
   for (const f of ["feature", "bug"]) assert.equal(body(`.github/ISSUE_TEMPLATE/${f}.yml`), body(`templates/intent/${f}.yml`), `${f}.yml differs`);
 });
 
+test("the lab's built-in forms have no example placeholders", async () => {
+  const fs = await import("node:fs");
+  for (const f of ["feature", "bug"]) assert.doesNotMatch(fs.readFileSync(`templates/intent/${f}.yml`, "utf8"), /subtract|add\(/i);
+});
+
 test("from a form: the appendix has the comments and where they came from, not the body", () => {
   const i = { ...issue([{ author: "o", association: "OWNER", body: "Also cache it." }]), body: "### Problem\n\nSlow" };
   const a = renderIssue("octo/repo", i, { body: false });

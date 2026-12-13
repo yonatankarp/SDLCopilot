@@ -102,6 +102,7 @@ export async function loadForms() {
 // What you typed stays when you close the dialog; a ticket created resets it.
 const dialog = $("new-dialog");
 $("new-open").onclick = () => {
+  $("models").open = false;
   dialog.showModal();
   $("fields").querySelector("input, textarea, select")?.focus(); // the first thing you write, not ✕
 };
