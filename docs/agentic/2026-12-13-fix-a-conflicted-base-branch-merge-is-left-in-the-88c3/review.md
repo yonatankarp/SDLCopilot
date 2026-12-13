@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxlud4vm-88c3` |
-| Rounds | 2 |
+| Rounds | 3 |
 
 ## Round 1: passed
 
@@ -56,5 +56,33 @@ The change does what the spec and plan ask. In `updateBranch`, when a merge conf
 - ✓ **after the lab undid a conflicted merge, your reply runs on a clean branch; the next poll merges again and the agent resolves it**: In ship.test.ts: addItem/enqueue for the reply, the wait loop, no conflict-marker error, the prompt checks, the second poll, the "resolves it" run card and the 3-entry rev-list check for a merge commit.
 - ✓ **a conflict with no runs left whose merge can't be undone says it is still in progress**: In ship.test.ts, `abortMerge` throws "index.lock exists", and the test asserts the card text, the status, that `merging(s) === true` and that the prompt count is unchanged.
 - ✓ **Existing tests unchanged ("a conflict with main…", "the lab starts at most maxPrRuns runs…")**: The diff does not touch them, and `run()` still produces exactly the same text through `waitsForYou()`.
+
+No findings.
+
+## Round 1: passed
+
+2026-12-13 13:47:07 UTC · strong (high), opus
+
+The change does what the spec and plan ask. In `updateBranch`, when a merge conflicts and the ticket has no runs left, it now undoes the merge through a new `abortMerge` seam, adds a ship card that doesn't count as a run (one wording if the undo worked, another if it failed) and moves the ticket to `pr_needs_you`. The runs-left path and the clean-merge path are unchanged. All three planned tests are present and check what the plan asked. There are two small differences from the plan, and both are allowed. `ShipSettings` in `index.ts` gains `abortMerge`, which is needed to pass the test seam through `shipping()`. The file comparison in the first test now ignores line-ending differences, which changes how the test runs on Windows, not what it checks.
+
+### Acceptance criteria
+
+- ✓ **AC1**: ship.ts updateBranch: a `!runsLeft(t)` branch calls `abortMerge(t.worktree)` and then `setStatus(t.id, "pr_needs_you")`. Test "a conflict with no runs left: the lab undoes the merge, then waits for you" checks that the status is pr_needs_you, there is no MERGE_HEAD, `status --porcelain` is empty, HEAD is unchanged, and math.js is unchanged with no conflict markers.
+- ✓ **AC2**: The card text is `Merging ${base} conflicted in ${n} (${list}); the lab undid the merge, so the branch is as it was. ${waitsForYou()}`. It names the base branch, the file count and the file list. The same test matches `Merging main conflicted in 1 file (`math.js`); the lab undid the merge` and `...so it waits for you`.
+- ✓ **AC3**: The card meta is only `{ watch: "conflict" }` (no `run: true`) and nothing is enqueued. The test checks that `card.meta.run` is falsy and that `runs(s)` and `a.prompts.length` are unchanged.
+- ✓ **AC4**: Test "after the lab undid a conflicted merge, your reply runs on a clean branch; ..." checks that the reply leads to pr_open with no "Conflict markers are left" error and that the reply prompt has no merge text. The next poll's prompt names `main` and `- `math.js``, the last run card says "the agent resolves it", and a merge commit with two parents is pushed.
+- ✓ **AC5**: The catch branch in updateBranch adds a card saying the lab "could not undo the merge (...): it is still in progress in the worktree" and lists the files, then sets pr_needs_you. Test "a conflict with no runs left whose merge can't be undone..." checks this text and that MERGE_HEAD is still present.
+- ✓ **AC6**: When runs are left, the `return run(t, conflictPrompt(...), "resolve conflicts", ...)` call is unchanged. This is covered by the existing conflict test and by the second half of the AC4 test, where the run card is marked `meta.run`.
+- ✓ **AC7**: watch() still returns early when the status is not pr_open (the `still()` check), and this code is unchanged. The first new test polls a second time and checks that HEAD, MERGE_HEAD, the status, the run count and the prompt count are all unchanged.
+
+### Planned tests
+
+- ✓ **setup(opts) abortMerge option passthrough**: ship.test.ts: setup's options type gains `abortMerge` and passes it to `shipping({..., abortMerge: opts.abortMerge})`.
+- ✓ **merging(s) helper**: ship.test.ts: `merging` runs `rev-parse -q --verify MERGE_HEAD` inside a try/catch.
+- ✓ **capped(opts) helper**: ship.test.ts `capped`: maxPrRuns 1, one comment run that reaches pr_open, then mainMoves and the PR set to DIRTY/CONFLICTING, as the plan says.
+- ✓ **a conflict with no runs left: the lab undoes the merge, then waits for you**: All the planned assertions are present, plus the second poll for AC7. The file comparison now ignores CRLF differences, which changes how the test runs on Windows, not what it checks.
+- ✓ **after the lab undid a conflicted merge, your reply runs on a clean branch; the next poll merges again and the agent resolves it**: Present with the planned reply simulation, the wait loop and all the planned assertions, including the merge-commit parent count.
+- ✓ **a conflict with no runs left whose merge can't be undone says it is still in progress**: Present: a fake abortMerge throws "index.lock exists", and the test asserts the card text, MERGE_HEAD still present and the prompt count unchanged.
+- ✓ **existing tests unchanged (conflict resolves / maxPrRuns)**: No existing test is changed in the diff. run() still produces the same text through `${text} ${waitsForYou()}`.
 
 No findings.
