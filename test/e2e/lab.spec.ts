@@ -202,13 +202,13 @@ test("the dialog asks only what it needs", async ({ page }) => {
   await expect(dialog.locator("#models")).not.toHaveAttribute("open", "");
   await expect(dialog.locator("#models summary")).toHaveText("More");
   const y = async (l: import("@playwright/test").Locator) => (await l.boundingBox())!.y;
-  const ys = [await y(dialog.getByLabel("Repository")), await y(link), await y(dialog.getByRole("button", { name: "Blank" })), await y(dialog.getByLabel("Title")), await y(dialog.getByRole("button", { name: "Create ticket" }))];
+  const ys = [await y(dialog.getByLabel("Repository", { exact: true })), await y(link), await y(dialog.getByRole("button", { name: "Blank" })), await y(dialog.getByLabel("Title")), await y(dialog.getByRole("button", { name: "Create ticket" }))];
   expect([...ys].sort((a, b) => a - b)).toEqual(ys);
 });
 
 test("Add a repo…: Cancel and Esc go back to the repo you had; a failed add keeps what you typed", async ({ page }) => {
   const dialog = await openDialog(page);
-  const menu = dialog.getByLabel("Repository");
+  const menu = dialog.getByLabel("Repository", { exact: true });
   const field = dialog.getByLabel("GitHub repository to add");
   await menu.selectOption({ label: "Add a repo…" });
   await expect(field).toBeFocused();
