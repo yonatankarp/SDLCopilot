@@ -18,8 +18,10 @@ issue.dataset.option = ""; // sent with the ticket (forms.js)
 const row = el("div", { id: "issue-row", hidden: true }, link, chip, issue, list);
 $("repo-row").after(row);
 let issues = [];
+let pick = 0; // the latest issue pick; one that isn't, when its issue arrives, was taken back (another form, repo, reset, issue)
 
 function unlink() {
+  pick++;
   issue.value = "";
   chip.hidden = true;
   link.hidden = false;
@@ -72,8 +74,10 @@ list.addEventListener("click", async (e) => {
   if (!button) return;
   const n = button.dataset.number;
   list.hidden = true;
+  const mine = ++pick;
   try {
     const found = await api("GET", `/api/issues/${n}?repo=${encodeURIComponent(f.repo.value)}`);
+    if (mine !== pick) return; // taken back meanwhile
     issue.value = n;
     label.textContent = `From #${n} ${found.title}`;
     chip.hidden = false;
@@ -82,6 +86,7 @@ list.addEventListener("click", async (e) => {
     f.dispatchEvent(new CustomEvent("prefill", { detail: { title: found.title, prompt: found.request, form: found.prefill?.form, answers: found.prefill?.answers, appendix: found.appendix } }));
     $("fields").querySelector("input, textarea, select")?.focus();
   } catch (err) {
+    if (mine !== pick) return;
     unlink();
     report(err);
   }
