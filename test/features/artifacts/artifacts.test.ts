@@ -4,9 +4,11 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { Feature } from "../../../src/core/feature.ts";
 import { openStore, type Item } from "../../../src/core/store.ts";
 import { artifactDir, recordArtifacts } from "../../../src/features/artifacts/artifacts.ts";
 import { createWorktree } from "../../../src/core/worktree.ts";
+import { report } from "../../../src/features/report/index.ts";
 import { createTicket, makeLab, MODELS, type TestTicket } from "../../lab.ts";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -110,4 +112,16 @@ test("the server's commit runs no hooks, even ones the agent could write", () =>
   git(repo, "config", "core.hooksPath", ".hooks");
   assert.equal(record("t-mxir07j1-650a", "ticket created"), true);
   assert.ok(!fs.existsSync(marker), fs.existsSync(marker) ? fs.readFileSync(marker, "utf8") : "");
+});
+
+test("report.md is committed with the other artifacts: AC1", () => {
+  const { worktree, store, add } = fixture();
+  add("run", "", { phase: "build", run: "build", tier: "balanced", effort: "high", model: "sonnet", startedAt: 1, turns: 2, costUsd: 0.5 });
+  const core = makeLab({ store, review: { maxRounds: 1, diff: () => "" } }).core;
+  const reportSection = (report()(core) as Feature).artifacts!;
+  assert.equal(recordArtifacts(store, "t-mxir07j1-650a", "spec approved", [reportSection]), true);
+  const files = git(worktree, "show", "--name-only", "--format=", "HEAD").split("\n");
+  assert.ok(files.some((f) => f.endsWith("/report.md")));
+  assert.ok(files.some((f) => f.endsWith("/intent.md")));
+  assert.match(fs.readFileSync(path.join(worktree, files.find((f) => f.endsWith("/report.md"))!), "utf8"), /^# Report: Fix add\n\nAs of /);
 });

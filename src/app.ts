@@ -22,6 +22,7 @@ import { debug } from "./features/debug/index.ts";
 import { context } from "./features/context/index.ts";
 import { gates } from "./features/gates/index.ts";
 import { issues } from "./features/issues/index.ts";
+import { report } from "./features/report/index.ts";
 import { readInstructions } from "./features/retro/instructions.ts";
 import { retro } from "./features/retro/index.ts";
 import { review } from "./features/review/index.ts";
@@ -157,6 +158,7 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
       // Tickets from GitHub issues you pick; only for the repos the lab offers.
       issues({ gh, allowed: (repo) => { try { return !!resolveRepo(repo, repos); } catch { return false; } } }),
       debug(),
+      report(),
     ],
   });
   open = (x) => openTicket({ lab, repos, worktreeRoot }, x).ticket;
