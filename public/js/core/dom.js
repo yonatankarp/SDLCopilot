@@ -29,9 +29,24 @@ export async function api(method, url, body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 401) noKey();
   if (!res.ok) throw new Error(data.error || res.statusText);
   return data;
 }
 
-export const report = (err) => alert(err.message);
+let keyless = false;
+/** Without the key every call fails: say so where the tickets would be, once, instead of an empty page. */
+function noKey() {
+  if (keyless) return;
+  keyless = true;
+  $("new-open").hidden = true; // nothing works without the key
+  const cmd = el("code", {}, "npm run link");
+  $("board").replaceChildren(el("section", { className: "no-key", role: "alert" },
+    el("h2", {}, "This browser has no key for the lab"),
+    el("p", {}, "The lab only answers a browser that has its key. In the lab's folder, run ", cmd,
+      ": it makes a new key and opens the lab with it. Browsers with the old key need the new link too.")));
+}
+
+export const report = (err) => keyless || alert(err.message); // no key: the page already says so
 export const money = (n) => `$${(n || 0).toFixed(2)}`;
+export const duration = (ms) => (ms == null ? "" : ms < 60_000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`);
