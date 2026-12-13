@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Item, Store, Ticket } from "../../core/store.ts";
 import { labGit } from "../../core/git.ts";
-import { when } from "../../core/markdown.ts";
+import { tableCell, when } from "../../core/markdown.ts";
 import { ticketName } from "../../core/worktree.ts";
 
 /** A feature's files of the trail, from the ticket and its items: name → Markdown, or null for none yet. */
@@ -48,7 +48,7 @@ export function renderApprovals(t: Ticket, items: Item[]): string | null {
   const requests = items.filter((i) => i.kind === "request");
   if (!requests.length) return null;
   const out = [`# Approvals: ${t.title}`, "", "What the agent asked to do that needed a human, and the answer.", "", "| Time | Tool | Request | Answer |", "|---|---|---|---|"];
-  const cell = (s: string) => s.replace(/\|/g, "\\|").replace(/\n/g, " ").slice(0, 300);
+  const cell = (s: string) => tableCell(s.slice(0, 300));
   for (const r of requests) {
     const tool = String(r.meta.tool);
     const answers = r.meta.answers ? ` (${cell(JSON.stringify(r.meta.answers))})` : "";
