@@ -82,7 +82,7 @@ test("the issue's label: the step, or that it needs you or stopped; none once me
   assert.equal(at("queued", "plan"), "agent: plan");
   assert.equal(at("running", "build"), "agent: building");
   assert.equal(at("checking", "build", status("Running", "Running checks", "active")), "agent: checks");
-  assert.equal(at("reviewing", "review", status("Running", "In review", "active", { step: "review" })), "agent: review");
+  assert.equal(at("reviewing", "review", status("Running", "Reviewing", "active", { step: "review" })), "agent: review");
   assert.equal(at("needs_input", "build"), "agent: needs you");
   assert.equal(at("spec_review", "spec", status("Needs you", "Approve spec", "attention")), "agent: needs you");
   assert.equal(at("cancelled", "build"), "agent: stopped");

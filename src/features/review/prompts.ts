@@ -118,7 +118,9 @@ export function reviewFixPrompt(findings: Finding[]): string {
 
 ${list}
 
-Fix them, then summarize what you changed. If you believe a finding is wrong, don't change code for it: say which and why in your summary. Changing a test asks the human first.`;
+Fix them, then summarize what you changed. If you believe a finding is wrong, don't change code for it: say which and why in your summary.
+
+You can't ask the person during this run. Fix every one you can. A missing test goes in a new test file: creating one never asks. Changing an existing test asks the person first, so do it only if the test itself is wrong. A choice the spec and plan leave open: decide, and say so in your summary. Only if something truly needs the person (a decision the spec contradicts, access, a secret), end your summary with a \`## Needs you\` section listing each: the lab then stops for them instead of starting the checks and review again.`;
 }
 
 /** A review as Markdown: the card's text and review.md's sections. */
