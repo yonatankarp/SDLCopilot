@@ -128,34 +128,59 @@ test("treeOf: changes with tracked and new files, not with ignored ones or the a
   assert.equal(treeOf(path.join(os.tmpdir(), "not-a-repo-" + Date.now())), undefined);
 });
 
-test("treeOf: a same-size edit in the index's second counts", () => {
+function git(dir: string, ...a: string[]): string {
+  return execFileSync("git", a, { cwd: dir, encoding: "utf8" });
+}
+
+test("treeOf: a same-size edit in the index's own second counts (racily clean)", () => {
   const dir = repo();
-  const git = (...a: string[]) => execFileSync("git", a, { cwd: dir, stdio: "ignore" });
-  // Only size and whole-second mtime decide "unchanged": ctime, inode etc. can't be set from a test.
-  git("config", "core.trustctime", "false");
-  git("config", "core.checkStat", "minimal");
   const file = path.join(dir, "math.js");
-  const realIndex = path.join(dir, ".git", "index");
-  const T = new Date("2020-01-01T00:00:00Z");
+  const index = path.join(dir, ".git", "index");
+  const T = 1_600_000_000;
+  git(dir, "config", "core.trustctime", "false"); // only the mtime/size path is under test
   fs.utimesSync(file, T, T);
-  git("add", "-A"); // the index caches math.js at mtime T (not racy: the index is written now)
-  fs.utimesSync(realIndex, T, T); // now the index was "written" in the same second as math.js: racily clean
-  const t1 = treeOf(dir)!;
-  fs.writeFileSync(file, "export const add = (a, b) => a + b;\n"); // same size as `a - b`
-  fs.utimesSync(file, T, T); // same size, same mtime: only the racy check can see the edit
-  assert.notEqual(treeOf(dir), t1, "an edit in the index's second counts");
+  git(dir, "add", "math.js");
+  assert.match(git(dir, "ls-files", "--debug", "math.js"), new RegExp(`mtime: ${T}:`), "the index cached math.js at T");
+  fs.utimesSync(index, T, T);
+  const before = treeOf(dir)!;
+  fs.writeFileSync(file, "export const add = (a, b) => a + b;\n");
+  fs.utimesSync(file, T, T);
+  assert.notEqual(treeOf(dir), before, "a same-size edit at the index's time counts");
 });
 
-test("treeOf: a repo with no commits and no index", () => {
+test("treeOf: leaves the agent's index alone", () => {
+  const dir = repo();
+  fs.writeFileSync(path.join(dir, "new.test.js"), "");
+  const status = git(dir, "status", "--porcelain"); // first: status may rewrite the index itself
+  const index = path.join(dir, ".git", "index");
+  const mtime = fs.statSync(index).mtimeMs;
+  const bytes = fs.readFileSync(index);
+  assert.match(treeOf(dir)!, /^[0-9a-f]{40,64}$/);
+  assert.equal(fs.statSync(index).mtimeMs, mtime);
+  assert.deepEqual(fs.readFileSync(index), bytes);
+  assert.equal(git(dir, "status", "--porcelain"), status);
+});
+
+test("treeOf: works without an index and always cleans up", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-checks-"));
-  execFileSync("git", ["init", "-q"], { cwd: dir, stdio: "ignore" });
+  git(dir, "init", "-q");
+  fs.writeFileSync(path.join(dir, "a.js"), "x\n");
   assert.ok(!fs.existsSync(path.join(dir, ".git", "index")));
-  fs.writeFileSync(path.join(dir, "a.js"), "aaa\n");
-  const t1 = treeOf(dir)!;
-  assert.match(t1, /^[0-9a-f]{40,64}$/);
-  fs.writeFileSync(path.join(dir, "a.js"), "bbb\n");
-  assert.notEqual(treeOf(dir), t1, "a same-size edit counts");
-  assert.ok(!fs.existsSync(path.join(dir, ".git", "index")), "no real index is created");
+  const notRepo = path.join(os.tmpdir(), "not-a-repo-" + Date.now());
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "lab-scratch-"));
+  const prev = process.env.TMPDIR;
+  process.env.TMPDIR = scratch; // private, so parallel test files can't add to it
+  let id: string | undefined, missing: string | undefined;
+  try {
+    id = treeOf(dir);
+    missing = treeOf(notRepo);
+  } finally {
+    if (prev === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = prev;
+  }
+  assert.match(id!, /^[0-9a-f]{40,64}$/);
+  assert.equal(missing, undefined);
+  assert.deepEqual(fs.readdirSync(scratch), [], "no temporary index left behind");
 });
 
 test("a fix round that changes no files stops the rounds: it would fail the same way", async () => {
