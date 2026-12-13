@@ -279,3 +279,17 @@ test("spec_review summary counts the spec's acceptance criteria", () => {
   store.saveItem({ id: "s", ticketId: "a", kind: "spec", text: spec, meta: {}, ts: 1 });
   assert.deepEqual(lab.view(store.getTicket("a")!).summary, { line: "the spec is ready: 9 acceptance criteria", action: "Review spec" });
 });
+
+test("approving over the cap runs the next phase", async () => {
+  let runs = 0;
+  const { runner, statusIs } = setup(async function* () {
+    runs++;
+    yield runs === 1 ? specResult(SPEC) : planResult("node --test");
+  }, "spec", { costUsd: 50, maxTicketUsd: 10 });
+  const review = statusIs("spec_review");
+  runner.enqueue("t-1", "spec it", { byYou: true });
+  await review;
+  assert.ok(runner.reviewSpec("t-1", true, ""));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(runs, 2, "the plan ran");
+});

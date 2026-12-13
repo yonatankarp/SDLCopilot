@@ -18,6 +18,10 @@ const repeats = new Set(); // item kinds that repeat the agent's last message (a
 /** render(item) → node; null: recorded, not shown. `repeatsAssistant`: the item's text is the message before it. */
 export const registerItem = (kind, render, { repeatsAssistant = false } = {}) => (cards.set(kind, render), repeatsAssistant && repeats.add(kind));
 export const registerHead = (render) => heads.push(render);
+// A run the cost cap held back: Continue runs it once.
+registerHead((t) => (t.status === "cost_cap" && t.held
+  ? [el("button", { type: "button", onclick: () => api("POST", `/api/tickets/${t.id}/continue`).catch(report) }, `Continue: ${t.held}`)]
+  : []));
 /** The Now screen of a status (or several): render(ticket) → { turn: "you" | "lab", say, next, body: Node[], bar?: Node }. */
 export const registerNow = (statuses, render) => [statuses].flat().forEach((s) => nows.set(s, render));
 

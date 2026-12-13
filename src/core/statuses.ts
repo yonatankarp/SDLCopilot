@@ -40,6 +40,8 @@ export const CORE_STATUSES: Record<string, StatusInfo> = {
   needs_input: status("Needs you", "Answer needed", "attention", { cancellable: true, afterRestart: "interrupted" }),
   // A fix run that left something only you can settle (its "## Needs you" section): it waits, nothing runs.
   needs_decision: status("Needs you", "Decision needed", "attention", { followUp: true, resting: true, cancellable: true, recorded: true }),
+  // The lab held back a run (or a run used what was left) because the ticket reached MAX_TICKET_USD. It survives a restart.
+  cost_cap: status("Needs you", "Cost cap reached", "attention", { followUp: true, resting: true, cancellable: true, recorded: true }),
   done: status("Done", "Done", "success", { followUp: true, recorded: true }),
   failed: status("Stopped", "Failed", "danger", { followUp: true, recorded: true }),
   interrupted: status("Stopped", "Interrupted", "neutral", { followUp: true }),
@@ -61,6 +63,7 @@ export interface Summary {
 /** The core's own statuses' wording. */
 export function coreSummary(t: { status: string; phase: string }): Summary | undefined {
   if (t.status === "needs_input") return { line: "a question is waiting for your answer", action: "Answer" };
+  if (t.status === "cost_cap") return { line: "it reached its cost cap", action: "Decide" };
   if (t.status === "queued") return { phase: "Queued · waiting to start" };
   if (t.status === "running") return { phase: t.phase === "build" ? "Building" : `Working on the ${t.phase}` };
   return undefined;

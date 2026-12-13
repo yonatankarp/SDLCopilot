@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { budgetSettings } from "./core/budget.ts";
 import { router, send, sendError } from "./core/http.ts";
 import { createLab, type QueryFn } from "./core/runner.ts";
 import { openStore, type Ticket } from "./core/store.ts";
@@ -112,13 +113,14 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
 
   // The features, in order: hooks and the after-build steps run in this order (checks before review; the audit
   // commit before ship), and the first permission rule that answers wins.
+  const budgets = budgetSettings(env); // a bad MAX_TICKET_USD or MAX_BUILD_BUDGET_USD stops the server here
   const lab = createLab({
     store,
     gh,
     events,
     query,
     maxTurns: Number(env.MAX_TURNS ?? 80),
-    maxBudgetUsd: Number(env.MAX_BUDGET_USD ?? 1),
+    ...budgets,
     maxParallel,
     env, // TIER_<PHASE>, MODEL_STRONG/BALANCED/FAST; a typo stops the server here
     features: [
