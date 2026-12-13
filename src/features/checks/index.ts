@@ -62,6 +62,19 @@ export const checks = ({ runCheck, maxFixRounds, testPatterns = TEST_PATTERNS, l
       checking: status("Running", "Running checks", "active", { cancellable: true, afterRestart: "interrupted" }),
       checks_failed: status("Needs you", "Checks failed", "danger", { cancellable: true, resting: true, followUp: true, recorded: true }),
     },
+    summary: (t) => {
+      if (t.status === "checking") return { phase: "Running checks" };
+      if (t.status !== "checks_failed") return undefined;
+      // The run of failures at the end: a passed check ends it.
+      const failed: string[] = [];
+      for (const i of core.store.listItems(t.id).filter((i) => i.kind === "check").reverse()) {
+        if (i.meta.passed !== false) break;
+        failed.push(i.text);
+      }
+      const n = failed.length;
+      const same = n >= 2 && failed[0] === failed[1];
+      return { line: n > 1 ? `checks failed ${n} times${same ? " on the same error" : ""}` : "checks failed", action: "See what failed" };
+    },
     afterBuild: verify,
     // Bash in the sandbox the checks use, for phases that have it (the build and its fixes; plan and review don't).
     session: ({ ticket, job, phase }) => box && phase.tools.includes("Bash") ? {

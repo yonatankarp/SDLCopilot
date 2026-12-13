@@ -1,7 +1,7 @@
 import type { Options, PermissionResult, SdkPluginConfig, SDKMessage, SDKResultSuccess } from "@anthropic-ai/claude-agent-sdk";
 import type { Route } from "./http.ts";
 import type { ModelSettings } from "./models.ts";
-import type { StatusInfo } from "./statuses.ts";
+import type { StatusInfo, Summary } from "./statuses.ts";
 import type { Item, Store, Ticket } from "./store.ts";
 
 /**
@@ -28,6 +28,8 @@ export interface Feature {
   decide?: (call: ToolCall) => Decision | undefined;
   /** How a new ticket starts: the first feature to answer wins; none: the request goes straight to the build. */
   begin?: (ticket: Ticket, request: { prompt: string; body: Record<string, unknown> }) => { phase: string; prompt: string } | undefined;
+  /** Wording for the home screen, asked only for tickets in a status this feature registers. */
+  summary?: (ticket: Ticket) => Summary | undefined;
   /** Fields it adds to a ticket in the API (list, detail, events): its own columns. */
   fields?: (ticket: Ticket) => object;
   /** Fields it adds to one ticket's detail view only. */

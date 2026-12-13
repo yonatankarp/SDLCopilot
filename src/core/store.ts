@@ -26,6 +26,8 @@ export interface Ticket {
   /** Cost of the ticket's earlier sessions: the SDK reports cost per session, and the build starts a new one. */
   priorCostUsd: number;
   createdAt: number;
+  /** When the ticket entered its current status (from the status log; tickets from before it: createdAt). */
+  statusSince: number;
 }
 
 export interface Item {
@@ -87,6 +89,9 @@ const MIGRATIONS = [
   // 7 (step 06). Every status a ticket passed through, and when: the Debug tab's timeline.
   `CREATE TABLE status_log (ticket_id TEXT NOT NULL, status TEXT NOT NULL, ts INTEGER NOT NULL);
    CREATE INDEX status_log_ticket ON status_log (ticket_id, ts);`,
+  // 8 (step 10). Each increase of a ticket's cost, and when: what was spent today.
+  `CREATE TABLE cost_log (ticket_id TEXT NOT NULL, usd REAL NOT NULL, ts INTEGER NOT NULL);
+   CREATE INDEX cost_log_ts ON cost_log (ts);`,
 ];
 
 function migrate(db: DatabaseSync): void {
@@ -140,7 +145,9 @@ export function openStore(file: string) {
     costUsd: r.cost_usd,
     priorCostUsd: r.prior_cost_usd,
     createdAt: r.created_at,
+    statusSince: r.status_since ?? r.created_at,
   });
+  const SELECT = `SELECT *, (SELECT MAX(ts) FROM status_log s WHERE s.ticket_id = tickets.id) AS status_since FROM tickets`;
   const toItem = (r: any): Item => ({
     id: r.id,
     ticketId: r.ticket_id,
@@ -175,7 +182,7 @@ export function openStore(file: string) {
       }
     },
 
-    createTicket(t: Ticket): void {
+    createTicket(t: Omit<Ticket, "statusSince">): void {
       db.prepare(
         `INSERT INTO tickets (id, repo, title, prompt, model, models, status, phase, branch, worktree, session_id, cost_usd, prior_cost_usd, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -187,17 +194,22 @@ export function openStore(file: string) {
     },
 
     getTicket(id: string): Ticket | undefined {
-      const row = db.prepare(`SELECT * FROM tickets WHERE id = ?`).get(id);
+      const row = db.prepare(`${SELECT} WHERE id = ?`).get(id);
       return row ? toTicket(row) : undefined;
     },
 
     listTickets(): Ticket[] {
-      return db.prepare(`SELECT * FROM tickets ORDER BY created_at DESC`).all().map(toTicket);
+      return db.prepare(`${SELECT} ORDER BY created_at DESC`).all().map(toTicket);
     },
 
     updateTicket(id: string, patch: TicketPatch): Ticket {
       const keys = Object.keys(patch) as (keyof TicketPatch)[];
-      if (patch.status && patch.status !== this.getTicket(id)?.status) db.prepare(`INSERT INTO status_log VALUES (?, ?, ?)`).run(id, patch.status, Date.now());
+      const before = this.getTicket(id);
+      if (patch.status && patch.status !== before?.status) db.prepare(`INSERT INTO status_log VALUES (?, ?, ?)`).run(id, patch.status, Date.now());
+      if (patch.costUsd !== undefined && before) {
+        const delta = patch.costUsd - before.costUsd;
+        if (delta > 0) db.prepare(`INSERT INTO cost_log VALUES (?, ?, ?)`).run(id, delta, Date.now());
+      }
       if (keys.length) {
         const set = keys.map((k) => `${PATCH_COLUMNS[k]} = ?`).join(", ");
         db.prepare(`UPDATE tickets SET ${set} WHERE id = ?`).run(...keys.map((k) => patch[k] ?? null), id);
@@ -205,6 +217,11 @@ export function openStore(file: string) {
       const t = this.getTicket(id);
       if (!t) throw new Error(`Unknown ticket ${id}`);
       return t;
+    },
+
+    /** What the agent cost from `ts` on (cost increases are logged from step 10 on). */
+    spentSince(ts: number): number {
+      return (db.prepare(`SELECT COALESCE(SUM(usd), 0) AS usd FROM cost_log WHERE ts >= ?`).get(ts) as { usd: number }).usd;
     },
 
     /** Each status the ticket passed through, oldest first (tickets from before step 06: from then on). */

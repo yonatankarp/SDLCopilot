@@ -125,6 +125,14 @@ export const gates = (): FeatureFactory => (core) => {
       plan_review: status("Needs you", "Approve plan", "attention", { cancellable: true, resting: true }),
       plan_checking: status("Running", "Checking the plan", "active", { cancellable: true, afterRestart: "interrupted" }),
     },
+    summary: (t) => {
+      if (t.status === "plan_checking") return { phase: "Checking the plan" };
+      if (t.status === "plan_review") return { line: "the plan is ready", action: "Review plan" };
+      if (t.status !== "spec_review") return undefined;
+      const spec = core.store.listItems(t.id).filter((i) => i.kind === "spec").at(-1);
+      const n = spec ? (spec.text.match(/^\s*(?:[-*]\s*)?\**AC\d+\b/gm) ?? []).length : 0;
+      return { line: n ? `the spec is ready: ${n} acceptance criteria` : "the spec is ready", action: "Review spec" };
+    },
     phases: [
       { name: "spec", order: 10, tools: PLAN_TOOLS, model: strong, schema: SPEC_SCHEMA, onSuccess: documentReady("spec") },
       { name: "plan", order: 20, tools: PLAN_TOOLS, model: strong, schema: PLAN_SCHEMA, onSuccess: documentReady("plan") },

@@ -26,7 +26,7 @@ async function noPrivate(page: Page) {
   await expect(body).not.toContainText("#token=");
 }
 
-const card = (page: Page, title: string) => page.locator(".card", { hasText: title });
+const card = (page: Page, title: string) => page.locator("#board .row, #board .chip", { hasText: title });
 
 async function blankTicket(page: Page, dialog: Locator, title: string, intent: string, specFirst = true) {
   await dialog.getByRole("button", { name: "Blank" }).click();

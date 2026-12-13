@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openStore, type Ticket } from "../../src/core/store.ts";
+import { status } from "../../src/core/statuses.ts";
 import { createTicket, makeLab, MODELS, setup, msg, result } from "../lab.ts";
 
 test("Bash waits for approval, then the run completes and is stored", async () => {
@@ -140,4 +141,46 @@ test("a resumed session's run cost is its own, not the session's running total",
   await done;
   const costs = store.listItems("t-1").filter((i) => i.kind === "run").map((r) => Number((r.meta.costUsd as number).toFixed(6)));
   assert.deepEqual(costs, [0.05, 0.03]);
+});
+
+test("view adds the owning feature's summary", () => {
+  const store = openStore(":memory:");
+  const lab = makeLab({
+    store,
+    more: [() => ({ name: "x", statuses: { x_wait: status("Needs you", "X", "attention") }, summary: (t) => ({ line: `for ${t.id}`, action: "Go" }) })],
+  });
+  createTicket(store, { id: "a", repo: "/r", title: "t", prompt: "p", models: MODELS, status: "x_wait", phase: "build", branch: "b", worktree: "w", sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  assert.deepEqual(lab.view(store.getTicket("a")!).summary, { line: "for a", action: "Go" });
+});
+
+test("view uses coreSummary for core statuses", () => {
+  const store = openStore(":memory:");
+  const lab = makeLab({ store });
+  createTicket(store, { id: "a", repo: "/r", title: "t", prompt: "p", models: MODELS, status: "needs_input", phase: "build", branch: "b", worktree: "w", sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  assert.equal((lab.view(store.getTicket("a")!).summary as { action: string }).action, "Answer");
+  store.updateTicket("a", { status: "running" });
+  assert.deepEqual(lab.view(store.getTicket("a")!).summary, { phase: "Building" });
+});
+
+test("summary is null when the owner has none or it throws", () => {
+  const store = openStore(":memory:");
+  const lab = makeLab({
+    store,
+    more: [() => ({
+      name: "x",
+      statuses: { x_none: status("Needs you", "N", "attention"), x_boom: status("Needs you", "B", "attention") },
+      summary: (t) => { if (t.status === "x_boom") throw new Error("boom"); return undefined; },
+    })],
+  });
+  const base = { repo: "/r", title: "t", prompt: "p", models: MODELS, phase: "build", branch: "b", worktree: "w", sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 };
+  createTicket(store, { ...base, id: "a", status: "x_none" });
+  createTicket(store, { ...base, id: "b", status: "x_boom" });
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    assert.equal(lab.view(store.getTicket("a")!).summary, null);
+    assert.equal(lab.view(store.getTicket("b")!).summary, null);
+  } finally {
+    console.error = quiet;
+  }
 });

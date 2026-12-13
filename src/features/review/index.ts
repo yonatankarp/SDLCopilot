@@ -65,6 +65,10 @@ export const review = ({ maxRounds, diff }: ReviewSettings): FeatureFactory => (
       reviewing: status("Running", "In review", "active", { step: "review", cancellable: true, afterRestart: "interrupted" }),
       review_failed: status("Needs you", "Review failed", "danger", { step: "review", cancellable: true, resting: true, followUp: true, recorded: true }),
     },
+    summary: (t) =>
+      t.status === "reviewing" ? { phase: "Reviewing the change" }
+      : t.status === "review_failed" ? { line: "the review found problems", action: "See what failed" }
+      : undefined,
     phases: [{
       name: "review", order: 40, tools: REVIEW_TOOLS, model: { tier: "strong", effort: "high" }, modelFallback: "plan", // tickets from 03e: the plan's, the other strong-model reader
       schema: REVIEW_SCHEMA, ownSession: true, running: "reviewing", failed: "review_failed", onSuccess: reviewed,

@@ -1,4 +1,4 @@
-import { nextActor, pill, renderBoard } from "./board.js";
+import { pill, renderBoard } from "./board.js";
 import { $, api, el, money, report } from "./dom.js";
 import { md } from "./markdown.js";
 import { repoName, state, status } from "./state.js";
@@ -36,7 +36,8 @@ function show(id) {
 }
 $("tab-chat").onclick = () => show("chat");
 
-export async function select(id) {
+/** Opens a ticket. `decision`: with what waits for you in view (on `tab`, when the feature names one). */
+export async function select(id, { decision = false, tab: wanted } = {}) {
   state.selectedId = id;
   state.live = null;
   const data = await api("GET", `/api/tickets/${id}`);
@@ -48,6 +49,16 @@ export async function select(id) {
   renderBoard();
   renderHead();
   renderItems();
+  // The decision is in the conversation unless the feature names another tab: never the tab that was open last.
+  if (decision || wanted) show(wanted && tabs.some((x) => x.id === wanted) ? wanted : "chat");
+  if (decision) {
+    requestAnimationFrame(() => {
+      const panel = $(tab);
+      const target = [...panel.querySelectorAll(".decision")].at(-1) ?? panel.lastElementChild;
+      target?.scrollIntoView({ block: "center" });
+      target?.querySelector("button, textarea, input")?.focus();
+    });
+  }
 }
 
 export function renderHead() {
@@ -55,7 +66,7 @@ export function renderHead() {
   if (!t) return;
   $("d-title").textContent = t.title;
   const m = t.models[t.phase];
-  $("d-sub").replaceChildren(pill(t), ...(nextActor(t) ? [el("span", { className: "next" }, nextActor(t))] : []), el("span", { title: t.repo }, repoName(t.repo)), el("code", { title: "Branch" }, t.branch),
+  $("d-sub").replaceChildren(pill(t), el("span", { title: t.repo }, repoName(t.repo)), el("code", { title: "Branch" }, t.branch),
     el("span", {}, `${t.phase} · ${m.tier} (${m.model})`), el("span", { className: "cost" }, money(t.costUsd)));
   $("d-actions").replaceChildren(...heads.flatMap((h) => h(t)));
   $("d-cancel").hidden = !status(t).cancellable;

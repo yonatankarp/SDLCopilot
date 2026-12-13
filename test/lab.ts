@@ -58,7 +58,7 @@ export const MODELS = ticketModels(undefined, makeLab({ store: openStore(":memor
 /** A ticket as the tests write it: the core's fields, plus the features' columns (checks', ship's). */
 export type TestTicket = Ticket & { checkCommand?: string | null; baseBranch?: string | null; prUrl?: string | null };
 
-export function createTicket(store: Store, { checkCommand = null, baseBranch = null, prUrl = null, ...t }: TestTicket): void {
+export function createTicket(store: Store, { checkCommand = null, baseBranch = null, prUrl = null, statusSince: _, ...t }: Omit<TestTicket, "statusSince"> & { statusSince?: number }): void {
   store.createTicket(t);
   store.db.prepare("UPDATE tickets SET check_command = ?, base_branch = ?, pr_url = ? WHERE id = ?").run(checkCommand, baseBranch, prUrl, t.id);
 }
@@ -96,7 +96,7 @@ export function setup(
   const recorded: string[] = [];
   const record = (_s: unknown, _id: string, milestone: string) => void recorded.push(milestone);
   const runner = makeLab({ store, events, query, runCheck: runCheck ?? fakeCheck, maxFixRounds, record, review });
-  const ticket: TestTicket = {
+  const ticket: TestTicket = { statusSince: 0,
     id: "t-1", repo: "/tmp/repo", baseBranch: "main", prUrl: null, title: "t", prompt: "p", models: MODELS, status: "queued", phase, branch: "agent/t-1",
     worktree, sessionId: null, checkCommand, costUsd: 0, priorCostUsd: 0, createdAt: 0,
   };

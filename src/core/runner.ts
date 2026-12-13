@@ -6,7 +6,7 @@ import type { Route } from "./http.ts";
 import { type ModelChoice, modelSettings } from "./models.ts";
 import { decide, TOOLS } from "./permissions.ts";
 import { describe, toDelta, toItems } from "./sdk.ts";
-import { CORE_STATUSES, type StatusInfo } from "./statuses.ts";
+import { CORE_STATUSES, coreSummary, type StatusInfo } from "./statuses.ts";
 import type { Item, Store, Ticket } from "./store.ts";
 
 /** Same shape as the SDK's query(); tests pass a fake. */
@@ -69,7 +69,16 @@ export function createLab(deps: LabDeps) {
     }
   };
 
-  const view = (t: Ticket) => Object.assign({ ...t }, ...features.map((f) => f.fields?.(t) ?? {}));
+  const summaryOf = (t: Ticket) => {
+    try {
+      const owner = features.find((f) => f.statuses?.[t.status]);
+      return (owner ? owner.summary?.(t) : coreSummary(t)) ?? null;
+    } catch (err) {
+      console.error(`Summary of ${t.status}: ${err instanceof Error ? err.stack : err}`);
+      return null;
+    }
+  };
+  const view = (t: Ticket) => Object.assign({ ...t }, ...features.map((f) => f.fields?.(t) ?? {}), { summary: summaryOf(t) });
   function setStatus(id: string, status: string): void {
     if (!statuses[status]) throw new Error(`No feature registers the status "${status}"`);
     const ticket = store.updateTicket(id, { status });
