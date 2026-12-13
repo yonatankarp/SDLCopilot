@@ -3,9 +3,10 @@ import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execFile, execFileSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { HttpError, router, send } from "./core/http.ts";
+import { budgetSettings } from "./core/budget.ts";
+import { router, send, sendError } from "./core/http.ts";
 import { createLab, type QueryFn } from "./core/runner.ts";
 import { openStore, type Ticket } from "./core/store.ts";
 import { eventStream } from "./core/web/events.ts";
@@ -29,7 +30,7 @@ import { ticketForms } from "./features/tickets/feature.ts";
 import { openTicket, tickets } from "./features/tickets/index.ts";
 import { repoPicker } from "./features/tickets/repo-routes.ts";
 import { baseRef, listRepos, repoRoots, resolveRepo, type RepoSettings } from "./features/tickets/repos.ts";
-import { hasApiToken, isAllowedRequest, loadOrCreateTokenHash } from "./core/web/guard.ts";
+import { hasApiToken, isAllowedRequest, loadOrCreateTokenHash, openInBrowser, tokenLink } from "./core/web/guard.ts";
 import type { Gh } from "./core/git.ts";
 import { assertGitRepo, baseCommit, reviewDiff } from "./core/worktree.ts";
 import { isInside } from "./core/permissions.ts";
@@ -42,6 +43,8 @@ export function assertNotInWorktree(codeDir: string, worktreeRoot: string): void
   if (isInside(fs.realpathSync(codeDir), fs.realpathSync(worktreeRoot)))
     throw new Error(`${PRODUCT_NAME} is running from a ticket's worktree (${codeDir}). Start it from your own checkout of the project.`);
 }
+
+export const DEFAULT_PORT = 3457;
 
 /** Where the data lives when DATA_DIR is not set. */
 export function defaultDataDir(home: string = os.homedir()): string {
@@ -62,7 +65,15 @@ export interface AppDeps {
  * src/server.ts starts it with the real agent and gh; the end-to-end tests with fakes. Resolves once listening.
  */
 export async function startServer({ env, query, gh, runCheck }: AppDeps) {
-  const PORT = Number(env.PORT ?? 3457);
+  const PORT = Number(env.PORT ?? DEFAULT_PORT);
+  // The port first, before the database: a second start must not mark the running lab's tickets interrupted.
+  let handle: http.RequestListener = (_req, res) => send(res, 503, { error: "Starting" });
+  const server = http.createServer((req, res) => handle(req, res));
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", (e: NodeJS.ErrnoException) =>
+      reject(e.code === "EADDRINUSE" ? new Error(`${PRODUCT_NAME} is already running on http://localhost:${PORT} (or something else uses that port): stop it first, or set PORT`) : e));
+    server.listen(PORT, "127.0.0.1", resolve);
+  });
 
   // TARGET_REPO is optional: it's added to the repos you can pick, and the form starts on it.
   let targetRepo: string | null = null;
@@ -80,7 +91,10 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
   fs.mkdirSync(worktreeRoot, { recursive: true });
   assertNotInWorktree(path.dirname(import.meta.dirname), worktreeRoot);
   const tokenFile = path.join(dataDir, "token-hash");
-  const { hash: tokenHash, token: newToken } = loadOrCreateTokenHash(tokenFile);
+  let { hash: tokenHash, token: newToken } = loadOrCreateTokenHash(tokenFile);
+  // A token that doesn't match may be one `npm run link` just made: read the file again before saying no.
+  const tokenOk = (headers: http.IncomingHttpHeaders, url: URL) =>
+    hasApiToken(headers, url, tokenHash) || hasApiToken(headers, url, (tokenHash = loadOrCreateTokenHash(tokenFile).hash));
 
   const store = openStore(path.join(dataDir, "lab.db"));
   // A worktree's .git file points into its repo's .git: the repo is the folder above that.
@@ -105,12 +119,14 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
   let open: (x: Parameters<typeof openTicket>[1]) => Ticket = () => { throw new Error("The lab is not ready"); };
   // The features, in order: hooks and the after-build steps run in this order (checks before review; the audit
   // commit before ship), and the first permission rule that answers wins.
+  const budgets = budgetSettings(env); // a bad MAX_TICKET_USD or MAX_BUILD_BUDGET_USD stops the server here
   const lab = createLab({
     store,
+    gh,
     events,
     query,
     maxTurns: Number(env.MAX_TURNS ?? 80),
-    maxBudgetUsd: Number(env.MAX_BUDGET_USD ?? 1),
+    ...budgets,
     maxParallel,
     env, // TIER_<PHASE>, MODEL_STRONG/BALANCED/FAST; a typo stops the server here
     features: [
@@ -143,43 +159,36 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
   });
   open = (x) => openTicket({ lab, repos, worktreeRoot }, x).ticket;
   const interrupted = store.markInterrupted(lab.statuses);
+  lab.restarted(interrupted);
 
   // The routes: the core's, the lab's front door (tickets, repos), then the features'. The first match wins.
   const groups = [staticFiles(), eventStream(events), settings(lab.core.models, lab.statuses, lab.core.store), repoPicker(repos, targetRepo), tickets({ lab, repos, worktreeRoot }), requests(lab)];
   const route = router([...groups.flatMap((g) => g.routes), ...lab.routes()]);
 
-  const server = http.createServer(async (req, res) => {
+  handle = async (req, res) => {
     if (!isAllowedRequest(req.headers, PORT)) return send(res, 403, { error: "Forbidden" });
     const url = new URL(req.url ?? "/", "http://localhost");
-    if (url.pathname.startsWith("/api/") && !hasApiToken(req.headers, url, tokenHash)) {
-      return send(res, 401, { error: "Missing or wrong token: open the link the server printed on its first start" });
+    if (url.pathname.startsWith("/api/") && !tokenOk(req.headers, url)) {
+      return send(res, 401, { error: "This browser has no key for the lab: run npm run link in the lab's folder" });
     }
     try {
       await route(req, res);
     } catch (err) {
-      const status = err instanceof HttpError ? err.status : 500;
-      if (status === 500) console.error(err);
-      if (!res.headersSent) send(res, status, { error: err instanceof Error ? err.message : String(err) });
+      sendError(res, err);
     }
-  });
+  };
 
-  await new Promise<void>((resolve) => server.listen(PORT, "127.0.0.1", resolve));
   lab.start();
   if (newToken) {
-    // After #, which browsers never send to a server. Printed once: only its hash is on disk.
-    const link = `http://localhost:${PORT}/#token=${newToken}`;
+    const link = tokenLink(PORT, newToken); // printed once: only its hash is on disk
     console.log(`${PRODUCT_NAME}: open this link once, your browser keeps the token:`);
     console.log(`  ${link}`);
-    // execFile passes the link as one argument, no shell (on macOS and Linux): nothing in it is parsed as shell syntax.
-    // Each OS's own "open with the default app". On Windows, start is a cmd builtin ("" is the window title);
-    // cmd re-parses its arguments, which is safe here: the link is localhost plus a base64url token.
-    const [opener, ...args] = ({ darwin: ["open"], win32: ["cmd", "/c", "start", '""'] } as Record<string, string[]>)[process.platform] ?? ["xdg-open"];
-    if (env.OPEN_BROWSER === "1") execFile(opener, [...args, link], (err) => err && console.error(`Could not open the browser: ${err.message}`));
+    if (env.OPEN_BROWSER === "1") openInBrowser(link, (err) => err && console.error(`Could not open the browser: ${err.message}`));
   } else {
-    console.log(`${PRODUCT_NAME} on http://localhost:${PORT} (lost the token? delete ${tokenFile} and restart)`);
+    console.log(`${PRODUCT_NAME} on http://localhost:${PORT} (a new browser, or one that lost its key: npm run link)`);
   }
   console.log(`Repos: ${listRepos(repos).length} to choose from (in ${repos.roots.join(", ") || "no REPO_ROOTS folder"}, and GitHub clones)`);
-  console.log(`Data: ${dataDir}${interrupted ? ` (${interrupted} unfinished ticket(s) marked interrupted)` : ""}`);
+  console.log(`Data: ${dataDir}${interrupted.length ? ` (${interrupted.length} unfinished ticket(s) marked interrupted)` : ""}`);
   return { server, lab, port: (server.address() as { port: number }).port, token: newToken };
 }
 

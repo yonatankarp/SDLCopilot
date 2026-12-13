@@ -2,7 +2,7 @@ import type { SDKResultSuccess } from "@anthropic-ai/claude-agent-sdk";
 import type { FeatureFactory, Run } from "../../core/feature.ts";
 import { status } from "../../core/statuses.ts";
 import type { Item, Ticket } from "../../core/store.ts";
-import { when } from "../../core/markdown.ts";
+import { tableCell, when } from "../../core/markdown.ts";
 import { buildPrompt, handoff, PLAN_CHECK_SCHEMA, PLAN_SCHEMA, planCheckPrompt, type PlanCheckOutput, planFromSpecPrompt, planPrompt, type PlanOutput, renderPlanCheck, revisePrompt, SPEC_SCHEMA, specPrompt, type SpecOutput } from "./prompts.ts";
 import { approvalRoutes } from "./routes.ts";
 
@@ -95,7 +95,7 @@ export const gates = (): FeatureFactory => (core) => {
     if (!approve) {
       setDocState(ticketId, kind, "changes_requested", feedback);
       addItem(ticketId, { kind: "user", text: feedback, meta: {} });
-      enqueue(ticketId, revisePrompt(kind, feedback), { resume: true });
+      enqueue(ticketId, revisePrompt(kind, feedback), { resume: true, byYou: true });
       return true;
     }
     const approved = by ?? (feedback ? `Approved the ${kind}.\n\n${feedback}` : `Approved the ${kind}.`);
@@ -104,7 +104,7 @@ export const gates = (): FeatureFactory => (core) => {
       store.updateTicket(ticketId, { phase: "plan" });
       addItem(ticketId, { kind: "user", text: approved, meta: {} });
       milestone(ticketId, "spec approved");
-      enqueue(ticketId, planFromSpecPrompt(feedback), { resume: true });
+      enqueue(ticketId, planFromSpecPrompt(feedback), { resume: true, byYou: !by });
     } else {
       const proposed = store.listItems(ticketId).findLast((i) => i.kind === "plan")?.meta.checkCommand;
       const checkCommand = edited ?? (typeof proposed === "string" ? proposed : "");
@@ -113,7 +113,7 @@ export const gates = (): FeatureFactory => (core) => {
       store.db.prepare("UPDATE tickets SET check_command = ? WHERE id = ?").run(checkCommand, ticketId);
       addItem(ticketId, by ? { kind: "plancheck", text: by, meta: { approved: true } } : { kind: "user", text: approved, meta: {} });
       milestone(ticketId, "plan approved");
-      enqueue(ticketId, buildPrompt(feedback, checkCommand, handoff(store, ticketId)));
+      enqueue(ticketId, buildPrompt(feedback, checkCommand, handoff(store, ticketId), store.getTicket(ticketId)!.branch), { byYou: !by });
     }
     return true;
   }
@@ -172,7 +172,7 @@ export function renderDoc(t: Ticket, items: Item[], kind: "spec" | "plan"): stri
   const out = [`# ${name}: ${t.title}`, "", "| | |", "|---|---|", `| Ticket | \`${t.id}\` |`, `| State | ${state.replace("_", " ")} |`];
   if (kind === "plan") {
     const command = typeof current.meta.checkCommand === "string" ? current.meta.checkCommand : "";
-    out.push(`| Checks | ${command ? `\`${command.replace(/\|/g, "\\|")}\`` : "none"} |`);
+    out.push(`| Checks | ${command ? `\`${tableCell(command)}\`` : "none"} |`);
   }
   out.push(`| Versions | ${plans.length} |`);
   if (current.meta.feedback) out.push("", "## Note from the reviewer", "", String(current.meta.feedback));

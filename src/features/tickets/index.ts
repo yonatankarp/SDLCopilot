@@ -119,7 +119,16 @@ export function tickets({ lab, repos, worktreeRoot }: TicketDeps): Routes {
           if (!lab.statuses[ticket.status]?.followUp) throw new HttpError(409, "The ticket is still running");
           const prompt = text((await readJson(req)).prompt, "prompt", 20_000);
           lab.addItem(ticket.id, { kind: "user", text: prompt, meta: {} });
-          lab.enqueue(ticket.id, prompt, { resume: true });
+          lab.enqueue(ticket.id, prompt, { resume: true, byYou: true });
+          return reply(202, { ok: true });
+        },
+      },
+      {
+        method: "POST",
+        path: /^\/api\/tickets\/([\w-]+)\/continue$/,
+        handle: ({ params: [id] }) => {
+          ticketOf(id);
+          if (!lab.continueHeld(id)) throw new HttpError(409, "Nothing is held for this ticket");
           return reply(202, { ok: true });
         },
       },

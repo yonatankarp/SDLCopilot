@@ -80,8 +80,10 @@ export interface Hooks {
   decision?: (run: Run, toolUseId: string, how: string) => void;
   /** A moment worth recording: a status with `recorded`, or a step like "plan approved". */
   milestone?: (ticketId: string, name: string) => void;
-  /** Every status change, as it's stored (not a server restart's interrupted). */
+  /** Every status change, as it's stored (a server restart's: see restarted). */
   status?: (ticket: Ticket, status: string) => void;
+  /** A server restart moved the ticket to `status` (its old status's afterRestart), outside setStatus: no event, no milestone, and no `status` hook. */
+  restarted?: (ticket: Ticket, status: string) => void;
   /** The ticket came to rest (after its run, or a cancel), after its milestone. */
   settled?: (ticketId: string, status: string) => void;
   /** Cancel on a ticket that waits for you, before it becomes cancelled. */
@@ -99,6 +101,8 @@ export interface Core {
   /** A ticket as the API shows it: with every feature's fields. */
   view: (ticket: Ticket) => Ticket & Record<string, unknown>;
   enqueue: (ticketId: string, prompt: string, opts?: JobOptions) => void;
+  /** The ticket has spent its cost cap (MAX_TICKET_USD); false when there is no cap. */
+  capReached: (ticketId: string) => boolean;
   milestone: (ticketId: string, name: string) => void;
   /** Run the after-build steps from the one after `from` (a step that passed later, like the review). */
   continueAfter: (from: string, ctx: Omit<StepContext, "next">) => Promise<void>;
@@ -120,6 +124,8 @@ export interface JobOptions {
   modelOf?: string;
   /** A run fixing what a check or a review found: changing a test asks you. */
   fix?: boolean;
+  /** You started it (a reply, an approval, Continue): it runs over the cost cap, with the phase's full budget. */
+  byYou?: boolean;
   /** Features' own counts carried from run to run (fix rounds, review rounds). Reset when you start a run. */
   counters?: Record<string, number>;
 }
