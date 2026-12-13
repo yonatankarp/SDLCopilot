@@ -9,6 +9,8 @@ export const state = {
   phases: [],
   /** The repos you can pick (GET /api/repos). */
   repos: [],
+  /** What the agent cost since local midnight (GET /api/spend). */
+  spentToday: 0,
   selectedId: null,
   /** The selected ticket's GET /api/tickets/:id answer: ticket, items, and what features add (github, timeline…). */
   detail: null,

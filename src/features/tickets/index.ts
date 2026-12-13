@@ -61,8 +61,9 @@ export function tickets({ lab, repos, worktreeRoot }: TicketDeps): Routes {
           }
           const base = baseRef(repo, repos);
           const { branch, worktree } = createWorktree(repo, worktreeRoot, id, title, base);
+          const now = Date.now();
           const draft: Ticket = {
-            id, repo, title, prompt, models: chosen, status: "queued", phase: "build", branch, worktree, sessionId: null, costUsd: 0, priorCostUsd: 0, createdAt: Date.now(),
+            id, repo, title, prompt, models: chosen, status: "queued", phase: "build", branch, worktree, sessionId: null, costUsd: 0, priorCostUsd: 0, createdAt: now, statusSince: now,
           };
           const first = lab.begin(draft, { prompt, body }); // a feature's first phase (the spec, the plan), or the build
           const ticket = { ...draft, phase: first.phase };

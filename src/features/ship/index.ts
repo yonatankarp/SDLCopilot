@@ -4,7 +4,7 @@ import { found, HttpError, or } from "../../core/http.ts";
 import { status } from "../../core/statuses.ts";
 import type { Ticket } from "../../core/store.ts";
 import { type Gh, githubOrigin } from "../../core/git.ts";
-import { createShipper, shipFields } from "./ship.ts";
+import { createShipper, prState, shipFields } from "./ship.ts";
 
 export interface ShipSettings {
   gh: Gh;
@@ -24,6 +24,17 @@ export interface ShipSettings {
 export const shipping = ({ gh, diff, pollMin, maxPrRuns }: ShipSettings): FeatureFactory => (core) => {
   const shipper = createShipper({ core, gh, diff, maxPrRuns });
   const ticketOf = (id: string) => found(core.store.getTicket(id), "No such ticket");
+  /** "Review passed · CI 3 of 4 · merges when green": what is known of the PR; unknown parts are left out. */
+  const REVIEWS: Record<string, string> = { APPROVED: "Review passed", CHANGES_REQUESTED: "Changes requested", REVIEW_REQUIRED: "Review pending" };
+  const prLine = (id: string) => {
+    const p = prState(core, id);
+    const parts = [
+      p?.review ? REVIEWS[p.review] : null,
+      p?.ciTotal ? `CI ${p.ciPassed} of ${p.ciTotal}` : null,
+      p?.autoMerge ? "merges when green" : null,
+    ].filter(Boolean);
+    return parts.length ? parts.join(" · ") : "PR open";
+  };
   return {
     name: "ship",
     statuses: {
@@ -36,7 +47,18 @@ export const shipping = ({ gh, diff, pollMin, maxPrRuns }: ShipSettings): Featur
       merged: status("Done", "Merged", "merged", { step: "finished" }), // merged and pr_closed: the worktree is gone
       pr_closed: status("Stopped", "PR closed", "neutral", { step: "ship" }),
     },
-    fields: (t) => shipFields(core, t.id),
+    migrations: [
+      // What the polling last read of a PR, and when it opened (the home screen's "Review passed · CI 3 of 4").
+      "CREATE TABLE ship_pr (ticket_id TEXT PRIMARY KEY, opened_at INTEGER, review TEXT, ci_passed INTEGER, ci_total INTEGER, auto_merge INTEGER NOT NULL DEFAULT 0)",
+    ],
+    summary: (t) => ({
+      done: { line: "the work is ready to merge", action: "Merge" },
+      shipping: { phase: "Shipping" },
+      ship_failed: { line: "shipping failed", action: "See what failed" },
+      pr_needs_you: { line: "the pull request needs you", action: "Open PR" },
+      pr_open: { line: prLine(t.id) },
+    })[t.status],
+    fields: (t) => ({ ...shipFields(core, t.id), prOpenedAt: prState(core, t.id)?.openedAt ?? null }),
     detail: (t) => ({ github: !!githubOrigin(t.repo) }),
     on: {
       created: (t, { baseBranch }) => shipper.started(t.id, baseBranch),

@@ -269,3 +269,13 @@ test("a plan you sent back comes back to you, not to the plan check", async () =
   assert.equal(runs, 4, "the revised plan was not checked");
   assert.deepEqual(store.listItems("t-1").filter((i) => i.kind === "plan").map((p) => p.meta.state), ["changes_requested", "pending"]);
 });
+
+test("spec_review summary counts the spec's acceptance criteria", () => {
+  const store = openStore(":memory:");
+  const lab = makeLab({ store });
+  const base = { repo: "/r", title: "t", prompt: "p", models: MODELS, phase: "spec", branch: "b", worktree: "w", sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 };
+  createTicket(store, { ...base, id: "a", status: "spec_review" });
+  const spec = "## Acceptance criteria\n" + Array.from({ length: 9 }, (_, i) => `- AC${i + 1}. Given x, then y.`).join("\n");
+  store.saveItem({ id: "s", ticketId: "a", kind: "spec", text: spec, meta: {}, ts: 1 });
+  assert.deepEqual(lab.view(store.getTicket("a")!).summary, { line: "the spec is ready: 9 acceptance criteria", action: "Review spec" });
+});

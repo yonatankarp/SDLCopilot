@@ -1,4 +1,4 @@
-import { loadTickets, renderBoard } from "./board.js";
+import { loadSpend, loadTickets, renderBoard } from "./board.js";
 import { $, TOKEN } from "./dom.js";
 import { renderHead, renderItems, select } from "./drawer.js";
 import { notifyIfWaiting } from "./notify.js";
@@ -20,6 +20,7 @@ export function connect() {
     state.tickets.set(t.id, t);
     notifyIfWaiting(before, t, select);
     renderBoard();
+    loadSpend();
     if (t.id !== state.selectedId) return;
     $("drawer").dispatchEvent(new CustomEvent("ticket", { detail: t })); // features follow it (debug's timeline)
     renderHead();

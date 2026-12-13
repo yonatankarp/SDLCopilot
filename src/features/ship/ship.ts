@@ -4,7 +4,7 @@ import path from "node:path";
 import type { Core } from "../../core/feature.ts";
 import type { Ticket } from "../../core/store.ts";
 import { type Gh, githubOrigin, labGit } from "../../core/git.ts";
-import { checksOf, ciFixPrompt, commentsPrompt, conflictPrompt, jobId, newComments, PR_FIELDS, prRef, type Comment, type PrView } from "./watch.ts";
+import { checksOf, ciCounts, ciFixPrompt, commentsPrompt, conflictPrompt, jobId, newComments, PR_FIELDS, prRef, type Comment, type PrView } from "./watch.ts";
 
 /**
  * Step 05: a finished ticket leaves the lab. A repo whose origin is on GitHub gets a pull request, opened on its own
@@ -52,6 +52,19 @@ export function decisions(items: { kind: string; text: string }[]): string {
     if (body && !/^[-*\s]*none\.?$/i.test(body)) found.add(body);
   }
   return [...found].join("\n");
+}
+
+/** What was last read of a ticket's PR (ship_pr, filled by the polling); nothing is known before the first poll. */
+export interface PrState {
+  openedAt: number | null;
+  review: string | null;
+  ciPassed: number | null;
+  ciTotal: number | null;
+  autoMerge: boolean;
+}
+export function prState(core: Core, id: string): PrState | undefined {
+  const r = core.store.db.prepare("SELECT * FROM ship_pr WHERE ticket_id = ?").get(id) as Record<string, any> | undefined;
+  return r && { openedAt: r.opened_at, review: r.review, ciPassed: r.ci_passed, ciTotal: r.ci_total, autoMerge: !!r.auto_merge };
 }
 
 export function createShipper(deps: ShipDeps) {
@@ -116,6 +129,7 @@ export function createShipper(deps: ShipDeps) {
         addItem(t.id, { kind: "ship", text: "Opened a pull request.", meta: { url } });
         issues()?.prOpened(t, url);
       }
+      if (!t.prUrl) store.db.prepare("INSERT INTO ship_pr (ticket_id, opened_at) VALUES (?, ?) ON CONFLICT(ticket_id) DO UPDATE SET opened_at = excluded.opened_at").run(t.id, Date.now());
       setStatus(t.id, "pr_open", url);
     } catch (e) {
       addItem(t.id, { kind: "error", text: `Could not ship: ${message(e)}`, meta: {} });
@@ -194,6 +208,13 @@ export function createShipper(deps: ShipDeps) {
     const now = store.getTicket(t.id)?.status;
     // Waiting for you (09c), you may merge or close it on GitHub yourself: then it's cleaned up, nothing more.
     if (now === "pr_needs_you" && (view.state === "MERGED" || view.state === "CLOSED")) return closed(t, view.state === "MERGED");
+    // What the home screen shows of the PR: GitHub's review verdict and the checks' counts.
+    const { passed, total } = ciCounts(view.statusCheckRollup);
+    const state = checksOf(view.statusCheckRollup).state;
+    store.db.prepare(
+      `INSERT INTO ship_pr (ticket_id, review, ci_passed, ci_total, auto_merge) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(ticket_id) DO UPDATE SET review = excluded.review, ci_passed = excluded.ci_passed, ci_total = excluded.ci_total, auto_merge = excluded.auto_merge`,
+    ).run(t.id, view.reviewDecision || null, passed, total, !view.isDraft && (state === "pending" || state === "passed") ? 1 : 0);
     const still = () => store.getTicket(t.id)?.status === "pr_open";
     if (!still()) return; // a follow-up started while gh answered: its worktree is in use
     if (view.state === "MERGED" || view.state === "CLOSED") return closed(t, view.state === "MERGED");
