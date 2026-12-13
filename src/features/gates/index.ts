@@ -113,7 +113,7 @@ export const gates = (): FeatureFactory => (core) => {
       store.db.prepare("UPDATE tickets SET check_command = ? WHERE id = ?").run(checkCommand, ticketId);
       addItem(ticketId, by ? { kind: "plancheck", text: by, meta: { approved: true } } : { kind: "user", text: approved, meta: {} });
       milestone(ticketId, "plan approved");
-      enqueue(ticketId, buildPrompt(feedback, checkCommand, handoff(store, ticketId)));
+      enqueue(ticketId, buildPrompt(feedback, checkCommand, handoff(store, ticketId), store.getTicket(ticketId)!.branch));
     }
     return true;
   }
