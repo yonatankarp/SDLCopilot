@@ -95,7 +95,7 @@ export const gates = (): FeatureFactory => (core) => {
     if (!approve) {
       setDocState(ticketId, kind, "changes_requested", feedback);
       addItem(ticketId, { kind: "user", text: feedback, meta: {} });
-      enqueue(ticketId, revisePrompt(kind, feedback), { resume: true });
+      enqueue(ticketId, revisePrompt(kind, feedback), { resume: true, byYou: true });
       return true;
     }
     const approved = by ?? (feedback ? `Approved the ${kind}.\n\n${feedback}` : `Approved the ${kind}.`);
@@ -104,7 +104,7 @@ export const gates = (): FeatureFactory => (core) => {
       store.updateTicket(ticketId, { phase: "plan" });
       addItem(ticketId, { kind: "user", text: approved, meta: {} });
       milestone(ticketId, "spec approved");
-      enqueue(ticketId, planFromSpecPrompt(feedback), { resume: true });
+      enqueue(ticketId, planFromSpecPrompt(feedback), { resume: true, byYou: !by });
     } else {
       const proposed = store.listItems(ticketId).findLast((i) => i.kind === "plan")?.meta.checkCommand;
       const checkCommand = edited ?? (typeof proposed === "string" ? proposed : "");
@@ -113,7 +113,7 @@ export const gates = (): FeatureFactory => (core) => {
       store.db.prepare("UPDATE tickets SET check_command = ? WHERE id = ?").run(checkCommand, ticketId);
       addItem(ticketId, by ? { kind: "plancheck", text: by, meta: { approved: true } } : { kind: "user", text: approved, meta: {} });
       milestone(ticketId, "plan approved");
-      enqueue(ticketId, buildPrompt(feedback, checkCommand, handoff(store, ticketId)));
+      enqueue(ticketId, buildPrompt(feedback, checkCommand, handoff(store, ticketId)), { byYou: !by });
     }
     return true;
   }

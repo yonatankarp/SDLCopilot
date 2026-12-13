@@ -1,5 +1,5 @@
 import { pill, renderBoard } from "./board.js";
-import { $, api, el, money, report } from "./dom.js";
+import { $, api, costSpan, el, money, report } from "./dom.js";
 import { md } from "./markdown.js";
 import { repoName, state, status } from "./state.js";
 
@@ -16,6 +16,10 @@ const repeats = new Set(); // item kinds that repeat the agent's last message (a
 /** render(item) → node; null: recorded, not shown. `repeatsAssistant`: the item's text is the message before it. */
 export const registerItem = (kind, render, { repeatsAssistant = false } = {}) => (cards.set(kind, render), repeatsAssistant && repeats.add(kind));
 export const registerHead = (render) => heads.push(render);
+// A run the cost cap held back: Continue runs it once.
+registerHead((t) => (t.status === "cost_cap" && t.held
+  ? [el("button", { type: "button", onclick: () => api("POST", `/api/tickets/${t.id}/continue`).catch(report) }, `Continue: ${t.held}`)]
+  : []));
 
 /** A tab and its panel, after the conversation. */
 export function registerTab(id, label, render) {
@@ -67,7 +71,7 @@ export function renderHead() {
   $("d-title").textContent = t.title;
   const m = t.models[t.phase];
   $("d-sub").replaceChildren(pill(t), el("span", { title: t.repo }, repoName(t.repo)), el("code", { title: "Branch" }, t.branch),
-    el("span", {}, `${t.phase} · ${m.tier} (${m.model})`), el("span", { className: "cost" }, money(t.costUsd)));
+    el("span", {}, `${t.phase} · ${m.tier} (${m.model})`), costSpan(t));
   $("d-actions").replaceChildren(...heads.flatMap((h) => h(t)));
   $("d-cancel").hidden = !status(t).cancellable;
   for (const c of $("followup").elements) c.disabled = !status(t).followUp;

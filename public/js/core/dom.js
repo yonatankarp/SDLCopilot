@@ -35,3 +35,7 @@ export async function api(method, url, body) {
 
 export const report = (err) => alert(err.message);
 export const money = (n) => `$${(n || 0).toFixed(2)}`;
+/** A ticket's cost, against the cost cap when there is one; attention styling at or over it. */
+export const costSpan = (t) =>
+  el("span", { className: t.capUsd != null && t.costUsd >= t.capUsd ? "cost over" : "cost" },
+    t.capUsd != null ? `${money(t.costUsd)} / ${money(t.capUsd)}` : money(t.costUsd));

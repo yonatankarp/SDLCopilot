@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openStore, type Ticket } from "../../src/core/store.ts";
 import { status } from "../../src/core/statuses.ts";
-import { createTicket, makeLab, MODELS, setup, msg, result } from "../lab.ts";
+import { createTicket, FAIL, makeLab, MODELS, setup, msg, result } from "../lab.ts";
 import { leftForYou } from "../../src/core/runner.ts";
 
 test("Bash waits for approval, then the run completes and is stored", async () => {
@@ -192,4 +192,137 @@ test("leftForYou: a fix run's \"Needs you\" section with something in it", () =>
   assert.equal(leftForYou("Fixed all.\n\n## Needs you\n\nNone."), false);
   assert.equal(leftForYou("Fixed all.\n\n## Needs you\n\n## Decided without you\n- x"), false, "empty");
   assert.equal(leftForYou("I fixed finding 1 and left 2 to 7: they need you."), false, "prose isn't the section: the prompt asks for it");
+});
+
+// The cost cap and the build budget.
+const rest = () => new Promise((r) => setTimeout(r, 30));
+const overBudget = () =>
+  msg({ type: "result", subtype: "error_max_budget_usd", errors: ["Reached maximum budget"], total_cost_usd: 1.5, num_turns: 2, session_id: "s-1" });
+
+test("build runs use the build budget, other phases the run budget", async () => {
+  const build = setup(async function* () { yield result(0.01); }, "build", { maxBuildBudgetUsd: 3 });
+  build.runner.enqueue("t-1", "p");
+  await rest();
+  assert.equal(build.calls[0].maxBudgetUsd, 3);
+  const spec = setup(async function* () { yield result(0.01); }, "spec", { maxBuildBudgetUsd: 3 });
+  spec.runner.enqueue("t-1", "p", { phase: "spec" });
+  await rest();
+  assert.equal(spec.calls[0].maxBudgetUsd, 0.1);
+});
+
+test("no cap: the full budget and no cost_cap", async () => {
+  const s = setup(async function* () { yield result(0.01); }, "build", { costUsd: 50, maxBuildBudgetUsd: 3 });
+  s.runner.enqueue("t-1", "p");
+  await rest();
+  assert.equal(s.calls[0].maxBudgetUsd, 3);
+  assert.equal(s.store.getTicket("t-1")!.status, "done");
+  assert.equal(s.runner.view(s.store.getTicket("t-1")!).capUsd, null);
+});
+
+test("a run under the cap gets what's left", async () => {
+  const s = setup(async function* () { yield result(0.01); }, "build", { costUsd: 8.5, maxBuildBudgetUsd: 3, maxTicketUsd: 10 });
+  s.runner.enqueue("t-1", "p");
+  await rest();
+  assert.equal(s.calls[0].maxBudgetUsd, 1.5);
+  assert.equal(s.runner.view(s.store.getTicket("t-1")!).capUsd, 10);
+});
+
+test("hitting the cut-down budget stops at the cap, not failed", async () => {
+  const s = setup(async function* () { yield overBudget(); throw new Error("Reached maximum budget"); }, "build", { maxBuildBudgetUsd: 3, maxTicketUsd: 1, costUsd: 0 });
+  s.runner.enqueue("t-1", "p");
+  await rest();
+  const t = s.store.getTicket("t-1")!;
+  assert.equal(t.status, "cost_cap");
+  const items = s.store.listItems("t-1");
+  assert.ok(items.some((i) => i.kind === "cap"));
+  assert.ok(!items.some((i) => i.kind === "error" && i.meta.state === undefined && /Agent stopped/.test(i.text)));
+  assert.equal(s.runner.view(t).held, null);
+});
+
+test("the full budget running out still fails", async () => {
+  const s = setup(async function* () { yield overBudget(); throw new Error("Reached maximum budget"); });
+  s.runner.enqueue("t-1", "p");
+  await rest();
+  assert.equal(s.store.getTicket("t-1")!.status, "failed");
+});
+
+test("a lab-started run over the cap is held", async () => {
+  const s = setup(async function* () { yield result(0.01); }, "build", { costUsd: 10.2, maxTicketUsd: 10 });
+  s.runner.enqueue("t-1", "p", { label: "review, round 1" });
+  await rest();
+  assert.equal(s.calls.length, 0);
+  const t = s.store.getTicket("t-1")!;
+  assert.equal(t.status, "cost_cap");
+  assert.equal(s.runner.view(t).held, "review, round 1");
+  const cap = s.store.listItems("t-1").find((i) => i.kind === "cap")!;
+  for (const x of ["review, round 1", "$10.20", "$10.00"]) assert.ok(cap.text.includes(x), x);
+  assert.ok(s.recorded.includes("cost cap"));
+});
+
+test("continueHeld runs it once with the full budget", async () => {
+  const s = setup(async function* () { yield result(0.01); }, "build", { costUsd: 10.2, maxTicketUsd: 10, maxBuildBudgetUsd: 3 });
+  s.runner.enqueue("t-1", "p", { label: "build" });
+  await rest();
+  assert.equal(s.runner.continueHeld("t-1"), true);
+  await rest();
+  assert.equal(s.calls.length, 1);
+  assert.equal(s.calls[0].maxBudgetUsd, 3);
+  assert.equal(s.runner.continueHeld("t-1"), false, "once");
+});
+
+test("a reply drops the held run", async () => {
+  const s = setup(async function* () { yield result(0.01); }, "build", { costUsd: 10.2, maxTicketUsd: 10, maxBuildBudgetUsd: 3 });
+  s.runner.enqueue("t-1", "p", { label: "review, round 1" });
+  await rest();
+  s.runner.enqueue("t-1", "skip the review", { resume: true, byYou: true });
+  await rest();
+  assert.equal(s.calls.length, 1);
+  assert.equal(s.calls[0].maxBudgetUsd, 3);
+  assert.equal(s.runner.view(s.store.getTicket("t-1")!).held, null);
+});
+
+test("cancel at the cap", async () => {
+  const s = setup(async function* () { yield result(0.01); }, "build", { costUsd: 10.2, maxTicketUsd: 10 });
+  s.runner.enqueue("t-1", "p");
+  await rest();
+  assert.ok(s.runner.cancel("t-1"));
+  const t = s.store.getTicket("t-1")!;
+  assert.equal(t.status, "cancelled");
+  assert.equal(s.runner.view(t).held, null);
+});
+
+test("a ticket at the cap doesn't hold a slot", async () => {
+  const store = openStore(":memory:");
+  const calls: string[] = [];
+  const lab = makeLab({
+    store, maxParallel: 1, maxTicketUsd: 10,
+    query: ({ prompt }) => { calls.push(prompt); return (async function* () { yield result(0.01); })(); },
+  });
+  const base = { statusSince: 0, repo: "/tmp/repo", baseBranch: "main", prUrl: null, title: "t", prompt: "p", models: MODELS, status: "queued", phase: "build", worktree: "/tmp/wt", sessionId: null, checkCommand: null, priorCostUsd: 0, createdAt: 0 } as const;
+  createTicket(store, { ...base, id: "a", branch: "a", costUsd: 11 } as Ticket);
+  createTicket(store, { ...base, id: "b", branch: "b", costUsd: 0 } as Ticket);
+  lab.enqueue("a", "A");
+  lab.enqueue("b", "B");
+  await rest();
+  assert.deepEqual(calls, ["B"]);
+  assert.equal(store.getTicket("a")!.status, "cost_cap");
+});
+
+test("after a byYou run, a lab follow-up is held again", async () => {
+  const s = setup(async function* () { yield result(0.01); }, "build", { costUsd: 10.2, maxTicketUsd: 10, checkCommand: "npm test", checks: [FAIL] });
+  s.runner.enqueue("t-1", "p", { byYou: true });
+  await rest();
+  assert.equal(s.calls.length, 1, "the fix run is held");
+  assert.equal(s.store.getTicket("t-1")!.status, "cost_cap");
+  assert.ok(s.runner.view(s.store.getTicket("t-1")!).held);
+});
+
+test("checks still run while the review is held", async () => {
+  const s = setup(async function* () { yield result(0.01); }, "build", { costUsd: 10.2, maxTicketUsd: 10, checkCommand: "npm test", review: { maxRounds: 1, diff: () => "diff --git a b" } });
+  s.runner.enqueue("t-1", "p", { byYou: true });
+  await rest();
+  assert.equal(s.checkCalls.length, 1);
+  assert.equal(s.calls.length, 1, "no review query");
+  assert.equal(s.store.getTicket("t-1")!.status, "cost_cap");
+  assert.match(s.runner.view(s.store.getTicket("t-1")!).held as string, /review/);
 });

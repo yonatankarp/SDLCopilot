@@ -10,6 +10,7 @@ aside[hidden] { display: none; }
 #d-actions { display: flex; align-items: center; gap: var(--space-2); }
 #d-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px var(--space-3); color: var(--label-2); font-size: var(--text-sm); }
 #d-sub code { font-size: var(--text-xs); padding: 1px 6px; border-radius: 4px; background: var(--fill); color: var(--label); } /* label-2 on the fill is under 4.5:1 */
+#d-sub .cost.over { color: var(--tone-attention); }
 #d-sub .cost { margin-left: auto; font-variant-numeric: tabular-nums; }
 #tabs { align-self: flex-start; margin-top: var(--space-1); }
 
