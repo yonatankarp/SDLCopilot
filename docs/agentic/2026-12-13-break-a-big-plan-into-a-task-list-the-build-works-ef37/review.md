@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxlx6881-ef37` |
-| Rounds | 3 |
+| Rounds | 4 |
 
 ## Round 1: 15 blocking, sent back to the build
 
@@ -187,3 +187,75 @@ The change does what the spec and plan ask. Plans with three or more items build
 - **Resuming a failed item also resets `continued`, which the plan didn't say** (`src/features/tasks/index.ts`): `on.status` sets `continued: false` along with `in_progress` when a failed item starts running again. So after your retry or message, a run that hits a limit gets another automatic continuation. That reading of R9 is defensible, since the continuation count starts over after a human restart, but it departs from the plan's `on.status`. Mention it in the guide, or keep `continued` as it is if R9 means one continuation per item.
 - **The AC7 test doesn't check that the item's uncommitted work is still in the worktree** (`test/features/tasks/tasks.test.ts`): "MAX_TURNS on item 4" checks that there are two item-4 prompts, that the second says "Continue it." and that both are fresh sessions. It doesn't check that f4.txt from the first run is still there, uncommitted, when the continuation starts. The code doesn't touch the worktree between runs, so this works today, but one assertion would protect it.
 - **Leftover no-op and unused import in the tests** (`test/features/tasks/tasks.test.ts`): `s.store.db.prepare("SELECT 1").get();` in "fix rounds exhausted" does nothing. `execFileSync` is imported but unused in item-flow.test.ts.
+
+## Round 1: 17 blocking, sent back to the build
+
+2026-12-13 20:10:50 UTC · strong (high), opus
+
+The main item-by-item work follows the plan. It adds the task list in the plan schema and plan.md, the tasks feature with its table, per-item checks, item commits that leave out the audit folder, one continuation on a turn or budget limit, a resume at the failed item, verification scope, card text and continueAt. Several tests the plan names are missing or were folded into weaker ones: AC3/AC4 checker behaviour, AC9 restart, AC10 tasks.md and audit commits, AC14 and AC16. I didn't confirm from tests that the change works for those criteria.
+
+### Acceptance criteria
+
+- ✓ **AC1**: PLAN_SCHEMA tasks, parseTasks in gates/index.ts, renderDoc '## Task list'; gates test 'plan output stores the task list and plan.md shows it'
+- ✓ **AC2**: tasks.start returns false below MIN_ITEMS; test 'two items build in one run as today'
+- ≠ **AC3**: planCheckPrompt adds the <tasks> block and the coverage instruction for 3+ items. No test checks that an uncovered AC sends the plan to the human.
+- ≠ **AC4**: The prompt asks the checker to name items with an empty check. No behaviour test with a five-item plan where item 2's check is empty.
+- ✓ **AC5**: afterBuild/startItem/commitItem; test 'four items: four fresh sessions…' checks the sessions, the check order, the commit messages and the scopes
+- ✓ **AC6**: checks.verify uses checkFor; tests 'item 3 check fails…' and 'fix rounds exhausted…'
+- ✓ **AC7**: on.message limitHit plus on.settled continuation; test 'MAX_TURNS on item 4…'
+- ✓ **AC8**: on.status resets the failed row; covered in the second half of the MAX_TURNS test
+- ≠ **AC9**: Code path exists: startItem clears sessionId and runStart swaps in the item prompt. No test covers it.
+- ≠ **AC10**: The tasks.md artifact and milestones are implemented. No test checks its contents in a build, the audit commit after each item, or that an agent write asks.
+- ✓ **AC11**: commitItem returns null; test 'an item with no changes…' plus the renderProgress unit test for 'no changes'
+- ✓ **AC12**: renderVerification 'Check' column; asserted in the four-items test
+- ✓ **AC13**: ship.test.ts 'decisions() collects the lines of several item summaries'
+- ≠ **AC14**: board.js taskText and fields.taskProgress exist. No test checks the running 'item 3 of 7' text with its title.
+- ✓ **AC15**: test/features/tasks/ship-items.test.ts 'AC15: a three-item build ships…'
+- ≠ **AC16**: The cost is checked only in the four-item happy path, with no continuations or fix rounds
+
+### Planned tests
+
+- ✓ **gates: plan output stores the task list and plan.md shows it**: gates.test.ts:284
+- ✓ **gates: plan check prompt lists tasks…when ≥3 items**: Merged into gates.test.ts:284
+- ✗ **gates: plan check with an uncovered AC sends the plan to you**: Not found
+- ✗ **gates: an item with an empty check reported as a problem waits for you**: Not found
+- ✓ **tasks: two items build in one run as today**: tasks.test.ts:57
+- ✓ **tasks: four items…**: tasks.test.ts:69
+- ✓ **tasks: item 3 check fails: a fix in its session, then item 4**: tasks.test.ts:90
+- ✓ **tasks: fix rounds exhausted: checks_failed, stopped at item 3 of 5**: tasks.test.ts:102
+- ✓ **tasks: MAX_TURNS on item 4**: tasks.test.ts:114
+- ✓ **tasks: a message after failing at item 4 works on item 4**: Merged into tasks.test.ts:114
+- ✗ **tasks: interrupted at item 2 resumes at item 2**: Not found
+- ✗ **tasks: tasks.md shows statuses…audit commit after each item; agent write asks**: Not found
+- ✓ **tasks: an item with no changes is done with no commit**: tasks.test.ts:137 (checks DB rows, not tasks.md)
+- ≠ **tasks: verification.md marks item checks and the full check**: Folded into the four-items test; not a separate test
+- ✗ **tasks: card text item 3 of 7**: No running-card test; taskProgress is only asserted when stopped
+- ≠ **tasks: ticket cost sums all runs**: A single assert in the four-items test; no continuations or fix rounds
+- ✓ **tasks: unit tests for noteOf and renderProgress**: tasks.test.ts:147
+- ✓ **ship: decisions() collects lines from several item summaries**: ship.test.ts:695
+- ✓ **ship: ship with nothing uncommitted adds no empty commit and keeps item commits**: Moved to test/features/tasks/ship-items.test.ts:5
+
+### Blocking
+
+- **Missing test: interrupted at item 2 resumes at item 2 (AC9)** (`test/features/tasks/tasks.test.ts`): The plan names this test: mark the ticket interrupted, send a message, and assert that item 2's check and commit come next. No test sets `interrupted`, and nothing tests the runStart path that swaps in a fresh item prompt after a restart. Add the test.
+- **Missing test: tasks.md contents, audit commit per item, agent write asks (AC10)** (`test/features/tasks/tasks.test.ts`): No test reads the tasks.md artifact during an item-by-item build. None checks that an audit commit containing tasks.md follows each item, or that an agent's write to tasks.md asks the human. The 'no changes' test says it checks tasks.md, but it only reads the ticket_tasks table, so 'no changes' in tasks.md (AC11) is only covered by the renderProgress unit test.
+- **Missing tests: an uncovered AC and an empty item check send the plan to you (AC3, AC4)** (`test/features/gates/gates.test.ts`): The plan names 'plan check with an uncovered AC from the list sends the plan to you' and 'an item with an empty check reported as a problem waits for you'. Each feeds fake checker output and asserts plan_review. The only new gates test checks the prompt text. Add both behaviour tests, with five-item lists as the ACs describe.
+- **Card text and cost tests are weaker than planned (AC14, AC16)** (`test/features/tasks/tasks.test.ts`): No test checks 'item 3 of 7' with the item's title while the item runs. taskProgress is only asserted on stopped tickets (stopped: true), so the running text with the title is never checked. The cost check sits in the four-item happy path, so it doesn't cover the continuations and fix rounds AC16 names. Add a dedicated running-card test and a cost test over the MAX_TURNS and fix scenarios.
+- **AC3 is changed**: planCheckPrompt adds the <tasks> block and the coverage instruction for 3+ items. No test checks that an uncovered AC sends the plan to the human.
+- **AC4 is changed**: The prompt asks the checker to name items with an empty check. No behaviour test with a five-item plan where item 2's check is empty.
+- **AC9 is changed**: Code path exists: startItem clears sessionId and runStart swaps in the item prompt. No test covers it.
+- **AC10 is changed**: The tasks.md artifact and milestones are implemented. No test checks its contents in a build, the audit commit after each item, or that an agent write asks.
+- **AC14 is changed**: board.js taskText and fields.taskProgress exist. No test checks the running 'item 3 of 7' text with its title.
+- **AC16 is changed**: The cost is checked only in the four-item happy path, with no continuations or fix rounds
+- **gates: plan check with an uncovered AC sends the plan to you is missing**: Not found
+- **gates: an item with an empty check reported as a problem waits for you is missing**: Not found
+- **tasks: interrupted at item 2 resumes at item 2 is missing**: Not found
+- **tasks: tasks.md shows statuses…audit commit after each item; agent write asks is missing**: Not found
+- **tasks: verification.md marks item checks and the full check is changed**: Folded into the four-items test; not a separate test
+- **tasks: card text item 3 of 7 is missing**: No running-card test; taskProgress is only asserted when stopped
+- **tasks: ticket cost sums all runs is changed**: A single assert in the four-items test; no continuations or fix rounds
+
+### Suggestions
+
+- **review_failed on an item ticket shows 'item M of M: full check and review'** (`src/features/tasks/index.ts`): `fields` hides progress only for AFTER_WORK statuses, and STOPPED doesn't include review_failed. So after a failed review the card shows the running-style text 'item M of M: full check and review' on a resting ticket. Either add review_failed to AFTER_WORK or treat it as stopped.
+- **The diff has a lot of work outside the plan**: The diff also changes the drawer's Now and History UI, adds `npm run link` and the no-key page, the `gh run view` branch lookup, PR hold/release, ship_ci, the checks retry route, restarted hooks, and more. None of this is in the plan. If it comes from a stale base, rebase so the review covers only this ticket's change. Otherwise split it out.
