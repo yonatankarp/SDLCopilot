@@ -1,5 +1,5 @@
 import type { Store } from "../../core/store.ts";
-import { SAFE_NETWORK_HINT } from "../../core/permissions.ts";
+import { safeNetworkHint } from "../../core/permissions.ts";
 
 /**
  * The process every ticket follows: spec and plan (read-only) → human approves → build.
@@ -117,7 +117,7 @@ export interface Handoff {
   plan: string;
 }
 
-export function buildPrompt(note: string, checkCommand: string, h: Handoff): string {
+export function buildPrompt(note: string, checkCommand: string, h: Handoff, branch: string): string {
   const checks = checkCommand
     ? `When you finish, the server runs the agreed checks (\`${checkCommand}\`) and sends you any failures. You don't need to run them yourself.`
     : "No automatic checks were agreed for this ticket.";
@@ -134,7 +134,7 @@ ${h.plan}
 
 ${checks}
 
-${SAFE_NETWORK_HINT}`;
+${safeNetworkHint(branch)}`;
   return note ? `${base}\n\nNote from the reviewer:\n${note}` : base;
 }
 
