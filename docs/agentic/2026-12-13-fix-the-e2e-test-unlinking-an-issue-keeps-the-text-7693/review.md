@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxlwtc04-7693` |
-| Rounds | 5 |
+| Rounds | 6 |
 
 ## Round 1: passed
 
@@ -182,3 +182,39 @@ The fix in public/js/features/issues.js follows the plan exactly. There is a `pi
 
 - **The diff has a lot of work that isn't this ticket's**: Besides issues.js and the new e2e tests, the diff changes much more: the drawer's Now/History redesign, `npm run link` and the new token handling, the gh run view lookup, ship hold/CI, the checks retry route, the restart relabel, plus edits to many other e2e tests (for example "Request changes" renamed to "Send back"). The plan says only issues.js and lab.spec.ts change. This is probably a stale diff base rather than work done on this branch, but check that the branch carries only the issue-pick fix before it counts as done.
 - **AC1 and AC9 still need a real run** (`test/e2e/lab.spec.ts`): The fix closes the race the existing test hits: clicking Feature before #5 arrives now discards the late pick. Even so, the spec's evidence for AC1 is 30 runs in a row, and for AC9 a full `npm run e2e`. Neither can run in the sandbox (no Chromium). Run `npx playwright test --project=lab -g "unlinking an issue" --repeat-each=30`, `-g "loads late" --repeat-each=10` and `npm run e2e` locally or in CI before merging.
+
+## Round 1: passed
+
+2026-12-13 18:30:55 UTC · strong (high), opus
+
+The fix in `public/js/features/issues.js` follows the plan exactly. A `pick` counter is incremented in `unlink()` and on every pick. A pick that is no longer current is dropped when it arrives, on success and on failure. All seven planned regression tests are in a new `describe("an issue that loads late")` block in `test/e2e/lab.spec.ts`, and the existing flaky test is unchanged. Every acceptance criterion and every planned test is met in code; nothing blocks. The e2e runs themselves (AC1, AC9) can only be confirmed in CI or locally.
+
+### Acceptance criteria
+
+- ✓ **AC1**: The test "unlinking an issue keeps the text, and a new form unlinks it" (`lab.spec.ts` lines 335-363) is unchanged, with no waits added. The race it hit is removed in `issues.js`: a pick cancelled by clicking Feature returns at `mine !== pick`. Whether it passes 30 runs in a row has to be confirmed in CI or locally.
+- ✓ **AC2**: `issues.js`: the `$("pick")` listener calls `unlink()`, which runs `pick++`. When the response then arrives, the click handler returns before `issue.value`, the chip or the `prefill` event are touched. Covered by test "a form chosen meanwhile keeps it unlinked and your text".
+- ✓ **AC3**: The `f.repo` change listener calls `unlink()`, which runs `pick++`. Covered by test "a repo chosen meanwhile keeps it unlinked".
+- ✓ **AC4**: `f.reset()` in `forms.js` onsubmit fires the reset listener, which calls `unlink()` and runs `pick++`. Covered by test "a ticket created meanwhile: the next one starts clean", which also asserts the POST has no `issue`.
+- ✓ **AC5**: `const mine = ++pick` in the click handler cancels the earlier pick. Covered by test "of two picks, the last one wins whatever order they land in": #6's chip, its title and an `issue` value of "6".
+- ✓ **AC6**: `catch` begins with `if (mine !== pick) return;`. Covered by test "a pick taken back that fails says nothing": no alerts, Feature still selected, issue field empty.
+- ✓ **AC7**: A current pick that fails still calls `unlink()` and `report(err)`. Covered by test "the current pick failing unlinks and says why".
+- ✓ **AC8**: Closing the dialog (`new-close` → `dialog.close()`) never touches `pick`, and `load()` keeps `issue.value`. Covered by test "closing the dialog meanwhile keeps the pick".
+- ✓ **AC9**: With nothing pending, behaviour is unchanged: `pick` only gates late arrivals. The full e2e suite can't run here (no Chromium), so this has to be confirmed with `npm run e2e`.
+- ✓ **AC10**: `holdIssue()` holds the response behind `page.route` and a promise that `release()` opens, so the timing is controlled without sleeping. Used by test "a form chosen meanwhile keeps it unlinked and your text".
+
+### Planned tests
+
+- ✓ **holdIssue helper**: `lab.spec.ts` lines 49-64, matching the plan word for word.
+- ✓ **Existing test "unlinking an issue keeps the text, and a new form unlinks it" left unchanged**: `lab.spec.ts` lines 335-363.
+- ✓ **1. a form chosen meanwhile keeps it unlinked and your text**: `lab.spec.ts` line 374. All the assertions the plan lists are there.
+- ✓ **2. a repo chosen meanwhile keeps it unlinked**: `lab.spec.ts` line 392. The `Promise.all` waits for the `/api/issues?` response while `selectOption` runs.
+- ✓ **3. a ticket created meanwhile: the next one starts clean**: `lab.spec.ts` line 408. Checks the POST has no `issue`, then reopens and checks the dialog is clean.
+- ✓ **4. of two picks, the last one wins whatever order they land in**: `lab.spec.ts` line 432. Routes the issue list and #6 as planned and checks the #6 chip, its title and an `issue` value of "6".
+- ✓ **5. a pick taken back that fails says nothing**: `lab.spec.ts` line 456.
+- ✓ **6. the current pick failing unlinks and says why**: `lab.spec.ts` line 473. `release()` is started before the alert is handled, because `alert()` blocks the page; the assertions are the planned ones.
+- ✓ **7. closing the dialog meanwhile keeps the pick**: `lab.spec.ts` line 488.
+
+### Suggestions
+
+- **The diff carries many changes that have nothing to do with this ticket**: Besides `issues.js` and the new tests, the diff touches the drawer (new Now/History tabs), permissions (`gh run` branch lookup), token linking (`npm run link`), ship (hold, CI rows), checks retry, docs and more. None of it is in the plan, which names only `issues.js` and `lab.spec.ts`. The likeliest cause is that the diff was taken against an old base rather than work done here. Check that the branch is rebased on current `main`, so the PR holds only the issue-pick fix and its tests.
+- **Test 6 releases the response without awaiting it first (a justified change to how it runs)** (`test/e2e/lab.spec.ts`): The plan says to start waiting for the alert and then release. The test starts `release()` without awaiting it, handles the alert, then awaits `release()`. This is needed: the page's `alert()` blocks the `page.evaluate` round trip inside `release()` until the alert is dismissed. The test still checks exactly what the plan asks.
