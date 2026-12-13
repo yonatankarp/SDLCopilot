@@ -151,7 +151,10 @@ test("Cancel on a ticket waiting for you closes it", async ({ page }) => {
   await expect(needs).toContainText(title);
   await expect(card(page, title)).toContainText(/waiting (just now|\d+ min)/);
   await card(page, title).getByRole("button", { name: "Review spec" }).click();
-  await expect(page.locator("#items .decision").last()).toBeInViewport();
+  // The drawer opens on Now, with what waits for you in view.
+  await expect(page.getByRole("tab", { name: "Now" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("button", { name: "Approve and plan" })).toBeInViewport();
+  await expect(page.getByLabel("Spec feedback")).toBeInViewport();
 
   // The repo filter keeps its choice across a reload.
   await page.getByRole("button", { name: "demo", exact: true }).click();
@@ -191,9 +194,13 @@ test("keyboard only: Enter on a row's title opens the ticket; its button, with S
   await expect(row.getByRole("button", { name: "Review spec" })).toBeFocused();
   await page.keyboard.press("Space");
   await expect(page.locator("#drawer")).toBeVisible();
-  await expect(page.locator("#items .decision").last()).toBeInViewport();
+  // On Now, with what waits for you in view and the cursor on it.
+  await expect(page.getByRole("tab", { name: "Now" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("button", { name: "Approve and plan" })).toBeInViewport();
+  await expect(page.getByLabel("Spec feedback")).toBeFocused();
 
-  await page.getByRole("button", { name: "Cancel run" }).click(); // leave the board as it was found
+  await page.locator("#d-menu summary").click(); // leave the board as it was found
+  await page.locator("#d-cancel").click();
 });
 
 test("accessibility: the board, the dialog and the drawer pass axe's WCAG A/AA rules", async ({ page }) => {
