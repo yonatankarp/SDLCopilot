@@ -118,7 +118,7 @@ test("restart marks unfinished tickets and open requests as interrupted", () => 
   createTicket(store, { ...base, id: "d", status: "checking" });
   createTicket(store, { ...base, id: "e", status: "checks_failed" });
   store.saveItem({ id: "r", ticketId: "a", kind: "request", text: "Bash: ls", meta: { state: "pending" }, ts: 0 });
-  assert.equal(store.markInterrupted(makeLab({ store }).statuses), 2);
+  assert.deepEqual(store.markInterrupted(makeLab({ store }).statuses).sort(), ["a", "d"]);
   assert.equal(store.getTicket("a")!.status, "interrupted");
   assert.equal(store.getTicket("b")!.status, "done");
   assert.equal(store.getTicket("c")!.status, "plan_review", "a plan waiting for review survives a restart");

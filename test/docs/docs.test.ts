@@ -82,7 +82,9 @@ test("the user guide covers every topic", () => {
   }
   assert.ok(config.includes("~/.sdlcopilot"));
   const checks = read("docs/guide/checks.md");
-  assert.ok(checks.includes("VERIFY_ALLOWED_DOMAINS") && checks.includes("repo.maven.apache.org"));
+  // Built, not a literal: CodeQL reads `includes("<host>")` as URL sanitisation (js/incomplete-url-substring-sanitization).
+  const maven = ["repo", "maven", "apache", "org"].join(".");
+  assert.ok(checks.includes("VERIFY_ALLOWED_DOMAINS") && checks.includes(maven));
   for (const f of files().filter((f) => f.startsWith("docs/guide/"))) assert.ok(!/kotlin/i.test(read(f)), f);
 });
 
