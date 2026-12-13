@@ -117,21 +117,17 @@ test("Send back on the spec: the feedback goes back, and the revised spec comes 
   await expect(page.getByRole("button", { name: "Approve and plan" })).toHaveCount(1); // only the revision waits
 });
 
-test("the agent's requests: approve a command, answer a question, and the build goes on", async ({ page }) => {
+test("the agent's requests: the spec asks questions, the build asks to run a command", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 420 });
   const title = unique("Fix add, asking first");
   const dialog = await openDialog(page);
   await dialog.getByRole("button", { name: "Blank" }).click();
   await dialog.getByLabel("Title", { exact: true }).fill(title);
   await dialog.getByLabel("Intent").fill("[asks] add() subtracts.");
-  await dialog.getByLabel("Spec first").uncheck();
   await dialog.getByRole("button", { name: "Create ticket" }).click();
-  await page.getByRole("button", { name: "Approve and build" }).click();
 
-  await expect(page.locator("#now-body .request")).toContainText("touch built.txt");
-  await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeInViewport();
-  await page.getByRole("button", { name: "Approve", exact: true }).click();
-  await expect(page.locator("#now-body")).toContainText("Which operator?"); // the question comes next, on Now
+  // The spec phase asks, on Now.
+  await expect(page.locator("#now-body")).toContainText("Which operator?");
   await expect(page.getByRole("radio", { name: "+" })).toBeInViewport();
   // One question at a time: picking a single choice moves on to the next one.
   await expect(page.getByText("1 of 2 ·")).toBeVisible();
@@ -141,10 +137,27 @@ test("the agent's requests: approve a command, answer a question, and the build 
   await page.getByRole("checkbox", { name: "math.js" }).check(); // multi-select: checkboxes, more than one
   await page.getByRole("checkbox", { name: "README.md" }).check();
   await page.getByRole("button", { name: "Send answers" }).click();
+
+  // The answers reached the agent: the spec waiting for approval (on Now) quotes them.
+  const now = page.locator("#now-body");
+  await expect(now).toContainText("Operator: +");
+  await expect(now).toContainText("Files: math.js, README.md");
   await page.getByRole("tab", { name: "History" }).click();
   await expect(page.locator("#items")).toContainText("→ +");
   await expect(page.locator("#items")).toContainText("→ math.js, README.md");
+  await page.getByRole("tab", { name: "Now" }).click();
+
+  await page.getByRole("button", { name: "Approve and plan" }).click();
+  await page.getByRole("button", { name: "Approve and build" }).click();
+
+  // The build only asks to run a command; no question comes with it.
+  await expect(page.locator("#now-body .request")).toContainText("touch built.txt");
+  await expect(page.locator("#now-body")).not.toContainText("Which operator?");
+  await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeInViewport();
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 });
+  await page.getByRole("tab", { name: "History" }).click();
+  await expect(page.locator("#items .request", { hasText: "Which operator?" })).toHaveCount(1); // the spec's only
 });
 
 test("Cancel on a ticket waiting for you closes it", async ({ page }) => {
@@ -613,7 +626,7 @@ test("ready to merge in a repo without GitHub: Merge into the base branch asks f
   await expect(page.locator("#board .chip", { hasText: "Seed ready local" })).toBeVisible({ timeout: 20_000 }); // merged: done
 });
 
-test("a tool request is denied and a question declined, both on Now", async ({ page }) => {
+test("a tool request is denied on Now, and the build goes on", async ({ page }) => {
   const title = unique("Deny and decline");
   const dialog = await openDialog(page);
   await dialog.getByRole("button", { name: "Blank" }).click();
@@ -624,10 +637,8 @@ test("a tool request is denied and a question declined, both on Now", async ({ p
   await page.getByRole("button", { name: "Approve and build" }).click();
   await expect(page.locator("#now-body .request")).toContainText("touch built.txt");
   await page.getByRole("button", { name: "Deny", exact: true }).click();
-  await expect(page.locator("#now-body")).toContainText("Which operator?");
-  await page.getByRole("button", { name: "Decline", exact: true }).click();
-  await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 });
+  await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 }); // the build asks nothing else
   await page.getByRole("tab", { name: "History" }).click();
   await expect(page.locator("#items .request").first()).toContainText("denied");
-  await expect(page.locator("#items .request").nth(1)).toContainText("denied"); // a declined question is a denied request
+  await expect(page.locator("#items .request")).toHaveCount(1);
 });
