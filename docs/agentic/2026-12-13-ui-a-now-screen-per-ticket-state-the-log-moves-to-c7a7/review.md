@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxlhdmib-c7a7` |
-| Rounds | 12 |
+| Rounds | 13 |
 
 ## Round 1: 10 blocking, sent back to the build
 
@@ -746,3 +746,67 @@ The change does what the spec and plan ask. The drawer now has Now, History and 
 - **state.detail (CI, held, changes) only refreshes when the ticket is reopened** (`public/js/core/drawer.js`): The SSE `ticket` and `item` handlers re-render Now from `state.detail`, but only `select()` reloads it. Two cases: a ticket that moves into pr_open while open keeps showing 'not checked yet' (or stale changes) until it is reopened. A PR made a draft on GitHub doesn't show as held until reopen. One fix is to reload the detail when the status changes in `renderHead`.
 - **The release unit test checks the stored draft flag, not the gh call** (`test/features/ship/ship.test.ts`): The plan's test checks both gh calls (`pr ready --undo` and `pr ready`). The unit test asserts `--undo` for hold, but for release it only checks that `ciOf().draft` is false. The e2e test does assert `["pr","ready",url]`, so this is only a gap at the unit level.
 - **AC16's follow-up from Checks failed isn't sent in e2e** (`test/e2e/lab.spec.ts`): The checks-failed e2e test checks that the reply box is visible and gets focus, but never submits it. That sending it 'resumes the session as a follow-up does today' rests on the existing PR-open follow-up test. Sending a reply from the seeded Checks failed ticket would cover it directly.
+
+## Round 1: passed
+
+2026-12-13 12:39:40 UTC · strong (high), opus
+
+I found no blocking problems: the change matches the spec and the plan. The drawer now has the Now, History and Debug tabs. Each status has its own Now screen, registered through `registerNow` by the feature that owns it. The server keeps the last CI result in `ship_ci` and adds hold/release routes (the PR becomes a draft or ready) and a checks retry that starts no agent run, each with unit tests. The e2e and screenshot specs were rewritten to cover every Now screen, but they haven't been run here because the sandbox has no browsers, so AC19 and AC20 depend on a local `npm run e2e`. My findings are suggestions only: History loses its message styling, the PR screen's muted line never says what happens next, and some test gaps.
+
+### Acceptance criteria
+
+- ✓ **AC1**: drawer.js `select()` calls `show("now")`; e2e test "a ticket opens on Now, whatever tab was open before"
+- ✓ **AC2**: drawer.js `renderNow` renders `#d-turn` with the turn.you class, then the title and `#d-sub` (repo, heads, next); `renderHead` no longer shows the branch, the tier or the composer; gates.js `say` "approve the spec"; e2e spec screen and opens-on-Now tests
+- ✓ **AC3**: gates.js `docNow`: `blocks()` plus `ol.criteria` with a `code` id, 5 shown when there are more than 8, then a "Show N more" button; e2e "Show 9 more" on the long ticket and "Show 36 more" on the spec screen. The 8-criteria boundary is untested.
+- ✓ **AC4**: `#now-bar` sits outside the scrolling `#now-body` (sticky); revise.onclick calls setCustomValidity when the note is empty; e2e "Send back on the spec" and the spec screen test that scrolls to the top
+- ✓ **AC5**: gates.js: a `cmd` input sends `checkCommand`; plancheck findings are shown when the check didn't approve or pass; e2e plan review test and the long ticket's `.plancheck-findings`
+- ✓ **AC6**: requests.js `registerNow("needs_input")` renders `renderRequest(it,{live:true})` with today's form; e2e requests test (Next, multi-select, Send answers, Approve) and the deny/decline test
+- ✓ **AC7**: checks.js shows the command, exit or timed out, `pre.tail` with the last 20 lines and a Full output details element; checks/index.ts retry route with fixRound=maxFixRounds; checks.test retry pass and retry fail tests; e2e checks failed test
+- ✓ **AC8**: ship.js `prRows`, decided, `changesList` with +/− and both links, Hold and Ask buttons, `costLine`; no pre or spec; e2e "PR open: the rows, decided, changes, cost"
+- ✓ **AC9**: ship.js ciCell shows "not checked yet" when ci is null and the No CI text when checks is empty; detail nulls ci when readAt is 0; e2e "CI not read yet, and no CI at all"
+- ✓ **AC10**: ship.ts `hold()` checks the PR state, calls `gh pr ready [--undo]`, returns 409/502 and leaves the row unchanged on error; the existing isDraft guard stops the merge; ship.test hold and draft tests; e2e hold/release test; the client reports errors and the screen stays as it was
+- ✓ **AC11**: `saveCi` in `watch()`, `ciOf`, the `ship_ci` migration; ship.test "an open PR's CI is kept per check" reads it back from a new lab on the same store
+- ✓ **AC12**: ship.js shows the last stuck/merge/conflict ship item as `p.reason` for pr_needs_you; e2e "PR needs you: the reason is at the top"
+- ✓ **AC13**: drawer.js `activityNow`/`activity()` (writing…, or the last tool since the last run), re-rendered on every renderItems; queued says "Waiting for a free slot."; e2e running/queued test (static only)
+- ✓ **AC14**: ship/index.ts detail sets changesError "The worktree is removed"; ship.js merged screen with the PR link, changesList without Open diff, and costLine; ship.test worktree-removed test; e2e merged checks
+- ✓ **AC15**: gates.js `renderDoc` folds earlier versions under "Spec vN · sent back: feedback"; `registerItem("tool", null)`; e2e long-ticket History and Debug assertions
+- ✓ **AC16**: drawer.js `placeReply` hides `#followup` unless status.followUp and moves it into Now or History; e2e: hidden on spec review in both tabs, visible on checks failed
+- ✓ **AC17**: index.html `#d-menu` details with `#d-cancel`; `renderHead` sets `d-menu.hidden = !cancellable`; e2e Cancel test through the menu, and the merged ticket's `#d-menu` is hidden
+- ✓ **AC18**: drawer.js `renderHead` adds the `unseen` class and an aria-label when the ticket turns "you" while off Now; `show("now")` clears it; e2e marker test
+- ✓ **AC19**: serve.ts E2E_LONG_TICKET seed shaped like #27; e2e long ticket test (Approve and build in viewport, History and Debug render). Checking the real #27 by hand is left to the user, as the plan says
+- ✓ **AC20**: lab.spec.ts covers every R22 action through the new screens; the suite is written but was not run in the sandbox (no browsers). It needs a local `npm run e2e`
+
+### Planned tests
+
+- ✓ **ship.test: an open PR's CI is kept per check and read back after a restart**: "an open PR's CI is kept per check, with when it was read" (new lab on the same store)
+- ✓ **ship.test: hold turns the PR into a draft and the lab doesn't merge it; release marks it ready**: "hold makes the PR a draft and release marks it ready…" plus "a draft PR with green CI is not merged"
+- ✓ **ship.test: hold on a merged PR answers 409 and calls no pr ready**: in the combined hold test (setPrState MERGED → 409, no ready call)
+- ✓ **ship.test: a gh error on hold answers 502 and leaves held unchanged**: in the combined hold test (failReady → 502, draft unchanged; exercised on release)
+- ✓ **ship.test: fileStats counts added and removed lines per file**: "fileStats counts added and removed lines per file, ignoring +++ and ---"
+- ✓ **ship.test: the detail has no changes and says why once the worktree is removed**: same name in ship.test.ts
+- ✓ **checks.test: retry runs the agreed checks again without an agent run; pass moves on, fail returns with new output**: split into "retry runs the agreed checks again…: a pass moves on" and "a retry that fails again returns to checks_failed with the new output"; also adds a cancel test
+- ✓ **checks.test: retry is refused unless the checks failed**: "retry is refused unless the checks failed" (409)
+- ✓ **test/core/ui-doc.test.ts**: new file: sections, criteria (three shapes plus continuation), blocks
+- ✓ **test/e2e/serve.ts E2E_LONG_TICKET seed**: seeds t-long-0001 in plan_review: 2 specs (v1 sent back), 14 criteria, 250 tool/result pairs, 8 runs, 4 checks, 2 reviews, 1 plancheck
+- ✓ **lab.spec.ts: selector updates**: History tab, #now-body/#now-bar, Send back, and #d-menu → #d-cancel throughout
+- ✓ **lab.spec.ts: a ticket opens on Now (AC1)**: "a ticket opens on Now, whatever tab was open before…"
+- ✓ **lab.spec.ts: spec review (AC2–AC4)**: "spec review: whose turn, compact criteria…" plus "Send back on the spec" (note required)
+- ✓ **lab.spec.ts: plan review editable check command (AC5)**: "plan review: the check command is editable…"
+- ✓ **lab.spec.ts: a question is answered on Now (AC6)**: the updated requests test plus "a tool request is denied and a question declined"
+- ✓ **lab.spec.ts: checks failed (AC7)**: "checks failed: the command, the last 20 lines, the full output, the reply box and Retry"
+- ✓ **lab.spec.ts: PR open rows, decided, changes, hold and release (AC8–AC10)**: "PR open: the rows…", "CI not read yet, and no CI at all", "hold the merge…release"
+- ✓ **lab.spec.ts: running shows the current activity (AC13)**: "running shows the current activity; queued…; merged…" (static seed, no live update)
+- ✓ **lab.spec.ts: History folds the old spec, no tool calls; Debug lists them (AC15)**: long ticket test plus the opens-on-Now test
+- ✓ **lab.spec.ts: the reply box only where a reply is possible (AC16)**: covered across the spec screen, checks failed, PR open and running tests
+- ✓ **lab.spec.ts: Cancel lives in the menu (AC17)**: "Cancel on a ticket waiting for you" via #d-menu, and the merged ticket's menu is hidden
+- ✓ **lab.spec.ts: the Now tab is marked (AC18)**: "the Now tab is marked when it becomes your turn while you are on History"
+- ✓ **lab.spec.ts: the long ticket (AC19)**: "the long ticket: the decision is in view on Now without scrolling…"
+- ✓ **test/e2e/screenshots.spec.ts**: selectors updated; "Now screens" test shoots each seeded screen, the long ticket and its History, plus spec, tool approval and question
+
+### Suggestions
+
+- **History lost the conversation's per-kind backgrounds** (`public/css/core/drawer.css`): The `#chat .item` rules were deleted instead of being renamed to `#history`: the accent tint on user messages, the fill on tool items, and `background: none` on assistant and thinking items. Every item now falls back to the plain `.item` surface card, so History doesn't look the way the conversation does today (R16). Fix: rename those four rules to `#history .item...`. The `#items .item.decision` rules are now dead and could be removed too.
+- **The PR screen's muted line never says what happens next** (`public/js/features/ship.js`): In the `pr_open`/`pr_needs_you` render, `next` is `held ? "" : t.status === "pr_open" ? "" : ""`, so it is always empty. R4 asks for the muted line to say what happens next. The whose-turn line does carry it, but the ternary is dead code. Either set a real `next` (for example "the lab polls CI") or replace the ternary with `""`. Also, with no CI, `turn` is "lab", so the screen reads "Nothing for you: merge it on GitHub when you're ready", which contradicts itself.
+- **Review failed shows the evidence instead of the status for unmet criteria** (`public/js/features/review.js`): Each row is `code id` plus `c.evidence ?? c.status`, so the user can't see whether a criterion is missing or changed. Showing the status next to the evidence would match R9 more closely.
+- **Some acceptance-criteria edges have no test** (`test/e2e/lab.spec.ts`): AC3: no test shows that exactly 8 criteria appear with no "Show more" (the code's `total > 8 ? 5 : Infinity` is correct). AC13: the running test only reads a seeded static line; nothing checks that the line updates as new tool or text events arrive. AC16: sending the reply box on checks_failed is not exercised. AC10: the unit test does not assert the `pr ready` call made on release (the e2e test does).
+- **Show more and the note field reset on every re-render** (`public/js/features/gates.js`): `renderNow` rebuilds the body and the bar on every SSE event (`renderItems` always calls it). Any event that arrives while a document is in review collapses the expanded criteria and clears a note being typed. The old card behaved the same way and statuses rarely stream while in review, so this is low risk, but keeping the bar node across renders while the ticket and status are unchanged would avoid it.
