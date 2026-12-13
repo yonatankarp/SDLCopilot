@@ -134,8 +134,10 @@ export function treeOf(worktree: string): string | undefined {
     const real = path.resolve(worktree, execFileSync("git", ["rev-parse", "--git-path", "index"], { cwd: worktree, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim());
     if (fs.existsSync(real)) {
       fs.copyFileSync(real, index); // a head start: git rehashes only what changed
-      // Keep the index's own time (rounded down to the second, never later): git rehashes a file whose cached time is at
-      // or after the index's (same size, same second: "racily clean"). A fresh copy would look newer than every edit and hide them.
+      // Keep the real index's time (rounded down to the second, never later): git rehashes an entry whose cached time is at
+      // or after the index's (same size, same second: "racily clean"). A fresh copy would look newer than every edit and hide
+      // them; the copy is never newer than the real index, so at worst git rehashes more.
+      // Tested by "treeOf: a same-size edit in the index's own second counts (racily clean)".
       const { atimeMs, mtimeMs } = fs.statSync(real);
       fs.utimesSync(index, Math.floor(atimeMs / 1000), Math.floor(mtimeMs / 1000));
     }
