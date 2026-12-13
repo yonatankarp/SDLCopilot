@@ -41,8 +41,9 @@ function mentions(text: string): string[] {
  * The repo's instructions at `commit` (the ticket's base, so the agent can't rewrite them mid-ticket): CLAUDE.md
  * files and what they @import, inside the repo only, each once. undefined: the repo has none.
  */
-export function readInstructions(worktree: string, commit: string): { files: string[]; text: string } | undefined {
+export function readInstructions(worktree: string, commit: string): { files: string[]; sizes: Record<string, number>; text: string } | undefined {
   const files: string[] = [];
+  const sizes: Record<string, number> = {};
   const parts: string[] = [];
   let size = 0;
   const visit = (file: string, depth: number) => {
@@ -50,6 +51,7 @@ export function readInstructions(worktree: string, commit: string): { files: str
     const body = fileAt(worktree, commit, file)?.toString("utf8");
     if (body === undefined || body.includes("\0")) return; // not there, or not text: a mention, not an import
     files.push(file);
+    sizes[file] = body.length;
     const room = MAX_CHARS - size;
     if (room <= 0) return; // the cap is reached: the rest is left out (the last file kept says where it was cut)
     const kept = body.length > room ? `${body.slice(0, Math.max(room, 0))}\n[Cut here: the instructions are over ${MAX_CHARS} characters.]` : body;
@@ -64,6 +66,7 @@ export function readInstructions(worktree: string, commit: string): { files: str
   if (!files.length) return undefined;
   return {
     files,
+    sizes,
     text: `This repository's own instructions, as they were when this ticket started. Follow them where they don't conflict with the task you were given.\n\n${parts.join("\n\n")}`,
   };
 }
