@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxlwtpeg-4020` |
-| Rounds | 6 |
+| Rounds | 7 |
 
 ## Round 1: passed
 
@@ -251,3 +251,40 @@ The fix works on the Now screen. `keep.js` matches the plan. `renderNow` in draw
 
 - **The kept Now screen freezes its whole body, not just the form** (`public/js/core/drawer.js`): renderNow keeps one unit `{ id: "now", status, item }` and reuses the whole body and bar while the pending item is unchanged. Other content on that screen (in docNow, the plan-check findings or the "Run details" line) won't update until the item or status changes. Today's flows don't change those while a document waits, but a comment, or adding the latest plancheck item to the unit, would make it safer.
 - **askedTicket asks in the spec phase, not after "Approve and build" as planned** (`test/e2e/lab.spec.ts`): The plan's helper unticked Spec first and expected the question after the build's Bash approval. The helper leaves Spec first ticked and expects the question in the spec phase (the fake agent's [asks] fires there), so the first test later approves the spec and the plan too. It still covers the requirement. A note in the plan explaining why would make the departure clear.
+
+## Round 1: passed
+
+2026-12-13 23:31:37 UTC · strong (high), opus
+
+The change does what the spec asks. Partway through this ticket, origin/main was merged in and replaced the old conversation (`#items`) with the Now screen, so the fix was moved to fit it. `renderNow()` in drawer.js now runs the whole Now screen (body and bar) through `keepDecisions`. While the same item is still waiting, on the same status, the screen keeps its existing nodes. It puts back the focus and cursor afterwards, and forgets the kept screen when you open another ticket or close the view. The unit tests and the three planned e2e tests are all there, adjusted to the Now screen, and the existing request test is unchanged apart from main's rename.
+
+### Acceptance criteria
+
+- ✓ **AC1**: drawer.js renderNow: while the pending request is unchanged, `keepDecisions(kept, [{id:'now', status, item}], [unit])` returns the kept body, so the step closure, the Back button and the 2 of 2 view survive. A delta changes activity() and so the signature, but the screen is still kept. e2e "a half-answered question keeps its place…" checks 2 of 2, math.js and Back after 3 redraws.
+- ✓ **AC2**: The kept form's onsubmit reads the live checkboxes and the 'Other' field (requests.js). The same e2e test sends after the redraws, and History shows "→ +" and "→ foo".
+- ✓ **AC3**: Same e2e test: Back → "1 of 2 ·", and the radio "+" is still checked.
+- ✓ **AC4**: The bar (note, approve, send back) and the check-command input are kept with their closures (gates.js docNow). e2e "a waiting plan keeps its feedback, edited check command and cursor through a redraw".
+- ✓ **AC5**: renderNow saves activeElement and its selection range from now-body or now-bar, then refocuses with preventScroll and calls setSelectionRange. The plan e2e types X at position 5. #followup sits outside the rebuilt boxes, and placeReply doesn't move it. e2e "a reply being typed keeps focus and cursor through a redraw".
+- ✓ **AC6**: show() → renderItems → renderNow keeps the screen, and `kept` isn't cleared on tab switches. The e2e switches Debug → Now and checks the same state again.
+- ✓ **AC7**: select(): `if (id !== state.selectedId) forgetDrafts()`, and the d-close onclick calls forgetDrafts(). e2e "leaving the ticket forgets a half-answered question": Close, reopen → 1 of 2 and "+" not checked.
+- ✓ **AC8**: Once the request is answered or declined, `it` changes or is gone, so `waiting` is false and the screen renders fresh with an empty map. A new pending item has a different id and sig, so it renders fresh too. Covered by the unit test "a resolved card renders fresh and is forgotten" and the e2e Decline → History shows "(no answer)".
+- ✓ **AC9**: The existing request test body matches main's copy exactly. Its renamed title came from the merge of origin/main, not from this ticket, and no waits were added. The loop itself can't run here, and its -g pattern needs the new name (see the finding).
+
+### Planned tests
+
+- ✓ **keepDecisions: a card still waiting, from an unchanged item, keeps its node**: test/core/keep.test.ts
+- ✓ **keepDecisions: a changed item gets its fresh node**: test/core/keep.test.ts: also checks that the fresh node is stored in the map
+- ✓ **keepDecisions: a resolved card renders fresh and is forgotten**: test/core/keep.test.ts: covers the second (resolved) and third (waiting again) renders
+- ✓ **keepDecisions: a card that isn't waiting for you is never kept**: test/core/keep.test.ts
+- ✓ **keepDecisions: two waiting cards keep their own nodes**: test/core/keep.test.ts
+- ✓ **keepDecisions: an item gone from the list is forgotten**: test/core/keep.test.ts: also checks the passed-in map still has 2 entries
+- ✓ **e2e: a half-answered question keeps its place, choices and Other text through redraws and tab switches**: test/e2e/lab.spec.ts:408. Adapted to Now: Debug ↔ Now instead of Debug ↔ Conversation, answers checked in History, and the question asked in the spec phase as the merged fake agent does. All the plan's checks are kept.
+- ✓ **e2e: leaving the ticket forgets a half-answered question**: test/e2e/lab.spec.ts:443
+- ✓ **e2e: a waiting plan keeps its feedback, edited check command and cursor through a redraw**: test/e2e/lab.spec.ts:457. Cancel goes through the ⋯ menu that came with the merge.
+- ✓ **e2e: existing "the agent's requests: approve…" test unchanged**: test/e2e/lab.spec.ts:143. The body is identical to main's (worktree t-mxlx7ap5-a7d7). Main renamed it.
+
+### Suggestions
+
+- **AC9's flake loop no longer matches any test** (`test/e2e/lab.spec.ts`): Main's Now redesign renamed the test to "the agent's requests: the spec asks questions, the build asks to run a command". This ticket left its body untouched: it is identical to the copy in worktree t-mxlx7ap5-a7d7. So `-g "the agent's requests: approve"` now finds no tests, and the 10-run check in the plan proves nothing as written. Run the loop with `-g "the agent's requests: the spec asks"` to actually verify AC9.
+- **A kept screen is still detached and re-attached on every redraw** (`public/js/core/drawer.js`): When `keepDecisions` hands back the kept screen, `replaceChildren(...screen.body)` and the `now-bar` replacement still take the same nodes out of the page and put them back. That drops focus, which the code then restores by hand. Skipping both calls when the kept nodes are already the children (for example, when `screen` is the previous kept unit) would avoid the blur and refocus, and any brief scroll or caret flicker. The current code is correct as it is.
+- **keepDecisions gets a fake node with a classList stub** (`public/js/core/drawer.js`): renderNow builds `{ classList: { contains: ... }, body, bar }` only to fit keep.js's per-card interface, since Now shows one screen rather than a list of cards. It works, but a short comment, or a keep function for a single unit, would make the intent clearer. This is style, not a defect.
