@@ -50,11 +50,21 @@ const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
 const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 
+export const done = (c: Check) => (c.__typename === "StatusContext" ? !["PENDING", "EXPECTED"].includes(c.state ?? "") : c.status === "COMPLETED");
+export const ok = (c: Check) => PASSED.has((c.__typename === "StatusContext" ? c.state : c.conclusion) ?? "");
+
+/** Each check by name and state, for the PR screen. */
+export function ciRows(rollup: Check[]): { name: string; state: "pending" | "passed" | "failed" | "skipped" }[] {
+  return rollup.map((c) => {
+    const result = (c.__typename === "StatusContext" ? c.state : c.conclusion) ?? "";
+    const state = !done(c) ? "pending" : result === "SUCCESS" ? "passed" : result === "SKIPPED" || result === "NEUTRAL" ? "skipped" : "failed";
+    return { name: c.name ?? c.context ?? "check", state } as const;
+  });
+}
+
 /** Where the checks stand on the PR's head commit. "none": no checks at all (then the lab never merges). */
 export function checksOf(rollup: Check[]): { state: "none" | "pending" | "failed" | "passed"; failed: Check[] } {
   if (!rollup.length) return { state: "none", failed: [] };
-  const done = (c: Check) => (c.__typename === "StatusContext" ? !["PENDING", "EXPECTED"].includes(c.state ?? "") : c.status === "COMPLETED");
-  const ok = (c: Check) => PASSED.has((c.__typename === "StatusContext" ? c.state : c.conclusion) ?? "");
   const failed = rollup.filter((c) => done(c) && !ok(c));
   if (rollup.some((c) => !done(c))) return { state: "pending", failed };
   if (failed.length) return { state: "failed", failed };

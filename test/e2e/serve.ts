@@ -5,6 +5,7 @@ import { startServer } from "../../src/app.ts";
 import type { Gh } from "../../src/core/git.ts";
 import type { QueryFn } from "../../src/core/runner.ts";
 import { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
+import { createWorktree } from "../../src/core/worktree.ts";
 import { startFakeModel } from "./fake-model.ts";
 
 // The lab for the end-to-end tests: the real server and page, with a fake agent, a fake gh and checks that pass.
@@ -34,6 +35,15 @@ git(repo, "commit", "-qm", "init");
 git(repo, "remote", "add", "origin", "https://github.com/octo/demo.git");
 git(repo, "config", `url.${path.join(dir, "github.git")}.insteadOf`, "https://github.com/octo/demo.git");
 git(repo, "push", "-q", "origin", "main");
+// A repo with no GitHub origin, for the tickets that merge locally (E2E_SEED).
+const local = path.join(dir, "repos", "local");
+if (process.env.E2E_SEED === "1") {
+  fs.mkdirSync(local, { recursive: true });
+  git(local, "init", "-q", "-b", "main");
+  fs.writeFileSync(path.join(local, "math.js"), "export const add = (a, b) => a - b;\n");
+  git(local, "add", "-A");
+  git(local, "commit", "-qm", "init");
+}
 
 const result = (structured: unknown) => ({ type: "result", subtype: "success", result: "ok", structured_output: structured, total_cost_usd: 0.01, num_turns: 1, session_id: "e2e" });
 
@@ -83,7 +93,7 @@ const gh: Gh = async (args) => {
   if (cmd === "issue" && sub === "list") return JSON.stringify([ISSUE]);
   if (cmd === "issue" && sub === "view") return JSON.stringify(ISSUE);
   if (cmd === "pr" && sub === "create") return "https://github.com/octo/demo/pull/1\n";
-  if (cmd === "pr" && sub === "view") return "OPEN\n";
+  if (cmd === "pr" && sub === "view") return args.includes("state") ? JSON.stringify({ state: "OPEN" }) : "OPEN\n"; // the poll can't read "OPEN\n": it does nothing
   return ""; // comments, labels
 };
 
@@ -102,3 +112,86 @@ const { token } = await startServer({
   ...(!realSdk && { runCheck: async () => ({ exitCode: 0, output: "ok", timedOut: false, durationMs: 1 }) }),
 });
 fs.writeFileSync(path.join(dir, "token"), token!);
+
+// Tickets in states the fake agent can't reach by itself, written straight into the database (one screen each).
+// Their titles start with "Seed" and are only read by the tests that look for them (E2E_SEED=1).
+if (process.env.E2E_SEED === "1") {
+  const { openStore } = await import("../../src/core/store.ts");
+  const store = openStore(path.join(dir, "data", "lab.db"));
+  const model = { tier: "strong", effort: "high", model: "claude-opus" };
+  const models = { spec: model, plan: model, build: model, review: model };
+  let n = 0;
+  const seed = (key: string, title: string, status: string, { prUrl = null as string | null, ci = undefined as { name: string; state: string }[] | undefined, items = (() => {}) as (add: (kind: string, text: string, meta?: Record<string, unknown>) => void) => void, checkCommand = "", real = false, repoPath = repo } = {}) => {
+    const id = `t-seed-${key}`;
+    // real: a worktree with a change in it, so the ship buttons have something to ship.
+    const wt = real ? createWorktree(repoPath, path.join(dir, "wts"), id, title) : { branch: `lab/${key}`, worktree: path.join(dir, "worktrees", key) };
+    if (real) fs.writeFileSync(path.join(wt.worktree, "math.js"), "export const add = (a, b) => a + b;\n");
+    store.createTicket({
+      id, repo: repoPath, title, prompt: title, models, status, phase: "build", branch: wt.branch, worktree: wt.worktree,
+      sessionId: null, costUsd: 1.5, priorCostUsd: 0, createdAt: Date.now() - 3_600_000,
+    } as never);
+    store.db.prepare("UPDATE tickets SET base_branch = 'main', pr_url = ?, check_command = ? WHERE id = ?").run(prUrl, checkCommand || null, id);
+    const add = (kind: string, text: string, meta: Record<string, unknown> = {}) =>
+      store.saveItem({ id: `${id}-${n++}`, ticketId: id, kind, text, meta, ts: Date.now() - 3_000_000 + n * 1000 } as never);
+    add("run", "", { run: "build", model: "claude-opus", tier: "strong", effort: "high", costUsd: 1.5, durationMs: 90_000 });
+    items(add);
+    if (ci) store.db.prepare("INSERT INTO ship_ci (ticket_id, checks, read_at, draft) VALUES (?, ?, ?, 0)").run(id, JSON.stringify(ci), Date.now() - 120_000);
+  };
+  const pr = "https://github.com/octo/demo/pull/9";
+  const reviewed = (add: (kind: string, text: string, meta?: Record<string, unknown>) => void) => {
+    add("assistant", "Done.\n\n## Decided without you\n\n- Kept the signature of add().");
+    add("check", "ok", { command: "npm test", passed: true, exitCode: 0, durationMs: 1000, fixRound: 0 });
+    add("review", "No blocking findings.", { round: 1, blocking: 0, tier: "strong", effort: "high", model: "claude-opus", criteria: Array.from({ length: 14 }, (_, i) => ({ id: `AC${i + 1}`, status: "met", evidence: "math.js" })) });
+  };
+  seed("pr", "Seed PR open", "pr_open", { prUrl: pr, items: reviewed, ci: [{ name: "test (ubuntu)", state: "passed" }, { name: "test (macos)", state: "pending" }] });
+  seed("unread", "Seed PR unread", "pr_open", { prUrl: pr, items: reviewed });
+  seed("noci", "Seed PR no CI", "pr_open", { prUrl: pr, items: reviewed, ci: [] });
+  seed("stuck", "Seed PR stuck", "pr_needs_you", { prUrl: pr, items: (add) => (reviewed(add), add("ship", "CI still fails on the same commit: the last fix pushed nothing new.", { url: pr, watch: "stuck", sha: "abc" })), ci: [{ name: "test (ubuntu)", state: "failed" }] });
+  seed("ready", "Seed ready to merge", "done", { real: true, items: reviewed });
+  seed("shipfail", "Seed ship failed", "ship_failed", { real: true, items: (add) => (reviewed(add), add("error", "Could not ship: push rejected", {})) });
+  seed("local", "Seed ready local", "done", { real: true, repoPath: local, items: reviewed });
+  seed("revfail", "Seed review failed", "review_failed", {
+    items: (add) => {
+      add("check", "ok", { command: "npm test", passed: true, exitCode: 0, durationMs: 1000, fixRound: 0 });
+      add("review", "- **blocking** Negatives not handled: add(-1, 1) must be 0.", { round: 1, blocking: 1, tier: "strong", effort: "high", model: "claude-opus", criteria: [{ id: "AC1", status: "met", evidence: "math.js" }, { id: "AC2", status: "missing", evidence: "no test" }] });
+    },
+  });
+  seed("failed", "Seed failed", "failed", { items: (add) => add("error", "Something broke in the build", { costUsd: 0.1, turns: 3 }) });
+  seed("interrupted", "Seed interrupted", "interrupted");
+  seed("merged", "Seed merged", "merged", { prUrl: pr, items: reviewed });
+  seed("queued", "Seed queued", "queued");
+  seed("running", "Seed running", "running", { items: (add) => add("tool", "Bash: npm test", { tool: "Bash", toolUseId: "u1", input: { command: "npm test" } }) });
+  seed("checks", "Seed checks failed", "checks_failed", {
+    checkCommand: "npm test",
+    items: (add) => add("check", Array.from({ length: 200 }, (_, i) => `output line ${i + 1}`).join("\n"), { command: "npm test", passed: false, exitCode: 1, durationMs: 2000, fixRound: 0 }),
+  });
+}
+
+// A ticket shaped like #27 (about 300 items, a spec sent back once, a plan with 14 criteria), for the long-ticket test.
+if (process.env.E2E_LONG_TICKET === "1") {
+  const { openStore } = await import("../../src/core/store.ts");
+  const store = openStore(path.join(dir, "data", "lab.db"));
+  const model = { tier: "strong", effort: "high", model: "claude-opus" };
+  const id = "t-long-0001";
+  store.createTicket({
+    id, repo, title: "Long ticket", prompt: "A long one.", models: { spec: model, plan: model, build: model, review: model }, status: "plan_review", phase: "plan",
+    branch: "lab/long", worktree: path.join(dir, "worktrees", "long"), sessionId: null, costUsd: 12.34, priorCostUsd: 0, createdAt: Date.now() - 3_600_000,
+  } as never);
+  let n = 0;
+  const add = (kind: string, text: string, meta: Record<string, unknown> = {}) => store.saveItem({ id: `${id}-${n++}`, ticketId: id, kind, text, meta, ts: Date.now() - 3_000_000 + n * 1000 } as never);
+  const criteria = Array.from({ length: 14 }, (_, i) => `- **AC${i + 1}.** criterion number ${i + 1}`).join("\n");
+  add("run", "", { run: "spec", model: "claude-opus", costUsd: 0.5, durationMs: 40_000 });
+  add("spec", "## Problem\nToo long.\n\n## Acceptance criteria\nAC1: one", { state: "revised", feedback: "Be shorter" });
+  add("run", "", { run: "spec", model: "claude-opus", costUsd: 0.5, durationMs: 40_000 });
+  add("spec", `## Problem\nToo long.\n\n## Acceptance criteria\n${criteria}`, { state: "approved" });
+  add("run", "", { run: "plan", model: "claude-opus", costUsd: 1, durationMs: 90_000 });
+  for (let i = 0; i < 250; i++) {
+    add("tool", `Read file${i}.ts`, { tool: "Read", toolUseId: `u${i}`, input: { file: `file${i}.ts` } });
+    add("tool_result", "ok", { toolUseId: `u${i}` });
+  }
+  for (let i = 0; i < 5; i++) add("run", "", { run: "build", model: "claude-opus", costUsd: 1, durationMs: 60_000 });
+  for (let i = 0; i < 4; i++) add("check", "1 failed", { command: "npm test", passed: i === 3, exitCode: i === 3 ? 0 : 1, durationMs: 1000, fixRound: i });
+  for (let i = 0; i < 2; i++) add("review", "finding", { round: i + 1, blocking: 0, criteria: [{ id: "AC1", status: "met", evidence: "x" }] });
+  add("plancheck", "The plan misses a test.", { approved: false, passed: false });
+  add("plan", `## Goal\nDo it.\n\n## Acceptance criteria\n${criteria}`, { state: "pending", checkCommand: "npm test" });
+}

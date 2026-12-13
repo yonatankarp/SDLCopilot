@@ -4,7 +4,7 @@ import { found, HttpError, or } from "../../core/http.ts";
 import { status } from "../../core/statuses.ts";
 import type { Ticket } from "../../core/store.ts";
 import { type Gh, githubOrigin } from "../../core/git.ts";
-import { createShipper, prState, shipFields } from "./ship.ts";
+import { createShipper, decisions, fileStats, prState, shipFields } from "./ship.ts";
 
 export interface ShipSettings {
   gh: Gh;
@@ -52,6 +52,8 @@ export const shipping = ({ gh, diff, pollMin, maxPrRuns, abortMerge }: ShipSetti
     migrations: [
       // What the polling last read of a PR, and when it opened (the home screen's "Review passed · CI 3 of 4").
       "CREATE TABLE ship_pr (ticket_id TEXT PRIMARY KEY, opened_at INTEGER, review TEXT, ci_passed INTEGER, ci_total INTEGER, auto_merge INTEGER NOT NULL DEFAULT 0)",
+      // The CI result per check, as the PR screen shows it, and whether the PR is held (a draft).
+      "CREATE TABLE ship_ci (ticket_id TEXT PRIMARY KEY, checks TEXT NOT NULL, read_at INTEGER NOT NULL, draft INTEGER NOT NULL DEFAULT 0);",
     ],
     summary: (t) => ({
       done: { line: "the work is ready to merge", action: "Merge" },
@@ -61,7 +63,20 @@ export const shipping = ({ gh, diff, pollMin, maxPrRuns, abortMerge }: ShipSetti
       pr_open: { line: prLine(t.id) },
     })[t.status],
     fields: (t) => ({ ...shipFields(core, t.id), prOpenedAt: prState(core, t.id)?.openedAt ?? null }),
-    detail: (t) => ({ github: !!githubOrigin(t.repo) }),
+    detail: (t) => {
+      const ci = shipper.ciOf(t.id);
+      let changes: ReturnType<typeof fileStats> | null = null;
+      let changesError: string | null = null;
+      if (!fs.existsSync(t.worktree)) changesError = "The worktree is removed";
+      else {
+        try {
+          changes = fileStats(diff(t));
+        } catch (e) {
+          changesError = e instanceof Error ? e.message : String(e);
+        }
+      }
+      return { github: !!githubOrigin(t.repo), ci: ci && ci.readAt ? ci : null, held: !!ci?.draft, decided: decisions(core.store.listItems(t.id)), changes, changesError };
+    },
     on: {
       created: (t, { baseBranch }) => shipper.started(t.id, baseBranch),
       // After the audit commit, before the next job: shipping is set before anything else can start on the ticket.
@@ -80,6 +95,15 @@ export const shipping = ({ gh, diff, pollMin, maxPrRuns, abortMerge }: ShipSetti
           return { diff: diff(ticket) };
         },
       },
+      ...[["hold", true], ["release", false]].map(([name, on]) => ({
+        method: "POST" as const,
+        path: new RegExp(`^/api/tickets/([\\w-]+)/${name}$`),
+        handle: async ({ params: [id] }: { params: string[] }) => {
+          const ticket = ticketOf(id);
+          await shipper.hold(ticket.id, on as boolean);
+          return core.view(core.store.getTicket(ticket.id)!);
+        },
+      })),
       {
         method: "POST",
         path: /^\/api\/tickets\/([\w-]+)\/ship$/,
@@ -97,6 +121,6 @@ export const shipping = ({ gh, diff, pollMin, maxPrRuns, abortMerge }: ShipSetti
       void poll();
       setInterval(poll, pollMin * 60_000).unref();
     },
-    api: { ship: shipper.ship, afterDone: shipper.afterDone, poll: shipper.poll },
+    api: { ship: shipper.ship, hold: shipper.hold, ciOf: shipper.ciOf, afterDone: shipper.afterDone, poll: shipper.poll },
   };
 };

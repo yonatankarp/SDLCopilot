@@ -122,6 +122,12 @@ function scroller(node) {
   return null;
 }
 
+/** The ticket's branch and the model tier each phase runs with (they left the drawer's header). */
+function ticketBlock(t) {
+  return div("ticket-info", el("h3", {}, "Ticket"), div("line", span("grow", "Branch"), el("code", {}, t.branch ?? "none")),
+    ...Object.entries(t.models ?? {}).map(([phase, m]) => div("line", span("grow", `${phase}`), span("", `${m.tier} (${m.effort}), ${m.model}`))));
+}
+
 function renderDebug() {
   const { items } = state;
   const timeline = state.detail?.timeline ?? [];
@@ -139,7 +145,9 @@ function renderDebug() {
   const segmented = el("div", { className: "segmented", role: "radiogroup" }, ...FILTERS.map(([key, label]) =>
     el("button", { type: "button", role: "radio", className: key === filter ? "on" : "", ariaChecked: String(key === filter), onclick: () => { filter = key; lastSig = ""; renderDebug(); } }, `${label} ${counts[key]}`)));
 
+  const t = state.tickets.get(state.selectedId);
   $("debug").replaceChildren(
+    ...(t ? [ticketBlock(t)] : []),
     div("cards", timeCard(), costCard(tree.runs), asksCard(tree)),
     segmented,
     div("runs", ...(entries.length || loose.length
