@@ -26,6 +26,8 @@ export interface TestLab {
   /** Features after these (ship, debug, a test's own). */
   more?: FeatureFactory[];
   maxParallel?: number;
+  maxBuildBudgetUsd?: number;
+  maxTicketUsd?: number;
   /** The checks feature's agent sandbox. */
   agentSandbox?: { allowedDomains: string[]; env: NodeJS.ProcessEnv; home: string };
 }
@@ -39,6 +41,8 @@ export function makeLab(t: TestLab) {
     query: t.query ?? noQuery,
     maxTurns: 5,
     maxBudgetUsd: 0.1,
+    maxBuildBudgetUsd: t.maxBuildBudgetUsd,
+    maxTicketUsd: t.maxTicketUsd,
     maxParallel: t.maxParallel,
     features: [
       gates(),
@@ -78,6 +82,7 @@ export function setup(
   {
     checkCommand = null as string | null, checks = [] as CheckResult[], runCheck = undefined as RunCheck | undefined, maxFixRounds = 3,
     review = undefined as ReviewSettings | undefined, worktree = "/tmp/wt-t-1",
+    maxBuildBudgetUsd = undefined as number | undefined, maxTicketUsd = undefined as number | undefined, costUsd = 0,
   } = {},
 ) {
   const store = openStore(":memory:");
@@ -97,10 +102,10 @@ export function setup(
   };
   const recorded: string[] = [];
   const record = (_s: unknown, _id: string, milestone: string) => void recorded.push(milestone);
-  const runner = makeLab({ store, events, query, runCheck: runCheck ?? fakeCheck, maxFixRounds, record, review });
+  const runner = makeLab({ store, events, query, runCheck: runCheck ?? fakeCheck, maxFixRounds, record, review, maxBuildBudgetUsd, maxTicketUsd });
   const ticket: TestTicket = { statusSince: 0,
     id: "t-1", repo: "/tmp/repo", baseBranch: "main", prUrl: null, title: "t", prompt: "p", models: MODELS, status: "queued", phase, branch: "agent/t-1",
-    worktree, sessionId: null, checkCommand, costUsd: 0, priorCostUsd: 0, createdAt: 0,
+    worktree, sessionId: null, checkCommand, costUsd, priorCostUsd: 0, createdAt: 0,
   };
   createTicket(store, ticket);
   const deltas: unknown[] = [];

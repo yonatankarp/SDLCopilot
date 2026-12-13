@@ -39,7 +39,7 @@ export const tasks = (): FeatureFactory => (core) => {
     return last ? (last.meta.passed ? "passed" : "failed") : "none";
   }
 
-  function startItem(id: string, n: number, opts: { continuing: boolean; note: string }): void {
+  function startItem(id: string, n: number, opts: { continuing: boolean; note: string; byYou?: boolean }): void {
     const total = rows(id).length;
     update(id, n, { state: "in_progress" });
     // The previous item's session isn't this item's: until this item's run starts a session of its own, a message
@@ -48,7 +48,7 @@ export const tasks = (): FeatureFactory => (core) => {
     // tasks.md is updated at each item's start too: the audit commit lands before the run begins.
     if (!opts.continuing) milestone(id, n === 1 ? "tasks planned" : `item ${n} of ${total} started`);
     const label = `item ${n} of ${total}${opts.continuing ? ", continued" : ""}`;
-    enqueue(id, gates().itemPrompt(id, n, progress(id), opts), { label }); // no resume: a fresh session
+    enqueue(id, gates().itemPrompt(id, n, progress(id), { continuing: opts.continuing, note: opts.note }), { label, ...(opts.byYou && { byYou: true }) }); // no resume: a fresh session
   }
 
   return {
@@ -58,12 +58,12 @@ export const tasks = (): FeatureFactory => (core) => {
     ],
     api: {
       /** Starts the item-by-item build. False: the list is too short, and gates builds in one run as before. */
-      start(ticketId: string, note: string): boolean {
+      start(ticketId: string, note: string, byYou = false): boolean {
         const list = handoff(ticketId).tasks;
         if (list.length < MIN_ITEMS) return false;
         store.db.prepare("DELETE FROM ticket_tasks WHERE ticket_id = ?").run(ticketId);
         for (const t of list) store.db.prepare("INSERT INTO ticket_tasks (ticket_id, n, title, state) VALUES (?, ?, ?, 'pending')").run(ticketId, t.n, t.title);
-        startItem(ticketId, 1, { continuing: false, note });
+        startItem(ticketId, 1, { continuing: false, note, byYou });
         return true;
       },
       /** What checks runs now: the current item's command, or the full command once every item is done. */

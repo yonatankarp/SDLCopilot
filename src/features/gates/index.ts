@@ -108,7 +108,7 @@ export const gates = (): FeatureFactory => (core) => {
     if (!approve) {
       setDocState(ticketId, kind, "changes_requested", feedback);
       addItem(ticketId, { kind: "user", text: feedback, meta: {} });
-      enqueue(ticketId, revisePrompt(kind, feedback), { resume: true });
+      enqueue(ticketId, revisePrompt(kind, feedback), { resume: true, byYou: true });
       return true;
     }
     const approved = by ?? (feedback ? `Approved the ${kind}.\n\n${feedback}` : `Approved the ${kind}.`);
@@ -117,7 +117,7 @@ export const gates = (): FeatureFactory => (core) => {
       store.updateTicket(ticketId, { phase: "plan" });
       addItem(ticketId, { kind: "user", text: approved, meta: {} });
       milestone(ticketId, "spec approved");
-      enqueue(ticketId, planFromSpecPrompt(feedback), { resume: true });
+      enqueue(ticketId, planFromSpecPrompt(feedback), { resume: true, byYou: !by });
     } else {
       const proposed = store.listItems(ticketId).findLast((i) => i.kind === "plan")?.meta.checkCommand;
       const checkCommand = edited ?? (typeof proposed === "string" ? proposed : "");
@@ -128,7 +128,7 @@ export const gates = (): FeatureFactory => (core) => {
       milestone(ticketId, "plan approved");
       const h = handoff(store, ticketId);
       const branch = store.getTicket(ticketId)!.branch;
-      if (!core.feature<{ start: (id: string, note: string) => boolean }>("tasks")?.start(ticketId, feedback)) enqueue(ticketId, buildPrompt(feedback, checkCommand, h, branch));
+      if (!core.feature<{ start: (id: string, note: string, byYou: boolean) => boolean }>("tasks")?.start(ticketId, feedback, !by)) enqueue(ticketId, buildPrompt(feedback, checkCommand, h, branch), { byYou: !by });
     }
     return true;
   }

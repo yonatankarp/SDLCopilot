@@ -49,4 +49,8 @@ function noKey() {
 
 export const report = (err) => keyless || alert(err.message); // no key: the page already says so
 export const money = (n) => `$${(n || 0).toFixed(2)}`;
+/** A ticket's cost, against the cost cap when there is one; attention styling at or over it. */
+export const costSpan = (t) =>
+  el("span", { className: t.capUsd != null && t.costUsd >= t.capUsd ? "cost over" : "cost" },
+    t.capUsd != null ? `${money(t.costUsd)} / ${money(t.capUsd)}` : money(t.costUsd));
 export const duration = (ms) => (ms == null ? "" : ms < 60_000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`);

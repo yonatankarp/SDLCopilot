@@ -1,4 +1,4 @@
-import { $, api, el, money } from "./dom.js";
+import { $, api, costSpan, el, money } from "./dom.js";
 import { select } from "./drawer.js";
 import { updateTitle } from "./notify.js";
 import { repoName, state, status } from "./state.js";
@@ -99,7 +99,7 @@ function githubRow(t) {
 
 function chip(t) {
   const c = el("button", { type: "button", className: `chip${sectionOf(t) === "stopped" ? " stopped" : ""}${t.id === state.selectedId ? " selected" : ""}` },
-    t.title, ...(taskText(t) ? [el("span", { className: "cost" }, taskText(t))] : []), el("span", { className: "cost" }, money(t.costUsd)));
+    t.title, ...(taskText(t) ? [el("span", { className: "cost" }, taskText(t))] : []), costSpan(t));
   c.onclick = () => select(t.id);
   return c;
 }

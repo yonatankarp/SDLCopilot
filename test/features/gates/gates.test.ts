@@ -300,3 +300,17 @@ test("plan output stores the task list and plan.md shows it; the check prompt li
   assert.ok(!planCheckPrompt("spec", "", "plan", "full", tasks.slice(0, 2)).includes("<tasks>"), "fewer than three items: no list checks");
   assert.equal(prompts.length, 1);
 });
+
+test("approving over the cap runs the next phase", async () => {
+  let runs = 0;
+  const { runner, statusIs } = setup(async function* () {
+    runs++;
+    yield runs === 1 ? specResult(SPEC) : planResult("node --test");
+  }, "spec", { costUsd: 50, maxTicketUsd: 10 });
+  const review = statusIs("spec_review");
+  runner.enqueue("t-1", "spec it", { byYou: true });
+  await review;
+  assert.ok(runner.reviewSpec("t-1", true, ""));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(runs, 2, "the plan ran");
+});

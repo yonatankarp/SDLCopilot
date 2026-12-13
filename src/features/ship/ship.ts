@@ -212,6 +212,11 @@ export function createShipper(deps: ShipDeps) {
 
   /** An agent run for the PR: from pr_open, like your follow-up; it ends in done → checks, review, push. */
   function run(t: ShipTicket, prompt: string, label: string, text: string, watch: Record<string, unknown>): void {
+    // Over the cap the run is held, so it never ran: it counts toward no limit (no `run` mark).
+    if (core.capReached(t.id)) {
+      note(t, text, watch);
+      return void core.enqueue(t.id, prompt, { resume: true, label });
+    }
     if (!runsLeft(t)) {
       note(t, `${text} ${waitsForYou()}`, watch);
       return void setStatus(t.id, "pr_needs_you");
