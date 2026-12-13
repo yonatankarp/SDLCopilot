@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxlhe0wd-4c56` |
-| Rounds | 2 |
+| Rounds | 3 |
 
 ## Round 1: 1 blocking, sent back to the build
 
@@ -82,3 +82,40 @@ The change follows the plan step by step. "Add a repo…" is now an entry in the
 
 - **An issue fetch that finishes after a repo change can link the old repo's issue** (`public/js/features/issues.js`): In the list click handler, `issue.value = n`, the chip and `prefill` are applied after `await api(...)` without checking that `f.repo.value` is still the repo the request was made for. If you change the repo while `/api/issues/n` is in flight, the change listener unlinks first. The late response then links issue #n and pre-fills its text into a ticket for the new repo. The old select avoided this, because `load()` emptied it and the number went with it. Fix: save `const repo = f.repo.value` before the await and return if it has changed afterwards. This is the same guard `load()` already uses.
 - **The lab's own issue templates were reworded, against a spec non-goal** (`.github/ISSUE_TEMPLATE/bug.yml`): The spec lists rewording `.github/ISSUE_TEMPLATE` as a non-goal. The plan overrides this on purpose, so that the existing equality test between `.github` and `templates/intent` keeps passing. The plan gives a reason, so this doesn't block. It is still worth saying in the PR that the spec was overridden here.
+
+## Round 1: passed
+
+2026-12-13 07:06:52 UTC · strong (high), opus
+
+The change does what the spec and plan ask. Adding a repo now lives in the repo menu, with capture-phase filtering so "Add a repo…" doesn't count as choosing a repo. The issue select is now a link that opens a keyboard-usable picker and leaves a removable chip. Models sit behind a "More" disclosure that closes each time the dialog opens, and the built-in forms have neutral placeholders. Every test the plan names is in the diff and checks what the plan says. AC2, AC5 and AC6 are checked by hand, as the plan says, and the code for them is correct. The one problem is a small race when picking an issue, which I've marked as a suggestion.
+
+### Acceptance criteria
+
+- ✓ **AC1**: index.html order: repo-row, issue-row (inserted after repo-row by issues.js), #pick, title, #fields, #models, foot (Spec first is prepended by gates.js). #repo-add starts hidden; the issue select is gone; the summary reads 'More' (models.js no longer rewrites it). e2e 'the dialog asks only what it needs'.
+- ✓ **AC2**: repos.js renderRepos adds 'Add a repo…' as the last option, on f.repo only. openAdd hides the select and focuses f.github. The clone onclick runs fetchRepos(repo.path), then closeAdd, then dispatches change, which saves the repo to localStorage and loads its forms and issues. Checked by hand, as the plan says.
+- ✓ **AC3**: The capture-phase change listener calls stopPropagation, restores `current` and opens the field. #clone-cancel and Escape (with preventDefault and stopPropagation) call closeAdd. e2e 'Add a repo…: Cancel and Esc…'.
+- ✓ **AC4**: The clone onclick reports the error, leaves the input untouched, and re-enables both buttons in finally. e2e checks the field value 'not a repo!' and that Add is enabled.
+- ✓ **AC5**: renderRepos shows 'No repositories yet' and still appends 'Add a repo…'. fetchRepos sets the hint to `choose "Add a repo…" in the menu, or set REPO_ROOTS`. Checked by hand, as the plan says.
+- ✓ **AC6**: issues.js load(): the row stays hidden when the repo isn't on GitHub or while loading. With no issues, link.disabled is true and the text reads 'No open issues'. Checked by hand, as the plan says.
+- ✓ **AC7**: The list click handler hides the list, fetches the issue, sets issue.value, sets the chip label to 'From #n title', and dispatches the same prefill event. The changed e2e test 'from an issue…' checks the chip and that the POST has issue '5'.
+- ✓ **AC8**: unlink() runs from the chip's ✕, from a #pick button click and from a repo change, and leaves the filled-in fields alone. e2e 'unlinking an issue keeps the text…' checks that the text stays and that the POST has no issue.
+- ✓ **AC9**: The list's keydown Escape handler calls preventDefault and stopPropagation, hides the list and focuses the link. Covered in the e2e unlinking test.
+- ✓ **AC10**: forms.js sets $('models').open = false on new-open, and the summary is a static 'More'. e2e 'More: the models you choose go with the ticket'.
+- ✓ **AC11**: templates/intent/feature.yml and bug.yml have neutral placeholders. fieldEl still uses a.placeholder for repo forms. Unit test 'the lab's built-in forms have no example placeholders'.
+- ✓ **AC12**: The Spec first checkbox (gates.js) and options() are unchanged. The existing e2e tests that untick it still run, and the new unlinking test also unticks it.
+- ✓ **AC13**: The ticket-creating e2e tests, including 'from an issue', are updated to the new controls. The plan leaves the e2e run to CI or the human.
+
+### Planned tests
+
+- ✓ **test/features/issues/issues.test.ts: the lab's built-in forms have no example placeholders**: Added. It asserts that templates/intent/{feature,bug}.yml don't match /subtract|add\(/i.
+- ✓ **test/e2e/lab.spec.ts: from an issue… (changed)**: It now clicks the link, then '#5 Fix: add() subtracts', expects the chip text, and adds expect(issue).toBe('5'). The other assertions are kept.
+- ✓ **test/e2e/lab.spec.ts: the dialog asks only what it needs**: Checks that the GitHub field and the issue list are hidden, the link is visible, #models is closed with summary 'More', and the y-order Repository < link < Blank < Title < Create.
+- ✓ **test/e2e/lab.spec.ts: Add a repo…: Cancel and Esc go back… a failed add keeps what you typed**: Covers focus, Cancel, Escape with the dialog still visible, and a failed add with the alert accepted, the value kept and Add enabled.
+- ✓ **test/e2e/lab.spec.ts: unlinking an issue keeps the text, and a new form unlinks it**: Covers Escape on the picker, ✕ keeping the text, Feature unlinking the issue, and a Bug create whose POST has no issue.
+- ✓ **test/e2e/lab.spec.ts: More: the models you choose go with the ticket**: Sets spec tier to the last option's value, checks models.spec.tier in the POST, and checks that 'More' is closed on reopen.
+- ✓ **test/e2e/screenshots.spec.ts (no change)**: Not changed, as the plan says.
+
+### Suggestions
+
+- **An issue picked just before a repo change can end up linked to the new repo** (`public/js/features/issues.js`): The list's click handler awaits `/api/issues/${n}?repo=…` and then sets `issue.value = n` and shows the chip, without checking that the repo is still the same. If you pick an issue and switch repos before the request returns, the repo change unlinks first. The late reply then links #n again, and the ticket for the new repo goes out with another repo's issue number. Before this change, `load()` emptied the select, so the late reply could only prefill the form. Fix: keep `const repo = f.repo.value` before the await and return early if `f.repo.value !== repo` afterwards, the same check `load()` already uses.
+- **Creating a ticket while the add-repo field is open leaves it open** (`public/js/features/tickets/forms.js`): The Create button can still be pressed while `#repo-add` is showing. After `f.reset()` the menu stays hidden and the add field stays open, now empty. You could listen for `reset` in repos.js and call `closeAdd({ clear: true })` (or just hide `#repo-add` and show `f.repo`), so the dialog goes back to its normal state.
