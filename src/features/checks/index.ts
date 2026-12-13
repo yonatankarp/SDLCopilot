@@ -1,4 +1,5 @@
 import type { FeatureFactory, StepContext } from "../../core/feature.ts";
+import { found, HttpError } from "../../core/http.ts";
 import { status } from "../../core/statuses.ts";
 import type { Item, Ticket } from "../../core/store.ts";
 import { fenced, when } from "../../core/markdown.ts";
@@ -56,8 +57,31 @@ export const checks = ({ runCheck, maxFixRounds, testPatterns = TEST_PATTERNS, l
     });
   }
 
+  const retries = new Map<string, AbortController>();
+
   return {
     name: "checks",
+    on: { cancelling: (id: string) => retries.get(id)?.abort() },
+    routes: [{
+      method: "POST",
+      path: /^\/api\/tickets\/([\w-]+)\/checks\/retry$/,
+      handle: ({ params: [id] }: { params: string[] }) => {
+        const ticket = found(core.store.getTicket(id), "No such ticket");
+        if (ticket.status !== "checks_failed") throw new HttpError(409, "Only failed checks can be retried");
+        const ac = new AbortController();
+        retries.set(id, ac);
+        // At the last fix round a failure goes straight back to checks_failed: no agent run.
+        const ctx = { ticket, job: { ticketId: id, prompt: "", counters: { fixRound: maxFixRounds } }, signal: ac.signal };
+        void verify({ ...ctx, next: () => core.continueAfter("checks", ctx) })
+          .catch((e) => {
+            if (ac.signal.aborted) return; // cancelled: the cancel already ended the ticket
+            addItem(id, { kind: "error", text: `Checks could not run: ${e instanceof Error ? e.message : e}`, meta: {} });
+            setStatus(id, "checks_failed");
+          })
+          .finally(() => retries.delete(id));
+        return core.view(core.store.getTicket(id)!);
+      },
+    }],
     statuses: {
       checking: status("Running", "Running checks", "active", { cancellable: true, afterRestart: "interrupted" }),
       checks_failed: status("Needs you", "Checks failed", "danger", { cancellable: true, resting: true, followUp: true, recorded: true }),
