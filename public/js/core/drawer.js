@@ -89,8 +89,22 @@ export function renderHead() {
       $("tab-now").setAttribute("aria-label", "Now (your turn)");
     }
   }
+  if (lastStatus !== t.status) void refreshDetail(t.id, t.status); // what the screens read (changes, CI, held) moved with it
   lastStatus = t.status;
   renderNow();
+}
+
+/** The ticket's detail again, after its status changed: the PR, its CI and its changes are read from the server. */
+async function refreshDetail(id, status) {
+  try {
+    const data = await api("GET", `/api/tickets/${id}`);
+    if (state.selectedId !== id || state.tickets.get(id)?.status !== status) return;
+    const timeline = state.detail?.timeline;
+    state.detail = { ...data, ...(timeline && { timeline }) }; // the timeline grows live: keep ours
+    renderNow();
+  } catch (err) {
+    console.error(err);
+  }
 }
 
 /** What the lab did and what happens next, for the ticket's cost line. */

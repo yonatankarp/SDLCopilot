@@ -229,7 +229,9 @@ test("Bug form without the spec: the answers are the request, and it goes straig
   await dialog.getByRole("button", { name: "Create ticket" }).click();
   await expect(dialog).toBeHidden();
 
+  await page.getByRole("tab", { name: "History" }).click(); // the request is the first message of the conversation
   await expect(page.locator("#drawer")).toContainText("What happens");
+  await page.getByRole("tab", { name: "Now" }).click();
   await page.getByRole("button", { name: "Approve and build" }).click();
   await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 });
 });
