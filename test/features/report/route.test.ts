@@ -18,14 +18,41 @@ function setup(now = () => day(20)) {
 }
 
 test("filters by repo and date: AC9", () => {
-  const { add, get } = setup();
+  const { store, add, get } = setup();
   add("a1", "/r/a", day(1)); add("a2", "/r/a", day(5)); add("a3", "/r/a", day(10)); add("b1", "/r/b", day(5));
+  // Real history on every ticket, different on each, so the totals are non-trivial: a status log (agent, you, queued time),
+  // runs with cost, and tool asks.
+  let n = 0;
+  const give = (id: string, createdAt: number, log: [string, number][], runs: number[], asks: number) => {
+    store.db.prepare("DELETE FROM status_log WHERE ticket_id = ?").run(id);
+    for (const [status, at] of log) store.db.prepare("INSERT INTO status_log VALUES (?, ?, ?)").run(id, status, createdAt + at);
+    store.updateTicket(id, { costUsd: runs.reduce((s, c) => s + c, 0) });
+    runs.forEach((costUsd, i) => store.saveItem({ id: `i${++n}`, ticketId: id, kind: "run", text: "", ts: createdAt + 1000 * (i + 1), meta: { phase: "build", run: "build", tier: "balanced", effort: "high", model: "sonnet", startedAt: createdAt + 1000 * (i + 1), turns: 2, costUsd } }));
+    for (let i = 0; i < asks; i++) {
+      store.saveItem({ id: `i${++n}`, ticketId: id, kind: "tool", text: "Bash", ts: createdAt + 5000 + i, meta: { tool: "Bash", input: {}, toolUseId: `${id}-${i}` } });
+      store.saveItem({ id: `i${++n}`, ticketId: id, kind: "tool_result", text: "ok", ts: createdAt + 5001 + i, meta: { toolUseId: `${id}-${i}`, decision: "asked you" } });
+    }
+  };
+  const M = 60_000;
+  give("a1", day(1), [["queued", 0], ["running", M], ["needs_input", 11 * M], ["running", 13 * M]], [0.25, 0.5], 2);
+  give("a2", day(5), [["queued", 0], ["running", 2 * M], ["needs_input", 5 * M]], [0.75], 1);
+  give("a3", day(10), [["running", 0]], [2], 3);
+  give("b1", day(5), [["running", 0]], [4], 4);
+
   const out = get(`repo=${encodeURIComponent("/r/a")}&from=2026-12-01&to=2026-12-05`);
   assert.deepEqual(out.rows.map((r: any) => r.id), ["a2", "a1"]);
   assert.deepEqual(out.repos, ["/r/a", "/r/b"]);
   assert.equal(out.summary.count, 2);
-  assert.equal(out.summary.totals.runs, out.rows.reduce((s: number, r: any) => s + r.runs, 0));
+  // Every total is the sum of the returned rows, and none of them is the all-zero case.
+  for (const k of ["agent", "lab", "you", "ci", "queued", "asks", "runs", "cost"]) {
+    const sum = out.rows.reduce((s: number, r: any) => s + r[k], 0);
+    assert.ok(Math.abs(out.summary.totals[k] - sum) < 1e-9, `${k}: ${out.summary.totals[k]} vs ${sum}`);
+  }
+  assert.deepEqual([out.summary.totals.runs, out.summary.totals.asks, out.summary.totals.cost], [3, 3, 1.5]);
+  assert.ok(out.summary.totals.agent > 0 && out.summary.totals.queued > 0, "time is counted");
+  // The filtered-out tickets (a3 by date, b1 by repo) add nothing.
   assert.equal(get("").rows.length, 4);
+  assert.equal(get("").summary.totals.runs, 3 + 1 + 1);
 });
 
 test("no match: AC12", () => {

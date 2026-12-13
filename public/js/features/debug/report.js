@@ -41,6 +41,8 @@ export function ticketReport({ ticket, items, timeline, statuses, now }) {
   const toolGroups = askGroups([...tree.runs.flatMap((r) => r.calls), ...tree.unattributed]);
   const gateGroups = gateAsks(timeline, statuses);
   const cost = costByPhase(tree.runs);
+  // The retro after a merge adds its model call's cost to the ticket, on a `retro` item (never a run): known, not missing.
+  const retroCost = items.filter((i) => i.kind === "retro").reduce((t, i) => t + Number(i.meta.costUsd ?? 0), 0);
   const tool = { total: sum(toolGroups), groups: toolGroups };
   const gates = { total: sum(gateGroups), groups: gateGroups };
   return {
@@ -57,7 +59,8 @@ export function ticketReport({ ticket, items, timeline, statuses, now }) {
     cost: cost.total,
     // costUsd is the ticket's running total across sessions (the runner sets it to prior cost + the session's).
     recordedCost: ticket.costUsd ?? 0,
-    partial: { timing: timeline.length === 0 || timeline[0].ts > ticket.createdAt, runs: (ticket.costUsd ?? 0) - cost.total > 0.01 },
+    retroCost,
+    partial: { timing: timeline.length === 0 || timeline[0].ts > ticket.createdAt, runs: (ticket.costUsd ?? 0) - cost.total - retroCost > 0.01 },
   };
 }
 
@@ -97,6 +100,7 @@ export function renderReportMarkdown(report, when) {
   out.push("## Runs and cost per phase", "");
   if (!report.runs) out.push("No agent runs recorded.", "");
   else out.push(...table(["Phase", "Runs", "Failed", "Models", "Cost"], report.phases.map((p) => [p.phase, p.runs, p.failed, p.models.join("; "), money(p.cost)])), "", `Total: ${report.runs} runs, ${money(report.cost)}`, "");
+  if (report.retroCost > 0) out.push(`Retro after the merge: ${money(report.retroCost)} (not in the total above, like the Debug tab).`, "");
   if (report.partial.runs) out.push(`> Run records are incomplete: the ticket's recorded cost (${money(report.recordedCost)}) is more than its runs account for (${money(report.cost)}).`, "");
   return out.join("\n");
 }
