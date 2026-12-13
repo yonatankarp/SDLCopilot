@@ -51,31 +51,43 @@ const result = (structured: unknown) => ({ type: "result", subtype: "success", r
 
 /**
  * The agent: answers each phase by its output schema; the build fixes add(). Words in the request pick a test's path:
- * "[asks]" makes the build ask to run a command and ask a question; a follow-up "[also]" adds a file; a spec
+ * "[asks]" makes the spec ask two questions (and quote the answers, and the keyword, so the build sees it) and the build ask to run a command outside the sandbox; a follow-up "[also]" adds a file; a spec
  * revision (the feedback "Shorter, please") comes back shorter.
  */
+const QUESTIONS = [
+  { question: "Which operator?", header: "Operator", multiSelect: false, options: [{ label: "+", description: "add" }, { label: "-", description: "subtract" }] },
+  { question: "Which files?", header: "Files", multiSelect: true, options: [{ label: "math.js", description: "" }, { label: "README.md", description: "" }, { label: "package.json", description: "" }] },
+];
+
 const query: QueryFn = ({ prompt, options }) => (async function* () {
   const text = String(prompt);
   const props = (options.outputFormat as { schema?: { properties?: Record<string, unknown> } } | undefined)?.schema?.properties ?? {};
+  const ask = (tool: string, input: Record<string, unknown>) => options.canUseTool!(tool, input, { signal: options.abortController!.signal } as never);
   if ("spec" in props) {
-    // A long spec (as real ones are) unless it was sent back: the revision is short.
-    const long = Array.from({ length: 40 }, (_, i) => `AC${i + 2}: add(${i}, 1) is ${i + 1}.`).join("\n\n");
-    yield result({ spec: text.includes("Shorter, please") ? "## Problem\nadd() subtracts (revised)." : `## Problem\nadd() subtracts.\n\n## Acceptance criteria\nAC1: add(2, 3) is 5.\n\n${long}` }) as never;
+    if (text.includes("Shorter, please")) yield result({ spec: "## Problem\nadd() subtracts (revised)." }) as never;
+    else if (text.includes("[asks]")) {
+      const answer = await ask("AskUserQuestion", { questions: QUESTIONS });
+      const answers = ((answer?.behavior === "allow" ? answer.updatedInput?.answers : undefined) ?? {}) as Record<string, string>;
+      // The keyword stays in the spec: a spec-first build prompt holds only the spec and plan, so this is how the build knows to ask.
+      yield result({ spec: `## Problem\nadd() subtracts. [asks]\n\n## Answers\nOperator: ${answers["Which operator?"] ?? "(none)"}\n\nFiles: ${answers["Which files?"] ?? "(none)"}\n\n## Acceptance criteria\nAC1: add(2, 3) is 5.` }) as never;
+    } else {
+      // A long spec (as real ones are) unless it was sent back: the revision is short.
+      const long = Array.from({ length: 40 }, (_, i) => `AC${i + 2}: add(${i}, 1) is ${i + 1}.`).join("\n\n");
+      yield result({ spec: `## Problem\nadd() subtracts.\n\n## Acceptance criteria\nAC1: add(2, 3) is 5.\n\n${long}` }) as never;
+    }
   } else if ("plan" in props) yield result({ plan: "## Steps\n1. Use + in add().", checkCommand: "" }) as never;
   else if ("findings" in props) {
     // One row per acceptance criterion in the spec it was given: a skipped one would block (09d).
     const criteria = [...new Set(text.match(/\bAC\d+\b/g) ?? [])].map((id) => ({ id, status: "met", evidence: "math.js" }));
     yield result({ summary: "Matches the plan.", findings: [], criteria, tests: [] }) as never;
   }
+  // The plan check: no verdict, so the plan waits for you (the tests approve it).
+  else if ("problems" in props) yield result(undefined) as never;
   else {
-    const ask = (tool: string, input: Record<string, unknown>) => options.canUseTool!(tool, input, { signal: options.abortController!.signal } as never);
     if (text.includes("[asks]")) {
       // As the SDK asks only for a command that leaves the sandbox: in it, Bash runs without asking.
       const run = await ask("Bash", { command: "touch built.txt", dangerouslyDisableSandbox: true });
       if (run?.behavior === "allow") fs.writeFileSync(path.join(options.cwd!, "built.txt"), "");
-      const answer = await ask("AskUserQuestion", { questions: [{ question: "Which operator?", header: "Operator", multiSelect: false, options: [{ label: "+", description: "add" }, { label: "-", description: "subtract" }] },
-        { question: "Which files?", header: "Files", multiSelect: true, options: [{ label: "math.js", description: "" }, { label: "README.md", description: "" }, { label: "package.json", description: "" }] }] });
-      fs.writeFileSync(path.join(options.cwd!, "answer.json"), JSON.stringify(answer));
     }
     if (text.includes("[also]")) fs.writeFileSync(path.join(options.cwd!, "sub.js"), "export const sub = (a, b) => a - b;\n");
     else fs.writeFileSync(path.join(options.cwd!, "math.js"), "export const add = (a, b) => a + b;\n");
