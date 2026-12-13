@@ -1,5 +1,6 @@
 import { pill, renderBoard } from "./board.js";
 import { $, api, el, money, report } from "./dom.js";
+import { keepDecisions } from "./keep.js";
 import { md } from "./markdown.js";
 import { repoName, state, status } from "./state.js";
 
@@ -11,6 +12,10 @@ const cards = new Map(); // item kind → render(item), or null: recorded, not s
 const tabs = [{ id: "chat", render: renderConversation }];
 const heads = []; // (ticket) → nodes, shown before Cancel
 let tab = "chat";
+let kept = new Map(); // cards waiting for you, kept across redraws (keep.js)
+function forgetDrafts() {
+  kept = new Map();
+}
 
 const repeats = new Set(); // item kinds that repeat the agent's last message (a document): it is shown once
 /** render(item) → node; null: recorded, not shown. `repeatsAssistant`: the item's text is the message before it. */
@@ -38,6 +43,7 @@ $("tab-chat").onclick = () => show("chat");
 
 /** Opens a ticket. `decision`: with what waits for you in view (on `tab`, when the feature names one). */
 export async function select(id, { decision = false, tab: wanted } = {}) {
+  if (id !== state.selectedId) forgetDrafts();
   state.selectedId = id;
   state.live = null;
   const data = await api("GET", `/api/tickets/${id}`);
@@ -92,7 +98,9 @@ function renderConversation() {
   const chat = state.items.filter((it) => cards.get(it.kind) !== null);
   // A document card repeats the agent's last message, so that message is not shown twice.
   const shown = chat.filter((it, i) => !(it.kind === "assistant" && repeats.has(chat[i + 1]?.kind) && chat[i + 1].text === it.text));
-  const nodes = shown.map((it) => (cards.get(it.kind) ?? plain)(it));
+  const swapped = keepDecisions(kept, shown, shown.map((it) => (cards.get(it.kind) ?? plain)(it)));
+  kept = swapped.kept;
+  const nodes = swapped.nodes;
   const t = state.tickets.get(state.selectedId);
   // What waits for you (an approval, a question, the spec or plan) goes last, where the conversation ends.
   const pinned = nodes.filter((n) => n.classList.contains("decision"));
@@ -104,10 +112,23 @@ function renderConversation() {
       ready ? " · check Changes, then use the button above, or reply below to ask for more." : " · reply below to send the agent back to work, or cancel."));
     keys.push(`hint:${t.id}:${t.status}`);
   }
+  const active = box.contains(document.activeElement) ? document.activeElement : null;
+  let start, end, dir;
+  if (active) {
+    try {
+      start = active.selectionStart;
+      end = active.selectionEnd;
+      dir = active.selectionDirection;
+    } catch {}
+  }
   box.replaceChildren(...nodes.filter((n) => !pinned.includes(n)));
   // Streamed text is hidden from screen readers: the finished item replaces it and is read once.
   if (state.live) box.append(el("div", { className: `item ${state.live.kind} live`, ariaHidden: "true" }, state.live.text));
   box.append(...pinned);
+  if (active && active.isConnected && document.activeElement !== active) {
+    active.focus({ preventScroll: true });
+    if (typeof start === "number") try { active.setSelectionRange(start, end, dir ?? "none"); } catch {}
+  }
   const now = keys.join(" ");
   const fresh = now && now !== waiting;
   waiting = now;
@@ -148,6 +169,7 @@ $("followup").prompt.onkeydown = (e) => {
 };
 $("d-cancel").onclick = () => api("POST", `/api/tickets/${state.selectedId}/cancel`).catch(report);
 $("d-close").onclick = () => {
+  forgetDrafts();
   state.selectedId = null;
   $("drawer").hidden = true;
   renderBoard();

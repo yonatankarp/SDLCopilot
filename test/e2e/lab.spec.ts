@@ -24,6 +24,24 @@ async function openDialog(page: Page) {
 const card = (page: Page, title: string) => page.locator("#board .row, #board .chip", { hasText: title });
 // The tests share one board: a title of its own per run finds this run's card.
 const unique = (title: string) => `${title} ${Math.random().toString(36).slice(2, 7)}`;
+// A redraw, as an item or delta event makes one: the page's own drawer module, re-rendered.
+const drawer = "/js/core/drawer.js"; // a variable, so tsc doesn't resolve it
+const redraw = (page: Page) => page.evaluate((u) => import(u).then((m) => m.renderItems()), drawer);
+
+async function askedTicket(page: Page) {
+  const title = unique("Asked, half-answered");
+  const dialog = await openDialog(page);
+  await dialog.getByRole("button", { name: "Blank" }).click();
+  await dialog.getByLabel("Title", { exact: true }).fill(title);
+  await dialog.getByLabel("Intent").fill("[asks] add() subtracts.");
+  await dialog.getByLabel("Spec first").uncheck();
+  await dialog.getByRole("button", { name: "Create ticket" }).click();
+  await page.getByRole("button", { name: "Approve and build" }).click();
+  await expect(page.locator(".item.request.decision")).toContainText("touch built.txt");
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page.getByText("1 of 2 ·")).toBeVisible();
+  return title;
+}
 
 test("the page is titled SDLCopilot", async ({ page }) => {
   await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
@@ -324,4 +342,65 @@ test("a ticket that starts waiting for you: a desktop notification while the tab
   await expect.poll(() => page.evaluate(() => (window as unknown as { notes: string[] }).notes)).toContain(`Approve spec: ${title}`);
   await expect(page).toHaveTitle(/^\(\d+\) SDLCopilot$/);
   await expect(page.getByRole("button", { name: "Notify me", exact: true })).toHaveCount(0); // already allowed: nothing to ask
+});
+
+test("a half-answered question keeps its place, choices and Other text through redraws and tab switches", async ({ page }) => {
+  const title = await askedTicket(page);
+  await page.getByRole("radio", { name: "+" }).check();
+  await expect(page.getByText("2 of 2 ·")).toBeVisible();
+  await page.getByRole("checkbox", { name: "math.js" }).check();
+  await page.getByLabel("Other answer for: Which files?").fill("foo");
+  for (let i = 0; i < 3; i++) await redraw(page);
+  const kept = async () => {
+    await expect(page.getByText("2 of 2 ·")).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "math.js" })).toBeChecked();
+    await expect(page.getByLabel("Other answer for: Which files?")).toHaveValue("foo");
+    await expect(page.getByRole("button", { name: "Back" })).toBeVisible();
+  };
+  await kept();
+  await page.getByRole("tab", { name: "Debug" }).click();
+  await page.getByRole("tab", { name: "Conversation" }).click();
+  await kept();
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(page.getByText("1 of 2 ·")).toBeVisible();
+  await expect(page.getByRole("radio", { name: "+" })).toBeChecked();
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByText("2 of 2 ·")).toBeVisible();
+  await page.getByRole("button", { name: "Send answers" }).click();
+  await expect(page.locator("#items")).toContainText("→ +");
+  await expect(page.locator("#items")).toContainText("→ foo");
+  await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 });
+});
+
+test("leaving the ticket forgets a half-answered question", async ({ page }) => {
+  const title = await askedTicket(page);
+  await page.getByRole("radio", { name: "+" }).check();
+  await expect(page.getByText("2 of 2 ·")).toBeVisible();
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.locator("#drawer")).toBeHidden();
+  await card(page, title).locator(".row-title").click();
+  await expect(page.getByText("1 of 2 ·")).toBeVisible();
+  await expect(page.getByRole("radio", { name: "+" })).not.toBeChecked();
+  await page.getByRole("button", { name: "Decline" }).click();
+  await expect(page.locator("#items")).toContainText("(no answer)");
+});
+
+test("a waiting plan keeps its feedback, edited check command and cursor through a redraw", async ({ page }) => {
+  const dialog = await openDialog(page);
+  await dialog.getByRole("button", { name: "Blank" }).click();
+  await dialog.getByLabel("Title", { exact: true }).fill(unique("Plan kept"));
+  await dialog.getByLabel("Intent").fill("add() subtracts.");
+  await dialog.getByLabel("Spec first").uncheck();
+  await dialog.getByRole("button", { name: "Create ticket" }).click();
+  await expect(page.getByRole("button", { name: "Approve and build" })).toBeVisible();
+  await page.getByLabel("Check command").fill("echo kept");
+  await page.getByLabel("Plan feedback").fill("Looks good");
+  await page.getByLabel("Plan feedback").evaluate((t: HTMLTextAreaElement) => { t.focus(); t.setSelectionRange(5, 5); });
+  await redraw(page);
+  await expect(page.getByLabel("Plan feedback")).toBeFocused();
+  await expect(page.getByLabel("Plan feedback")).toHaveValue("Looks good");
+  await expect(page.getByLabel("Check command")).toHaveValue("echo kept");
+  await page.keyboard.type("X");
+  await expect(page.getByLabel("Plan feedback")).toHaveValue("LooksX good");
+  await page.getByRole("button", { name: "Cancel run" }).click();
 });
