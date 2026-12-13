@@ -47,7 +47,7 @@ function render(data) {
   const main = el("table", { className: "report-table" }, el("thead", {}, el("tr", {}, ...head.map(th))), el("tbody", {}, ...rows), foot);
   const note = s.partial > 0 ? el("p", { className: "muted" }, `Includes ${s.partial} ticket(s) with partial data.`) : null;
 
-  root.replaceChildren(bar, asOf, main, note,
+  root.replaceChildren(bar, asOf, main, ...(note ? [note] : []),
     el("div", { className: "report-cards" },
       card("Where the time went", table(["", "Time", "Share"], [...s.split.rows.map((r) => [r.label, duration(r.ms), pct(r.share)]), ["Total", duration(s.split.total), ""]])),
       card("Asks", el("h4", {}, "Tool asks"), groupsTable(s.asks.tool), el("h4", {}, "Gates"), groupsTable(s.asks.gates)),

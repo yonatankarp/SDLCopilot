@@ -79,7 +79,8 @@ export function renderReportMarkdown(report, when) {
   if (report.partial.timing) out.push(`> ${timingNote}`, "");
   const total = report.split.total;
   const share = (ms) => (total > 0 ? `${Math.round((ms / total) * 100)}%` : "—");
-  out.push(...table(["", "Time", "Share"], [...report.split.rows.map((r) => [r.label, duration(r.ms), share(r.ms)]), ["Total", duration(total), share(total)]]), "");
+  if (!report.timeline.length) out.push("No status history recorded.", "");
+  else out.push(...table(["", "Time", "Share"], [...report.split.rows.map((r) => [r.label, duration(r.ms), share(r.ms)]), ["Total", duration(total), share(total)]]), "");
 
   out.push("## Asks", "");
   const { tool, gates } = report.asks;
