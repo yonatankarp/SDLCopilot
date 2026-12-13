@@ -175,7 +175,9 @@ export function createLab(deps: LabDeps) {
       const decided = (id: string, how: string) => (res: PermissionResult) => (hook("decision", r, id, res.behavior === "allow" ? how : `${how}: denied`), res);
 
       // What features add to this session: none (the usual case without CLAUDE.md or skills) leaves the options as they were.
-      const adds = features.flatMap((f) => { try { return f.session?.(r) ?? []; } catch (err) { console.error(`Feature ${f.name}: session:`, err); return []; } });
+      const named = features.flatMap((f) => { try { const add = f.session?.(r); return add ? [{ feature: f.name, add }] : []; } catch (err) { console.error(`Feature ${f.name}: session:`, err); return []; } });
+      const adds = named.map((n) => n.add);
+      r.loaded = { files: adds.flatMap((a) => a.files ?? []), promptChars: job.prompt.length, added: named.filter((n) => n.add.instructions).map((n) => ({ feature: n.feature, chars: n.add.instructions!.length })) };
       const instructions = adds.map((a) => a.instructions).filter(Boolean).join("\n\n");
       const skills = adds.flatMap((a) => a.skills ?? []);
       const sandbox = adds.find((a) => a.sandbox)?.sandbox;

@@ -25,3 +25,21 @@ export function criteria(text) {
   }
   return out;
 }
+
+/**
+ * The criteria section in order, with nothing dropped: criteria ({ id, text }) and the lines that aren't criteria
+ * (intro text, sub-headings, wrapped lines, criteria without an id) as { other } Markdown.
+ */
+export function blocks(text) {
+  const out = [];
+  for (const line of text.split("\n")) {
+    const m = /^\s*(?:[-*]|\d+\.)?\s*\**(AC\d+)\**[.:)]?\**\s*(.*)$/.exec(line);
+    const last = out.at(-1);
+    if (m) out.push({ id: m[1], text: m[2].trim() });
+    else if (last?.id && /^\s+\S/.test(line)) last.text += ` ${line.trim()}`;
+    else if (last && !last.id) last.other += `\n${line}`;
+    else if (line.trim()) out.push({ other: line });
+  }
+  for (const b of out) if (!b.id) b.other = b.other.trim();
+  return out;
+}

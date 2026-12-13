@@ -8,7 +8,7 @@ body:
     attributes:
       label: Problem
       description: Who has it, and why it matters.
-      placeholder: Users can add numbers but not subtract them, so they do it by hand.
+      placeholder: Who runs into this, and what it costs them.
     validations:
       required: true
   - type: textarea
@@ -26,7 +26,7 @@ body:
     attributes:
       label: Constraints
       description: What must not change, limits, rules to follow.
-      placeholder: No new dependencies.
+      placeholder: What must stay as it is.
   - type: textarea
     id: questions
     attributes:

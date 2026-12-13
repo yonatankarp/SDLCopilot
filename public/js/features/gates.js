@@ -1,6 +1,6 @@
 import { $, api, duration, el, money, report, stylesheet } from "../core/dom.js";
 import { activityNow, registerItem, registerNow } from "../core/drawer.js";
-import { criteria, sections } from "../core/doc.js";
+import { blocks, sections } from "../core/doc.js";
 import { md } from "../core/markdown.js";
 import { state } from "../core/state.js";
 
@@ -35,15 +35,32 @@ function docNow(kind) {
     const parts = sections(it.text);
     for (const sec of parts) {
       if (/acceptance criteria/i.test(sec.title)) {
-        const list = criteria(sec.text);
-        const ol = el("ol", { className: "criteria" });
-        const more = list.length > 8 ? list.slice(5) : [];
-        list.forEach((c, i) => ol.append(el("li", { hidden: more.length > 0 && i >= 5 }, el("code", {}, c.id), " ", md(c.text))));
-        body.push(el("h3", {}, sec.title), ol);
-        if (more.length) {
-          const btn = el("button", { type: "button", className: "link" }, `Show ${more.length} more`);
+        const parts = blocks(sec.text);
+        const total = parts.filter((c) => c.id).length;
+        body.push(el("h3", {}, sec.title));
+        if (!total) {
+          body.push(md(sec.text)); // no ids found: the section as written
+          continue;
+        }
+        const hideFrom = total > 8 ? 5 : Infinity;
+        let ol = null;
+        let n = 0;
+        let hidden = 0;
+        for (const part of parts) {
+          if (!part.id) {
+            ol = null;
+            body.push(md(part.other)); // whatever isn't a criterion stays, in its place
+            continue;
+          }
+          if (!ol) body.push((ol = el("ol", { className: "criteria", start: n + 1 })));
+          const hide = n++ >= hideFrom;
+          if (hide) hidden++;
+          ol.append(el("li", { hidden: hide }, el("code", {}, part.id), " ", md(part.text)));
+        }
+        if (hidden) {
+          const btn = el("button", { type: "button", className: "link" }, `Show ${hidden} more`);
           btn.onclick = () => {
-            ol.querySelectorAll("li[hidden]").forEach((li) => (li.hidden = false));
+            $("now-body").querySelectorAll("ol.criteria li[hidden]").forEach((li) => (li.hidden = false));
             btn.remove();
           };
           body.push(btn);

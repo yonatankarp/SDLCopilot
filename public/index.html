@@ -20,13 +20,13 @@
       <div class="dialog-head"><h2 id="new-heading">New ticket</h2><button type="button" id="new-close" aria-label="Close">✕</button></div>
       <div id="repo-row">
         <select name="repo" required aria-label="Repository"></select>
-        <span id="github"><input name="github" placeholder="owner/name or github.com link" aria-label="GitHub repository to add"><button type="button" id="clone">Add from GitHub</button></span>
+        <span id="repo-add" hidden><input name="github" placeholder="owner/name or github.com link" aria-label="GitHub repository to add"><button type="button" id="clone">Add</button><button type="button" id="clone-cancel">Cancel</button></span>
         <span id="repo-hint" class="muted"></span>
       </div>
-      <input name="title" placeholder="Title (optional)" aria-label="Title">
       <div id="pick" role="group" aria-label="Kind of ticket"></div>
+      <input name="title" placeholder="Title (optional)" aria-label="Title">
       <div id="fields"></div>
-      <details id="models"><summary>Models</summary><div id="model-rows"></div></details>
+      <details id="models"><summary>More</summary><div class="muted">Models per phase</div><div id="model-rows"></div></details>
       <div class="dialog-foot">
         <button class="primary" type="submit">Create ticket</button>
       </div>

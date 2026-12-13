@@ -20,3 +20,5 @@ What the agent asked to do that needed a human, and the answer.
 | 2026-12-13 07:27:52 UTC | Edit | `A fix run wants to change a test. Edit: /Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxlhdmib-c7a7/test/e2e/lab.spec.ts` | approved |
 | 2026-12-13 07:28:03 UTC | Edit | `A fix run wants to change a test. Edit: /Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxlhdmib-c7a7/test/e2e/screenshots.spec.ts` | approved |
 | 2026-12-13 07:28:04 UTC | Edit | `A fix run wants to change a test. Edit: /Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxlhdmib-c7a7/test/e2e/screenshots.spec.ts` | approved |
+| 2026-12-13 07:38:56 UTC | Edit | `A fix run wants to change a test. Edit: /Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxlhdmib-c7a7/test/core/ui-doc.test.ts` | expired |
+| 2026-12-13 07:42:27 UTC | Glob | `Glob: public/js/features/debug/model.js` | approved |

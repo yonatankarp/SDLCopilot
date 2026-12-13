@@ -1,3 +1,9 @@
 /* The issue picker in the new-ticket dialog, under the repo. */
 #issue-row[hidden] { display: none; }
-#issue-row select { width: 100%; }
+.link-button { background: none; color: var(--accent); padding: 0; min-height: auto; }
+.link-button:disabled { color: var(--label-2); }
+.issue-chip { display: inline-flex; align-items: center; gap: 6px; background: var(--fill); border-radius: var(--r-pill); padding: 2px 4px 2px 10px; }
+.issue-chip[hidden] { display: none; }
+#issue-list { display: flex; flex-direction: column; margin-top: 6px; max-height: 240px; overflow-y: auto; border: .5px solid var(--separator); border-radius: var(--r-md); }
+#issue-list[hidden] { display: none; }
+#issue-list button { text-align: left; border-radius: 0; background: none; }

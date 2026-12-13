@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxlhdmib-c7a7` |
-| Rounds | 3 |
+| Rounds | 6 |
 
 ## Round 1: 10 blocking, sent back to the build
 
@@ -173,3 +173,187 @@ The change builds what the spec and plan describe. The drawer now has Now, Histo
 - **Clicking Retry twice can start two check runs** (`src/features/checks/index.ts`): The retry route only checks that the status is `checks_failed`. `verify` sets `checking` itself, so a quick second POST may get past the guard before that happens. The second call would then overwrite the AbortController in `retries`, and Cancel could no longer stop the first run. Fix: refuse when `retries.has(id)`, or set the status to `checking` before calling `verify`. The client could also disable the Retry button while the request is in flight.
 - **The release unit test doesn't check that `pr ready` (without --undo) was called** (`test/features/ship/ship.test.ts`): The hold/release test only checks that `ciOf().draft` becomes false after release. The plan says the test checks both gh calls. The e2e hold test does check `["pr","ready",url]`, so this is covered, but the unit test could assert it too.
 - **R23 still needs a manual check against #27's real data**: The long-ticket e2e seed has #27's shape but not its real data (the sandbox can't read lab.db). The plan says so too. Before merging, the user should open #27 in their own lab and look at the plan, PR and History screens.
+
+## Round 1: 2 blocking, sent back to the build
+
+2026-12-13 07:38:33 UTC · strong (high), opus
+
+The change mostly does what the spec and plan ask. It adds the Now, History and Debug tabs, gives each status its own Now screen, keeps the CI result in `ship_ci`, adds hold/release and retrying failed checks, and adds the unit and e2e tests the plan names. One bug blocks: the spec/plan review screen replaces the whole "Acceptance criteria" section with whatever the strict AC regex picks up, so any other text in that section is silently dropped. That breaks R6's "nothing from the document is left out". I checked the code by reading it, within a tight budget; I did not run anything. Each row cites where its evidence is.
+
+### Acceptance criteria
+
+- ✓ **AC1**: `drawer.js` `select()` calls `show("now")`; e2e test 'a ticket opens on Now, whatever tab was open before…'
+- ✓ **AC2**: `renderNow` builds `#d-turn` with the `.turn.you` style, `#d-title`, and `#d-sub` with repo · issue · next. The branch, tier and composer were removed from `index.html` and `renderHead`. e2e 'spec review…' and 'opens on Now' (`#d-sub code` count 0)
+- ≠ **AC3**: `gates.js` `docNow` shows 5 of more than 8 criteria plus 'Show N more', and all criteria when there are 8 or fewer. However, any text in the AC section that isn't a parsed criterion is dropped (see the blocking finding). e2e long ticket: Show 9 more, 5→14
+- ✓ **AC4**: `#now-bar` is sticky, holding the note, Approve and Send back. Send back with an empty note calls `setCustomValidity`. e2e 'spec review…' (in viewport after scrollTop=0) and 'Send back on the spec…'
+- ✓ **AC5**: `docNow` has the `cmd` input, sends `checkCommand`, and shows `.plancheck-findings`. e2e 'plan review…' and the long ticket
+- ✓ **AC6**: `requests.js` `registerNow("needs_input")` uses `renderRequest(live:true)`. e2e 'the agent's requests…' and 'a tool request is denied and a question declined'
+- ✓ **AC7**: `checks.js` `checks_failed` screen (tail of 20 lines, Full output, Retry/Reply/Cancel). `checks/index.ts` retry route. Unit tests for retry pass and fail. e2e 'checks failed…'
+- ✓ **AC8**: `ship.js` `prRows`, decided, `changesList`, Hold and Ask for a change, `costLine`. e2e 'PR open: the rows…' checks there is no pre and no spec
+- ✓ **AC9**: `prRows` CI cell 'not checked yet' and 'No CI: the lab won't merge; merge it on GitHub'. e2e 'PR open: CI not read yet, and no CI at all'
+- ✓ **AC10**: `ship.ts` `hold()`, the routes in `ship/index.ts`, and the existing `isDraft` guard. Unit tests for hold/release, 502 and 409, and 'a draft PR with green CI is not merged'. e2e hold/release
+- ✓ **AC11**: `saveCi` in `watch()` and `ciOf`, `ship_ci` migration. ship.test 'an open PR's CI is kept per check' checks a new lab on the same db
+- ✓ **AC12**: `ship.js` `pr_needs_you` shows `p.reason` from a stuck/merge/conflict ship item. e2e 'PR needs you: the reason is at the top'
+- ✓ **AC13**: `drawer.js` `activityNow`/`activity()`; running and queued registrations. e2e 'running shows the current activity; queued…'
+- ✓ **AC14**: `ship/index.ts` detail sets `changesError` 'The worktree is removed'; the merged Now screen in `ship.js`. Unit test and e2e (no Open diff)
+- ✓ **AC15**: `gates.js` `renderDoc` folds old versions as 'Spec vN · sent back: …'; `registerItem("tool", null)`. e2e long ticket: History old-doc, no `.item.tool`, Debug lists calls
+- ✓ **AC16**: `placeReply()` hides `#followup` unless `followUp`. e2e: spec review hidden on Now and History, checks failed visible; follow-up sending covered by the first e2e
+- ✓ **AC17**: `index.html` `#d-menu` with `#d-cancel`; `renderHead` hides it when not cancellable. e2e 'Cancel on a ticket…' through the menu; merged: `#d-menu` hidden
+- ✓ **AC18**: `renderHead` adds `unseen` to `#tab-now` when it becomes the user's turn off Now; `show("now")` clears it. e2e 'the Now tab is marked…'
+- ✓ **AC19**: The `E2E_LONG_TICKET` seed and the e2e long-ticket test (Approve in viewport, History and Debug render). A manual check on real #27 is still needed, as the plan notes
+- ✓ **AC20**: `lab.spec.ts` covers approve/send back, check command, answer/decline, approve/deny, reply, cancel, open/retry/merge PR, diff, links and Debug. The checks pass; the e2e suite needs a local run
+
+### Planned tests
+
+- ✓ **ship.test: CI kept per check and read back after a restart**: test/features/ship/ship.test.ts:476
+- ✓ **ship.test: hold/release gh calls; a draft with green CI is not merged**: ship.test.ts:505 and :525
+- ✓ **ship.test: hold on merged PR 409, no pr ready; gh error 502, held unchanged**: combined into ship.test.ts:505
+- ✓ **ship.test: fileStats counts added/removed ignoring +++/---**: ship.test.ts:466
+- ✓ **ship.test: detail has no changes once worktree removed**: ship.test.ts:494
+- ✓ **checks.test: retry pass moves on / fail returns to checks_failed, no agent run**: checks.test.ts:176 and :193 (split into two tests)
+- ✓ **checks.test: retry refused unless checks failed (409)**: checks.test.ts:208
+- ✓ **test/core/ui-doc.test.ts**: new file: sections, and criteria shapes with continuation lines
+- ✓ **test/e2e/serve.ts long-ticket seed (E2E_LONG_TICKET)**: set in playwright.config.ts env; used by the long-ticket e2e ('Long ticket', lab/long, 14 ACs, Spec v1 sent back)
+- ✓ **lab.spec.ts selector updates**: History/Now tabs, #now-body, Send back, #d-menu then #d-cancel
+- ✓ **e2e: opens on Now (AC1)**: lab.spec.ts:307
+- ✓ **e2e: spec review (AC2–AC4)**: lab.spec.ts:347 and :76
+- ✓ **e2e: plan review editable command (AC5)**: lab.spec.ts:370
+- ✓ **e2e: question answered on Now (AC6)**: lab.spec.ts:96 and :550
+- ✓ **e2e: checks failed (AC7)**: lab.spec.ts:386
+- ✓ **e2e: PR open rows, decided, changes, hold/release (AC8–AC10)**: lab.spec.ts:405, :428, :436
+- ✓ **e2e: running shows activity (AC13)**: lab.spec.ts:455
+- ✓ **e2e: History folds old spec, no tool calls; Debug lists them (AC15)**: lab.spec.ts:327
+- ✓ **e2e: reply box only where possible (AC16)**: spread across :307, :347, :386, :455
+- ✓ **e2e: Cancel lives in the menu (AC17)**: lab.spec.ts:126 and :455
+- ✓ **e2e: Now tab marked (AC18)**: lab.spec.ts:471
+- ✓ **e2e: long ticket (AC19)**: lab.spec.ts:327
+- ✓ **screenshots.spec.ts: selectors updated, Now screens and long ticket**: screenshots.spec.ts:89 'Now screens' with its own seeded server in playwright.screenshots.config.ts
+
+### Blocking
+
+- **Review screen drops any acceptance-criteria text the regex doesn't parse** (`public/js/features/gates.js`): `docNow` replaces the whole section whose title matches /acceptance criteria/ with `ol.criteria` built from `criteria(sec.text)`. In `doc.js`, `criteria()` keeps only lines that match the `AC\d+` pattern, plus indented continuation lines. It throws away everything else: intro text, unindented wrapped lines, sub-headings, and criteria written as `- Given …` without ids. If no line matches, the whole section disappears and nothing replaces it. R6 says "Nothing from the document is left out", and R23 asks for checking against real data like #27's. Fix: when `criteria()` finds nothing, render the section as markdown. Otherwise, keep the lines that don't parse, either as their own paragraphs or appended to the previous criterion, and add a unit test for that case.
+- **AC3 is changed**: `gates.js` `docNow` shows 5 of more than 8 criteria plus 'Show N more', and all criteria when there are 8 or fewer. However, any text in the AC section that isn't a parsed criterion is dropped (see the blocking finding). e2e long ticket: Show 9 more, 5→14
+
+### Suggestions
+
+- **Now is rebuilt from scratch on every render, which loses the note being typed and the 'Show more' expansion** (`public/js/core/drawer.js`): `renderNow()` calls `replaceChildren` on `#now-body` and `#now-bar` every time `renderItems` or `renderHead` runs, for example on a ticket SSE event. On the review screen this throws away text in the note textarea and re-hides criteria the user expanded. On the question screen it resets the question index and the 'Other' text. The design note's R9 asks that live updates keep typed text and open sections. Fix: re-render Now only when the status or the relevant item changes, or carry the form state across renders.
+- **`secs` was not moved into dom.js as the plan says** (`public/js/features/debug.js`): Plan step 6 moves `secs` to `dom.js` as `duration` and uses it in both places. `duration` was added to `dom.js`, but `debug.js` keeps its own, longer `secs`, so two duration formatters now exist.
+- **The diff includes work outside this ticket's scope**: The diff also covers: the new-ticket dialog redesign (issue chip, 'Add a repo…', 'More'), the Debug tab rebuilt as a run explorer (`debug/model.js`, cards, filters), runner/sdk/recorder changes for Debug, issue-template placeholders and the design note for step 11. The spec's non-goals exclude changing the new-ticket dialog and redesigning Debug. If this is drift from the base branch (#69/#70 merged), ignore it. Otherwise, split it out.
+- **Review failed lists unmet criteria by evidence, not by criterion text, and shows the whole review** (`public/js/features/review.js`): Unmet rows show `c.evidence ?? c.status` next to the id, not what the criterion says. The 'Blocking findings' heading is followed by the full rendered review (`md(it.text)`), which also includes suggestions. R9 asks for the blocking findings only.
+
+## Round 1: 1 blocking, sent back to the build
+
+2026-12-13 07:41:13 UTC · strong (high), opus
+
+The drawer rebuild matches the spec and plan. There are three tabs, the Now screen comes from whichever feature owns the status, and the header is slimmer. On the server, the last CI result is now saved (`ship_ci`), there are hold and release routes, checks can be retried without an agent run, and `fileStats` gives the per-file changes. Every unit and e2e test the plan names is there. One thing blocks: the diff also carries a large amount of unrelated work, including a redesign of the new-ticket dialog and a rewrite of the Debug tab, and the spec rules both out.
+
+### Acceptance criteria
+
+- ✓ **AC1**: drawer.js `select()` calls `show("now")`; e2e "a ticket opens on Now, whatever tab was open before…"
+- ✓ **AC2**: drawer.js `renderNow` renders #d-turn and #d-sub (repo · issue/PR links · next); gates.js says "approve the spec"; `renderHead` no longer shows branch, tier or composer; .turn.you uses the attention colour; e2e spec review test
+- ✓ **AC3**: gates.js `docNow` uses `blocks()`, hides from 5 when there are more than 8, and adds a "Show N more" button; e2e long ticket checks Show 9 more and 5→14 visible; ui-doc.test.ts
+- ✓ **AC4**: #now-bar sits outside the #now-body scroller (sticky); Send back with an empty note calls setCustomValidity/reportValidity; e2e "Send back on the spec" and the spec review test
+- ✓ **AC5**: gates.js shows the cmd input and sends `checkCommand`; .plancheck-findings appear when `!approved && !passed`; e2e plan review and long ticket
+- ✓ **AC6**: requests.js `renderRequest(it,{live:true})` keeps today's form, registered on needs_input; e2e agent requests and "a tool request is denied and a question declined, both on Now"
+- ✓ **AC7**: checks.js checks_failed screen (command, exit/timed out, last 20 lines, Full output, Retry/Reply/Cancel); checks/index.ts retry route with fixRound=maxFixRounds; checks.test retry tests; e2e checks failed
+- ✓ **AC8**: ship.js `prRows` (Checks/Review/CI), Decided without you, `changesList` (+/−, GitHub /files link, Open diff), Hold/Ask, `costLine`; no spec or raw diff; e2e "PR open: the rows…"
+- ✓ **AC9**: `prRows` shows "not checked yet" when ci is null or readAt is 0, and the No CI text when checks are empty; e2e "PR open: CI not read yet, and no CI at all"
+- ✓ **AC10**: ship.ts `hold()` (gh pr ready --undo / ready, 409 when merged or closed, 502 on gh error, draft saved only on success); the existing isDraft check stops the merge; ship.test hold and draft tests; e2e hold/release
+- ✓ **AC11**: `ship_ci` migration, `saveCi` in `watch()`, `ciOf`, and the detail returns `ci`; ship.test reads it back from a new lab on the same db
+- ✓ **AC12**: ship.js shows the reason from the last stuck/merge/conflict ship item for pr_needs_you; e2e "PR needs you: the reason is at the top"
+- ✓ **AC13**: drawer.js `activityNow`/`activity()` (writing…/last tool/starting…), the queued screen says "Waiting for a free slot."; e2e running/queued test
+- ✓ **AC14**: The detail returns changes null and changesError "The worktree is removed"; the merged screen shows Merged + PR link + changesList (no Open diff) + costLine; ship.test worktree test
+- ✓ **AC15**: gates.js `renderDoc` folds older versions as "Spec vN · sent back: feedback"; `registerItem("tool", null)`; debug.js still lists the calls; e2e long ticket test
+- ✓ **AC16**: `placeReply()` hides #followup unless status allows a follow-up; e2e spec review (no reply box) and checks failed (reply box)
+- ✓ **AC17**: #d-menu details holds #d-cancel and is hidden when not cancellable; e2e Cancel test uses the menu; e2e merged has no menu
+- ✓ **AC18**: `renderHead` adds the `unseen` class and aria-label when the turn becomes the user's off Now; `show("now")` clears it; e2e marker test
+- ✓ **AC19**: serve.ts E2E_LONG_TICKET seed plus the e2e long ticket test; the manual check on the real #27 is left to the user, as the plan states
+- ✓ **AC20**: lab.spec.ts updated to the new tabs and selectors, with tests covering each Now screen and the R22 actions
+
+### Planned tests
+
+- ✓ **ship.test: CI kept per check and read back after a restart**: "an open PR's CI is kept per check, with when it was read" (makes a new lab on the same store)
+- ✓ **ship.test: hold/release, draft not merged**: "hold makes the PR a draft and release marks it ready…" and "a draft PR with green CI is not merged"
+- ✓ **ship.test: hold on merged PR 409 / gh error 502**: Combined into the hold test: a 502 leaves draft unchanged, a 409 makes no pr ready call
+- ✓ **ship.test: fileStats**: "fileStats counts added and removed lines per file, ignoring +++ and ---"
+- ✓ **ship.test: worktree removed**: "the detail has no changes and says why once the worktree is removed"
+- ✓ **checks.test: retry pass/fail without agent run**: "retry runs the agreed checks again without an agent run: a pass moves on" and "a retry that fails again returns to checks_failed…"
+- ✓ **checks.test: retry refused unless failed**: "retry is refused unless the checks failed" (409)
+- ✓ **test/core/ui-doc.test.ts**: Tests for sections, criteria (3 shapes plus a continuation line) and blocks
+- ✓ **test/e2e/serve.ts long ticket seed**: Used through E2E_LONG_TICKET in playwright.config.ts and the "Long ticket" e2e (spec v1 sent back, 14 ACs, plancheck findings, branch lab/long)
+- ✓ **lab.spec.ts selector updates and new Now-screen tests**: The tests at lines 307–550 cover Now on open, long ticket, spec/plan review, checks failed, PR open/CI/hold, needs you, running, marker, review failed, failed/interrupted, ship screens, deny/decline
+- ✓ **screenshots.spec.ts Now screens**: The "Now screens" test plus the second server in playwright.screenshots.config.ts
+
+### Blocking
+
+- **The diff includes the new-ticket dialog redesign, the Debug explorer rewrite and other unrelated changes, which the spec's non-goals rule out**: Beyond the drawer rebuild, the change carries a lot of other work: the issue picker becomes a button list with a chip (issues.js/.css), an "Add a repo…" flow replaces the inline GitHub field (repos.js, index.html), and the Models section is renamed "More" (models.js, forms.js). The Debug tab is rewritten with cards, filters and a run tree (debug.js, debug/model.js, debug.css). The run recorder, sdk.ts, runner.ts and the context feature record new meta (`loaded`, `parentToolUseId`, `runId`, `startedAt`). The issue-template placeholders change, and there is a step-11 design note with its docs test, plus 4 new e2e tests for the dialog. The spec's non-goals say "Changing … the new-ticket dialog" and "Redesigning the Debug tab, beyond taking the branch and model tier from the header", and the plan names none of these files. If this is #69/#70 work leaking in from a stale base, rebase onto main so that only #68's change is left. Otherwise, take it out of this PR.
+
+### Suggestions
+
+- **The PR, ready-to-merge and finished screens never fill in "what happens next"** (`public/js/features/ship.js`): R4 asks for the muted line to say what happens next. On the PR screen, `next` is `held ? "" : t.status === "pr_open" ? "" : ""`, which is always empty and is dead code. The done, ship_failed, merged and pr_closed screens also pass `next: ""`, so for those statuses the muted line shows only the repo and the links. Give each screen a short next step, for example "merges once CI and review pass" or "opens a PR on GitHub".
+- **With no CI, the turn line reads "Nothing for you: merge it on GitHub when you're ready"** (`public/js/features/ship.js`): When `ci.checks` is empty, the turn stays "lab" and the line becomes "Nothing for you: merge it on GitHub…", which contradicts itself: the user does have to act. Either make it "Your turn: merge it on GitHub", or keep the neutral colour and put the instruction in `next`.
+- **The item backgrounds for the conversation were deleted, not moved to #history** (`public/css/core/drawer.css`): The `#chat .item`, `#chat .item.user`, `#chat .item.tool` and `#chat .item.assistant/.thinking` background rules were removed, and no `#history` versions were added. In History, user messages lose their accent tint and the cards lose their surface background. Rename the selectors to `#history` instead of dropping them.
+- **Now is rebuilt on every item or ticket event, so a typed Send back note and an opened "Show N more" are lost** (`public/js/core/drawer.js`): `renderItems()` and `renderHead()` always call `renderNow()`, which replaces `#now-body` and `#now-bar` with fresh nodes. If an item or ticket event arrives while the user is typing a note on spec or plan review, or after they opened Show more, the note text and the expansion are thrown away. Examples are a plancheck item, a ship note from a poll, or a status update. Keep the bar and the expansion when the status and document haven't changed, or keep the note's value across renders.
+
+## Round 2: passed
+
+2026-12-13 07:43:58 UTC · strong (high), opus
+
+The change does what the spec and plan ask. The drawer has Now, History and Debug tabs, each status gets its Now screen from the feature that owns it, and the server work is in place: CI results kept in ship_ci, Hold and Release through gh pr ready, a checks retry with no agent run, and a cancel path for that retry. Every acceptance criterion and every planned test is present. Nothing blocks. The suggestions cover a diff that seems to include other issues' work, the manual check on #27, and a few UI details.
+
+### Acceptance criteria
+
+- ✓ **AC1**: drawer.js select() calls show("now"); e2e 'a ticket opens on Now, whatever tab was open before'
+- ✓ **AC2**: renderNow builds #d-turn/#d-title/#d-sub; the branch, tier and composer are gone from renderHead; e2e 'spec review…' and 'opens on Now' check #d-turn, #d-sub with no code, and the follow-up hidden
+- ✓ **AC3**: gates.js docNow uses blocks() and hides from 5 when there are more than 8; the long-ticket e2e checks 'Show 9 more' with 5→14 visible; ui-doc.test.ts
+- ✓ **AC4**: #now-bar is a sticky footer outside the #now-body scroll; e2e scrolls to the top and asserts the buttons are in viewport; 'Send back on the spec' asserts the validation message
+- ✓ **AC5**: docNow has an editable cmd input and the plancheck findings block; e2e 'plan review' sends the edited command; the long-ticket e2e checks .plancheck-findings
+- ✓ **AC6**: requests.js renderRequest(live:true) on Now via registerNow('needs_input'); e2e 'the agent's requests' plus 'a tool request is denied and a question declined'
+- ✓ **AC7**: checks.js checks_failed screen with tail, Full output, Retry/Reply/Cancel; checks/index.ts retry route; checks.test.ts covers retry pass, fail, 409 and cancel; e2e 'checks failed…'
+- ✓ **AC8**: ship.js prRows, decided, changesList, hold/ask bar, costLine; e2e 'PR open: the rows, decided, changes, cost; no spec and no raw diff'
+- ✓ **AC9**: prRows shows 'not checked yet' or 'No CI: the lab won't merge…'; e2e 'PR open: CI not read yet, and no CI at all'
+- ✓ **AC10**: ship.ts hold() with the 409/502 handling and the draft row; ship.test hold/release plus 'a draft PR with green CI is not merged'; e2e hold/release
+- ✓ **AC11**: saveCi in watch(), ciOf, detail.ci; ship.test 'an open PR's CI is kept…' reads it back from a new lab on the same db
+- ✓ **AC12**: pr_needs_you shows a p.reason from the stuck/merge/conflict ship note; e2e 'PR needs you: the reason is at the top'
+- ✓ **AC13**: activityNow/activity() in drawer.js, registered for running/checking/reviewing/shipping/plan_checking; queued screen; e2e 'running shows the current activity…'
+- ✓ **AC14**: detail sets changesError 'The worktree is removed'; the merged screen has prLink, changesList and costLine; ship.test 'worktree is removed'; e2e merged has no Open diff
+- ✓ **AC15**: gates.js renderDoc folds older versions as old-doc; registerItem('tool', null); long-ticket e2e checks 'Spec v1 · sent back: Be shorter', no .item.tool, and Debug lists the calls
+- ✓ **AC16**: placeReply hides #followup unless followUp; the e2e spec review checks both tabs; checks failed shows the reply box
+- ✓ **AC17**: #d-menu details holds #d-cancel and is hidden when not cancellable; e2e 'Cancel on a ticket waiting for you' uses the menu; the merged e2e checks the menu is hidden
+- ✓ **AC18**: renderHead adds the 'unseen' class on a status change to 'your turn' while tab !== now, and show('now') clears it; e2e 'the Now tab is marked…'
+- ✓ **AC19**: serve.ts E2E_LONG_TICKET seed (about 250 tool pairs, 2 spec versions, 14 ACs); the long-ticket e2e checks Approve in viewport, History and Debug. The manual check on #27 is still due per the plan
+- ✓ **AC20**: lab.spec.ts covers approve/send back, check command, answer/decline, approve/deny, reply, cancel, open/retry/merge PR (ready to merge, ship failed, local merge tests), view diff, links, Debug
+
+### Planned tests
+
+- ✓ **ship.test: CI kept per check and read back after a restart**: test/features/ship/ship.test.ts:476
+- ✓ **ship.test: hold/release gh calls; a draft with green CI is not merged**: ship.test.ts:505 (hold/release) and :525 'a draft PR with green CI is not merged'
+- ✓ **ship.test: hold on a merged PR → 409, no pr ready; gh error → 502, held unchanged**: Folded into ship.test.ts:505, which asserts both cases
+- ✓ **ship.test: fileStats counts added/removed ignoring +++/---**: ship.test.ts:466
+- ✓ **ship.test: detail has no changes once worktree removed**: ship.test.ts:494
+- ✓ **checks.test: retry without agent run, pass moves on / fail returns with new output**: checks.test.ts:176 and :193 (split in two)
+- ✓ **checks.test: retry refused unless checks failed**: checks.test.ts:208
+- ✓ **test/core/ui-doc.test.ts**: New file covering sections, criteria shapes and continuation, and blocks
+- ✓ **test/e2e/serve.ts E2E_LONG_TICKET seed**: serve.ts:171, 'Long ticket' in plan_review with spec v1 sent back 'Be shorter'
+- ✓ **lab.spec.ts selector updates**: History tab, #now-body, Send back, #d-menu cancel
+- ✓ **e2e: opens on Now (AC1)**: lab.spec.ts:307
+- ✓ **e2e: spec review (AC2–AC4)**: lab.spec.ts:347 and :76
+- ✓ **e2e: plan review editable check command (AC5)**: lab.spec.ts:370
+- ✓ **e2e: question answered on Now (AC6)**: lab.spec.ts:96 and :550
+- ✓ **e2e: checks failed last 20 lines, full output, Retry (AC7)**: lab.spec.ts:386
+- ✓ **e2e: PR open rows, decided, changes, hold and release (AC8–AC10)**: lab.spec.ts:405, :428, :436
+- ✓ **e2e: running shows current activity (AC13)**: lab.spec.ts:455
+- ✓ **e2e: History folds old spec, no tool calls; Debug lists them (AC15)**: lab.spec.ts:327
+- ✓ **e2e: reply box only where possible (AC16)**: lab.spec.ts:347 (absent), :386/:405 (present)
+- ✓ **e2e: Cancel lives in the menu (AC17)**: lab.spec.ts:126 and the merged case in :455
+- ✓ **e2e: Now tab marked when your turn (AC18)**: lab.spec.ts:471
+- ✓ **e2e: long ticket decision in view (AC19)**: lab.spec.ts:327
+- ✓ **screenshots.spec.ts: selectors and Now screens**: screenshots.spec.ts:89 'Now screens'; playwright.screenshots.config.ts adds the seeded server
+
+### Suggestions
+
+- **The diff includes work from other issues (Debug explorer, new-ticket dialog, design note, issue templates)**: The diff rewrites debug.js and adds debug/model.js, redesigns the issue picker and repo menu, adds step 11's design note and changes the issue templates. The spec's non-goals exclude all of these. debug/model.js already exists in the main checkout, so this looks like a stale diff base, not new scope. Before merging, check that the PR against main contains only #68's changes.
+- **R23 still needs the manual check on #27**: The e2e suite covers this with a seeded ticket shaped like #27. The plan says the user should open #27 in their own lab before merging. Record which ticket was used and what showed above the fold (design-note rule R8).
+- **The unmet criteria show the review's evidence, not the criterion's text** (`public/js/features/review.js`): review_failed shows each unmet criterion as its id plus `c.evidence ?? c.status`. The plan asked for 'code id plus text'. The review meta has no criterion text, so the id plus evidence is reasonable. You could add the criterion text from the spec item so the user can read what the criterion was.
+- **Hold and Release errors (including 'already merged/closed') appear only in an alert** (`public/js/features/ship.js`): R11 says the screen says so when the PR has already merged or closed. Today the 409 or 502 message goes through report(), which calls alert(). It works, but showing it inline on the PR screen would match R10 of the design note ('Errors are readable' on the Now screen).
+- **'Show N more' collapses again when Now re-renders** (`public/js/features/gates.js`): renderNow rebuilds #now-body on every item or ticket event. If the user has expanded the criteria and an event arrives during review, the list folds back to 5. Keep the expanded state in a module variable, keyed by the item id.

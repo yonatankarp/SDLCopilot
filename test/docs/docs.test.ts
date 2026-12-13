@@ -103,6 +103,29 @@ test("design notes keep every step and lesson", () => {
   assert.ok(index.includes("| Step |") && /^\| \[?08\b/m.test(index) && index.includes("previously called"));
 });
 
+test("the UI redesign rules cover every shared requirement", () => {
+  const note = read("docs/design-notes/steps/11-ui-redesign.md");
+  assert.ok(read("docs/design-notes/README.md").includes("](steps/11-ui-redesign.md)"));
+  let last = -1;
+  for (let n = 1; n <= 12; n++) {
+    const i = note.indexOf(`**R${n}. `);
+    assert.ok(i > last, `R${n} missing or out of order`);
+    last = i;
+  }
+  for (const s of ["Inbox", "Now", "History", "Debug", "new-ticket dialog", "#67", "#68", "#69", "#70", "Needs you → Working on it → On GitHub → Done"]) assert.ok(note.includes(s), s);
+  const lower = note.toLowerCase();
+  for (const s of ["model tier", "branch name", "session id", "per-run cost", "raw diff", "tool calls", "step dashes", "relative time stamp"]) assert.ok(lower.includes(s), s);
+  const head = "## Checklist for each child issue";
+  const start = note.indexOf(head);
+  assert.ok(start >= 0);
+  const rest = note.slice(start + head.length);
+  const end = rest.indexOf("\n## ");
+  const section = end < 0 ? rest : rest.slice(0, end);
+  assert.ok(section.split("\n").filter((l) => l.startsWith("- [ ] ")).length >= 5);
+  const sl = section.toLowerCase();
+  for (const s of ["removed", "real ticket", "without scrolling", "scroll position", "axe", "light and dark"]) assert.ok(sl.includes(s), s);
+});
+
 test("developer doc has layout, commands and screenshots", () => {
   const t = read("docs/development.md");
   for (const s of ["src/core/", "npm test", "npm run e2e", "npx playwright install chromium", "npm run check", "npm run screenshots"]) assert.ok(t.includes(s), s);

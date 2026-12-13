@@ -1,8 +1,9 @@
-import { $, duration as secs, el, money, stylesheet } from "../core/dom.js";
+import { $, el, money, stylesheet } from "../core/dom.js";
 import { registerItem, registerTab } from "../core/drawer.js";
 import { state } from "../core/state.js";
+import { askGroups, buildTree, contextOf, costByPhase, EMPTY, entryMatches, filterCalls, filterCounts, FILTERS, flat, oneLine, timeSplit } from "./debug/model.js";
 
-// The Debug tab: runs, timeline, tool calls, commands and skills, from items the runner recorded.
+// The Debug tab: where the time went, what it cost, why you were asked, and the runs with their tool calls.
 stylesheet("/css/features/debug.css");
 
 // Recorded for this tab only, not shown in the conversation.
@@ -15,65 +16,155 @@ $("drawer").addEventListener("ticket", ({ detail: t }) => {
   if (timeline && timeline.at(-1)?.status !== t.status) timeline.push({ status: t.status, ts: Date.now() });
 });
 
+const secs = (ms) => (ms == null ? "" : ms < 1000 ? `${Math.round(ms)}ms` : ms < 60_000 ? `${(ms / 1000).toFixed(1)}s` : ms < 3_600_000 ? `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s` : `${Math.floor(ms / 3_600_000)}h ${Math.round((ms % 3_600_000) / 60_000)}m`);
 const kilo = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n ?? 0));
+const chars = (n) => `${kilo(n)} chars`;
 const clock = (ts) => new Date(ts).toLocaleTimeString();
-const row = (cells, head = false) => el("tr", {}, ...cells.map((c) => el(head ? "th" : "td", {}, c)));
-const table = (head, rows) => el("table", {}, el("thead", {}, row(head, true)), el("tbody", {}, ...rows.map((r) => row(r))));
-const list = (values) => (values?.length ? el("span", { className: "chips" }, ...values.map((v) => el("span", {}, v))) : "none");
+const span = (cls, ...c) => el("span", { className: cls }, ...c);
+const div = (cls, ...c) => el("div", { className: cls }, ...c);
+const chips = (values) => (values?.length ? span("chips", ...values.map((v) => span("", v))) : span("muted", "none"));
+
+// What the user has expanded survives a re-render (live updates rebuild the tab): keys like run:<id>, call:<id>.
+const open = new Set();
+let filter = "all";
+let lastSig = "";
+
+/** A <details> that is open when its key was opened (or `force`), and remembers what the user does to it. */
+function details(key, force, className, summary, ...body) {
+  const d = el("details", { className }, el("summary", {}, ...summary), ...body);
+  d.open = open.has(key) || force;
+  d._known = d.open;
+  d.addEventListener("toggle", () => {
+    if (d.open === d._known) return; // our own setting it, not the user
+    d._known = d.open;
+    if (d.open) open.add(key);
+    else open.delete(key);
+  });
+  return d;
+}
+
+const timeCard = () => {
+  const timeline = state.detail?.timeline ?? [];
+  const { total, rows } = timeSplit(timeline, state.statuses, Date.now());
+  return div("card", el("h3", {}, "Where the time went"), div("big", secs(total) || "0s"),
+    el("div", { className: "bar" }, ...rows.filter((r) => r.ms > 0).map((r) => el("span", { className: r.key, title: r.label, style: `width:${(r.ms / total) * 100}%` }))),
+    ...rows.map((r) => div("line", span(`dot ${r.key}`), span("grow", r.label), span("", secs(r.ms) || "0s"))),
+    details("timeline", false, "sub", ["Timeline"], el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Status"), el("th", {}, "At"), el("th", {}, "For"))),
+      el("tbody", {}, ...timeline.map((s, i) => el("tr", {}, el("td", {}, state.statuses[s.status]?.label ?? s.status), el("td", {}, clock(s.ts)), el("td", {}, i < timeline.length - 1 ? secs(timeline[i + 1].ts - s.ts) : "now")))))));
+};
+
+const costCard = (runs) => {
+  const { rows, total } = costByPhase(runs);
+  return div("card", el("h3", {}, "Cost by phase"),
+    ...(rows.length ? rows.map((r) => div("line", span("grow", span("", r.phase), div("muted", r.models.join(" · "))), span("", `${money(r.cost)} · ${r.runs} run${r.runs === 1 ? "" : "s"}${r.running ? " · running" : ""}`))) : [div("muted", "No agent runs recorded")]),
+    div("line total", span("grow", "Total"), span("", money(total))));
+};
+
+const asksCard = (tree) => {
+  const groups = askGroups([...tree.runs.flatMap((r) => r.calls), ...tree.unattributed]);
+  const n = groups.reduce((s, g) => s + g.count, 0);
+  return div("card", el("h3", {}, n ? `Asked you ${n} time${n === 1 ? "" : "s"}` : "Asked you"), ...(n ? groups.map((g) => div("line", span("grow", g.reason), span("", g.count))) : [div("muted", "Never asked you")]));
+};
+
+// The full call and its result, once each.
+const callBody = (n) => [
+  div("label", "Input"), el("pre", {}, n.input?.command ?? JSON.stringify(n.input, null, 2) ?? ""),
+  div("label", "Result"), n.result ? el("pre", {}, n.result.text || "(empty)") : div("muted", n.tool === "AskUserQuestion" ? String(n.decision ?? "pending") : "no result yet"),
+];
+
+function callRow(n, force) {
+  const kind = n.error ? "err" : n.ask ? "ask" : n.tool === "Skill" ? "skill" : n.agent ? "agent" : "";
+  const note = n.error ? n.error : n.ask ? [n.ask.reason, n.ask.detail].filter(Boolean).join(": ") : n.tool === "Skill" ? String(n.input?.skill ?? "") : n.agent
+    ? [n.agent.description, n.agent.recorded ? `${n.agent.calls} calls` : "subagent calls not recorded", secs(n.agent.ms), n.agent.tokens != null && `${kilo(n.agent.tokens)} tokens`].filter(Boolean).join(" · ") : "";
+  return details(`call:${n.id}`, force, `call ${kind}`,
+    [span("at", clock(n.ts)), span("tool", n.tool), span("text", oneLine(n.text)), span("how", n.decision ?? ""), span("took", n.result ? secs(n.result.ts - n.ts) : ""), note && span("note", note)],
+    ...callBody(n), ...(n.children.length ? [div("label", `Subagent calls (${n.children.length})`), callList(n.children, force)] : []));
+}
+const callList = (nodes, force) => div("calls", ...nodes.map((n) => callRow(n, force)));
+
+function ctxBox(run) {
+  const c = contextOf(run);
+  const l = c.loaded;
+  const counted = (xs) => xs.map((x) => `${x.name} × ${x.count}`);
+  const t = c.session.tokens;
+  return details(`ctx:${run.id}`, false, "ctx", ["Context"],
+    div("label", "Instructions loaded"),
+    l ? div("", ...l.files.map((f) => div("line", span("grow", el("code", {}, f.path)), span("", chars(f.chars)))),
+        div("line", span("grow", "Lab prompt"), span("", chars(l.promptChars))), ...l.added.map((a) => div("line", span("grow", `Added by ${a.feature}`), span("", chars(a.chars)))),
+        l.files.length ? "" : div("muted", "No CLAUDE.md files"))
+      : div("muted", "not recorded"),
+    div("label", "Skills"), div("", "Used: ", chips(counted(c.usedSkills))), div("", "Available, unused: ", chips(c.unusedSkills)),
+    div("label", "Tools"), div("", "Used: ", chips(counted(c.usedTools))), div("", "Available, unused: ", chips(c.unusedTools)),
+    div("label", "MCP servers"), chips(c.mcpServers),
+    div("label", "Session"), div("", c.session.fresh == null ? "not recorded" : c.session.fresh ? "new" : "resumed", " · ", el("code", {}, c.session.id ?? "?"), ` · ${c.session.turns ?? "?"} turns`,
+      t ? ` · tokens ${kilo(t.input)} in, ${kilo(t.output)} out, ${kilo(t.cacheRead)} cache read, ${kilo(t.cacheWrite)} cache write` : ""));
+}
+
+function runRow(run, force) {
+  const m = run.meta;
+  const running = m.turns == null && !m.subtype;
+  const shown = filterCalls(filter, run.calls);
+  return details(`run:${run.id}`, force, "run",
+    [span("name", m.run), span("outcome", run.outcome), span("model", `${m.tier} (${m.effort}), ${m.model}`), span("n", `${flat(run.calls).length} calls`),
+      span("n", running ? secs(Date.now() - run.start) : secs(m.durationMs)), span("n", running ? "running" : m.costUsd == null ? "" : money(m.costUsd))],
+    ctxBox(run), shown.length ? callList(shown, force) : div("muted", "No tool calls"));
+}
+
+function checksRow(p, force) {
+  return details(`checks:${p.id}`, force, "run",
+    [span("name", "Checks"), span("outcome", p.passed ? "passed" : "failed"), span("model", ""), span("n", `${p.checks.length} commands`), span("n", secs(p.checks.reduce((s, c) => s + (c.meta.durationMs ?? 0), 0))), span("n", "")],
+    ...p.checks.map((c) => div("line", span("grow", el("code", {}, oneLine(c.meta.command))), span("", `exit ${c.meta.exitCode ?? "?"}`), span("", secs(c.meta.durationMs)))));
+}
+
+/** The nearest ancestor that scrolls: its position is kept across a rebuild. */
+function scroller(node) {
+  for (let n = node; n; n = n.parentElement) if (/auto|scroll/.test(getComputedStyle(n).overflowY)) return n;
+  return null;
+}
+
+/** The ticket's branch and the model tier each phase runs with (they left the drawer's header). */
+function ticketBlock(t) {
+  return div("ticket-info", el("h3", {}, "Ticket"), div("line", span("grow", "Branch"), el("code", {}, t.branch ?? "none")),
+    ...Object.entries(t.models ?? {}).map(([phase, m]) => div("line", span("grow", `${phase}`), span("", `${m.tier} (${m.effort}), ${m.model}`))));
+}
 
 function renderDebug() {
   const { items } = state;
   const timeline = state.detail?.timeline ?? [];
-  const runs = items.filter((it) => it.kind === "run");
-  const results = new Map(items.filter((it) => it.kind === "tool_result").map((it) => [it.meta.toolUseId, it]));
-  const calls = items.filter((it) => it.kind === "tool");
-  const checks = items.filter((it) => it.kind === "check");
-  const cost = runs.reduce((s, r) => s + (r.meta.costUsd ?? 0), 0);
-  const tokens = (k) => runs.reduce((s, r) => s + (r.meta.tokens?.[k] ?? 0), 0);
-  const counts = Object.entries(calls.reduce((m, c) => ((m[c.meta.tool] = (m[c.meta.tool] ?? 0) + 1), m), {})).map(([t, n]) => `${t} × ${n}`);
-  const span = timeline.length > 1 ? timeline.at(-1).ts - timeline[0].ts : 0;
+  const sig = [state.detail?.id, items.length, items.reduce((m, i) => Math.max(m, i.ts), 0), timeline.length, filter, items.filter((i) => i.kind === "run").map((r) => r.meta.turns ?? "-").join()].join(":");
+  if (sig === lastSig) return;
+  lastSig = sig;
+  const box = scroller($("debug"));
+  const top = box?.scrollTop ?? 0;
+
+  const tree = buildTree(items);
+  const counts = filterCounts(tree);
+  const force = filter !== "all";
+  const entries = tree.entries.filter((e) => entryMatches(filter, e));
+  const loose = filterCalls(filter, tree.unattributed);
+  const segmented = el("div", { className: "segmented", role: "radiogroup" }, ...FILTERS.map(([key, label]) =>
+    el("button", { type: "button", role: "radio", className: key === filter ? "on" : "", ariaChecked: String(key === filter), onclick: () => { filter = key; lastSig = ""; renderDebug(); } }, `${label} ${counts[key]}`)));
 
   const t = state.tickets.get(state.selectedId);
   $("debug").replaceChildren(
-    ...(t ? [el("h3", {}, "Ticket"), el("div", {}, "Branch: ", el("code", {}, t.branch ?? "none")),
-      table(["Phase", "Tier", "Model"], Object.entries(t.models ?? {}).map(([phase, m]) => [phase, m.tier, m.model]))] : []),
-    el("h3", {}, "Summary"),
-    `${runs.length} agent run${runs.length === 1 ? "" : "s"} · ${money(cost)} · tokens ${kilo(tokens("input"))} in, ${kilo(tokens("output"))} out, ${kilo(tokens("cacheRead"))} cache read · ${calls.length} tool calls · ${secs(span)} from first to last status`,
-
-    el("h3", {}, "Runs"),
-    runs.length
-      ? table(["Run", "Model", "Turns", "Tokens in / out / cache", "Cost", "Time"], runs.map((r) => {
-          const m = r.meta;
-          const t = m.tokens;
-          const setup = el("details", {}, el("summary", {}, m.run), el("div", {}, "Session: ", el("code", {}, m.sessionId ?? "?"), m.fresh ? " (new)" : " (resumed)"),
-            el("div", {}, "Tools: ", list(m.tools)), el("div", {}, "Skills: ", list(m.skills)), el("div", {}, "Slash commands: ", list(m.slashCommands)), el("div", {}, "MCP servers: ", list(m.mcpServers)));
-          return [setup, `${m.tier} (${m.effort}), ${m.model}`, m.turns ?? "running", t ? `${kilo(t.input)} / ${kilo(t.output)} / ${kilo(t.cacheRead + t.cacheWrite)}` : "", m.costUsd == null ? "" : money(m.costUsd), secs(m.durationMs)];
-        }))
-      : "No agent runs recorded (tickets from before step 06 have none).",
-
-    el("h3", {}, "Timeline"),
-    table(["Status", "At", "For"], timeline.map((s, i) => [state.statuses[s.status]?.label ?? s.status, clock(s.ts), i < timeline.length - 1 ? secs(timeline[i + 1].ts - s.ts) : "now"])),
-
-    el("h3", {}, `Tool calls (${calls.length})`),
-    list(counts),
-    calls.length
-      ? table(["At", "Call", "How it was allowed", "Took", "Result"], calls.map((c) => {
-          const r = results.get(c.meta.toolUseId);
-          const result = r ? el("details", {}, el("summary", { className: r.meta.isError ? "err" : "" }, r.meta.isError ? "error" : "ok"), el("pre", {}, r.text || "(empty)")) : c.meta.toolUseId ? "no result yet" : "not recorded (before step 06)";
-          const call = el("details", {}, el("summary", {}, c.text), el("pre", {}, JSON.stringify(c.meta.input, null, 2)));
-          return [clock(c.ts), call, r?.meta.decision ?? "", r ? secs(r.ts - c.ts) : "", result];
-        }))
-      : "",
-
-    el("h3", {}, "Commands run"),
-    calls.some((c) => c.meta.tool === "Bash") || checks.length
-      ? el("ul", {}, ...calls.filter((c) => c.meta.tool === "Bash").map((c) => el("li", {}, el("code", {}, c.meta.input.command), " (agent)")),
-          ...checks.map((c) => el("li", {}, el("code", {}, c.meta.command), ` (checks, exit ${c.meta.exitCode ?? "?"})`)))
-      : "none",
-
-    el("h3", {}, "Skills used"),
-    list(calls.filter((c) => c.meta.tool === "Skill").map((c) => c.meta.input.skill ?? c.text)),
-  );
+    ...(t ? [ticketBlock(t)] : []),
+    div("cards", timeCard(), costCard(tree.runs), asksCard(tree)),
+    segmented,
+    div("runs", ...(entries.length || loose.length
+      ? [...entries.map((e) => (e.kind === "checks" ? checksRow(e, force) : runRow(e, force))),
+         ...(loose.length ? [details("unattributed", force, "run", [span("name", "Unattributed calls"), span("outcome", "outside any run"), span("n", `${flat(loose).length} calls`)], callList(loose, force))] : [])]
+      : [div("muted empty", EMPTY[filter] ?? (items.length ? "Nothing recorded" : "No agent runs recorded (tickets from before step 06 have none)."))])));
+  if (box) box.scrollTop = top;
 }
+
+// The time card counts up while the ticket is live: only its own contents are rebuilt.
+setInterval(() => {
+  const box = $("debug");
+  const last = state.detail?.timeline?.at(-1);
+  const old = box.querySelector(".card");
+  const column = last && state.statuses[last.status]?.column;
+  if (!box.offsetParent || !old || !column || column === "Done" || column === "Stopped") return;
+  old.replaceWith(timeCard());
+}, 1000);
 
 registerTab("debug", "Debug", renderDebug);
