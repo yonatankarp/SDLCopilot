@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxlx6881-ef37` |
-| Rounds | 8 |
+| Rounds | 9 |
 
 ## Round 1: 15 blocking, sent back to the build
 
@@ -475,3 +475,56 @@ The change does what the spec and plan ask. Plans now return a parsed and render
 - **The card doesn't show "stopped at item N" for cost_cap** (`src/features/tasks/index.ts`): `STOPPED` lists failed, checks_failed, cancelled, needs_decision and interrupted, but not `cost_cap`. A ticket that stops at its cost cap between items, or during one, shows "item N of M: title" as if it were still running. The plan's rule (`stopped` = a followUp/resting status) would cover this case.
 - **A message resumes the failed item's old session instead of restarting it (planned)** (`src/features/tasks/index.ts`): R10 says a retry or message "restarts" the current item. The build resumes that item's last session with the human's message (and starts a fresh item prompt only when the item has no session, after `runStart`). The plan's risks section calls this out, so it isn't a departure. Still, after a limit-hit failure the resumed run starts with a very large context.
 - **The diff contains a lot of work unrelated to this spec**: Besides the task-list work, the diff carries the retro and instruction proposals, the Now/History drawer, the cost cap (MAX_TICKET_USD and byYou), `gh run view` branch lookups, `npm run link` and the token key page, and checks retry. That probably comes from merging the base branch rather than from this ticket, but it's worth confirming. If it was written as part of this ticket, it goes beyond the spec's non-goals.
+
+## Round 1: passed
+
+2026-12-13 23:26:14 UTC · strong (high), opus
+
+The change does what the spec and plan ask. Plans now return a task list, and the plan check flags uncovered criteria and missing item checks for lists of three or more. Long lists build one item per fresh session, each followed by its own check, a commit and a tasks.md update, and a stopped ticket resumes at its current item; lists of up to two items build as before. Every acceptance criterion and every planned test is there, though some tests were merged or moved to other files. I found no blocking problems, only small suggestions.
+
+### Acceptance criteria
+
+- ✓ **AC1**: PLAN_SCHEMA requires `tasks`; gates/index.ts parseTasks stores meta.tasks; renderDoc adds '## Task list' with renderTasks. Tested in gates.test.ts 'plan output stores the task list and plan.md shows it…'
+- ✓ **AC2**: tasks.start returns false below MIN_ITEMS=3 and gates enqueues buildPrompt instead; fields gives taskProgress null with no rows. Tested in tasks.test.ts 'two items build in one run as today' and item-flow.test.ts AC2
+- ✓ **AC3**: planCheckPrompt appends <tasks> and the coverage instruction when tasks.length>=3. Tested in plan-check-tasks.test.ts 'AC3: a five-item plan where no item lists AC3…'
+- ✓ **AC4**: The same prompt asks for every item with an empty check, named. Tested in plan-check-tasks.test.ts 'AC4: … item 2 has no check command…', which checks that the prompt shows 'Check: none' for item 2
+- ✓ **AC5**: startItem enqueues without resume and clears sessionId; afterBuild commits `<slug>: <id> item N/M: title` excluding docs/agentic, then continueAt('checks') runs the full check. Tested in tasks.test.ts 'four items…' and item-flow.test.ts AC5 (review diff, no audit files in item commits)
+- ✓ **AC6**: checks.verify uses checkFor (the item's command), with fix rounds unchanged; settled on checks_failed marks the row failed and records 'stopped at item N of M'. Tested in tasks.test.ts 'item 3 check fails…' and 'fix rounds exhausted…', and restart-and-rounds.test.ts AC6
+- ✓ **AC7**: The message hook sets limitHit on error_max_turns/error_max_budget_usd; settled starts one fresh continuation with continuing:true, and a second limit stops the ticket. Tested in tasks.test.ts 'MAX_TURNS on item 4…'
+- ✓ **AC8**: The status hook sets a failed current row back to in_progress on running; a follow-up resumes that item's session; done items are left alone. Tested in tasks.test.ts 'MAX_TURNS on item 4… a message resumes at item 4' (commits unchanged, item 1 run once)
+- ✓ **AC9**: Rows persist in ticket_tasks; current() is the first row not done; runStart rewrites a fresh resume into the current item's prompt. Tested in item-flow.test.ts AC9 and restart-and-rounds.test.ts R10
+- ✓ **AC10**: artifacts writes tasks.md from renderProgress; a milestone after each item done or stopped. Tested in item-flow.test.ts 'AC10: tasks.md at the end…' (statuses, shas, notes, audit commit per item, writesAudit asks) and 'AC14 and AC10'
+- ✓ **AC11**: commitItem returns null when nothing is staged; renderProgress shows 'no changes'. Tested in tasks.test.ts 'an item with no changes…' and item-flow.test.ts AC10 ('| 2 | Step 2 | done | no changes |')
+- ✓ **AC12**: checks/index.ts adds meta.scope; renderVerification has a Check column (scope or 'full check') next to Round. Asserted in tasks.test.ts 'four items…' (renderVerification shows '| item 2 |' and '| full check |')
+- ✓ **AC13**: ship.ts decisions() reads every assistant item's 'Decided without you' section. Tested in ship.test.ts 'decisions() collects the lines of several item summaries (items 1 and 3)'
+- ✓ **AC14**: fields gives taskProgress {n,total,title,stopped}; board.js taskText is added to the needs-you row, working row and chip. Tested in item-flow.test.ts 'AC14 and AC10: item 3 of 7 is running…'
+- ✓ **AC15**: ship.ts commitWork returns when nothing is staged; item commits are not rewritten. Tested in test/features/tasks/ship-items.test.ts 'AC15…'
+- ✓ **AC16**: The runner adds up costs across runs; tested in item-flow.test.ts 'AC16: the cost is the sum of every run…' (a continuation and a fix round included)
+
+### Planned tests
+
+- ✓ **gates: plan output stores the task list and plan.md shows it (AC1)**: test/features/gates/gates.test.ts:284
+- ✓ **gates: plan check prompt lists tasks and asks for AC coverage and item checks when ≥3 items**: Merged into gates.test.ts:284 (asserts <tasks>, 'no item lists', and no block for 2 items)
+- ✓ **gates: plan check with an uncovered AC sends the plan to you (AC3)**: test/features/gates/plan-check-tasks.test.ts 'AC3: …'
+- ✓ **gates: an item with an empty check reported as a problem waits for you (AC4)**: test/features/gates/plan-check-tasks.test.ts 'AC4: …'
+- ✓ **tasks: two items build in one run as today (AC2)**: test/features/tasks/tasks.test.ts:58; also item-flow.test.ts:10
+- ✓ **tasks: four items: four fresh sessions, item checks, four commits, full check once, review sees all (AC5)**: tasks.test.ts:70 and item-flow.test.ts:24 (review diff and audit-folder separation)
+- ✓ **tasks: item 3 check fails: a fix in its session, then item 4 (AC6)**: tasks.test.ts:91
+- ✓ **tasks: fix rounds exhausted: checks_failed, stopped at item 3 of 5 (AC6)**: tasks.test.ts:103; also restart-and-rounds.test.ts:27
+- ✓ **tasks: MAX_TURNS on item 4: one fresh continuation, then failed at item 4 (AC7)**: tasks.test.ts:115
+- ✓ **tasks: a message after failing at item 4 works on item 4 and doesn't touch items 1–3 (AC8)**: Merged into tasks.test.ts:115 (second half: message, item 1 run once, earlier commits unchanged)
+- ✓ **tasks: interrupted at item 2 resumes at item 2 (AC9)**: item-flow.test.ts:40; also restart-and-rounds.test.ts:6
+- ✓ **tasks: tasks.md shows statuses, commits, checks, notes; audit commit after each item; agent write asks (AC10)**: item-flow.test.ts:71 and :59
+- ✓ **tasks: an item with no changes is done with no commit (AC11)**: tasks.test.ts:138; tasks.md 'no changes' asserted in item-flow.test.ts:79
+- ✓ **tasks: verification.md marks item checks and the full check (AC12)**: Merged into tasks.test.ts:70 (renderVerification asserts '| item 2 |' and '| full check |')
+- ✓ **tasks: card text item 3 of 7 (AC14)**: item-flow.test.ts:59
+- ✓ **tasks: ticket cost sums all runs (AC16)**: item-flow.test.ts:90
+- ✓ **tasks: unit tests for noteOf and renderProgress**: tasks.test.ts:148 and :165
+- ✓ **ship: decisions() collects lines from several item summaries (AC13)**: test/features/ship/ship.test.ts:706
+- ✓ **ship: ship with nothing uncommitted adds no empty commit and keeps item commits (AC15)**: Moved to test/features/tasks/ship-items.test.ts 'AC15: …'
+
+### Suggestions
+
+- **A restart leaves the item shown as 'in progress' in tasks.md** (`src/features/tasks/index.ts`): STOPPED includes `interrupted`, so the card correctly says 'stopped at item N of M'. But `markInterrupted` doesn't call the `status` hook, and tasks doesn't use the new `restarted` hook, so tasks.md still shows the item as 'in progress'. Resuming works either way (AC9 passes). A `restarted` handler that marks the current row `failed` and records `stopped at item N of M` would make the audit trail match what the card says.
+- **A failing full check reads as 'stopped at item M of M'** (`src/features/tasks/index.ts`): After every item is done, `fields` reports `n = total` and the title 'full check and review'. When the full check then ends in checks_failed, the card says 'stopped at item 5 of 5', which suggests item 5 failed rather than the full check. Consider showing something like 'stopped at the full check' when there is no current row.
+- **The diff includes a lot that isn't part of this ticket**: Beside the tasks work, the diff has the retro and instruction-proposal feature, the MAX_TICKET_USD cost cap, the Now/History drawer, `npm run link`, the `gh run view` branch lookup and more. Some of it is needed here (the item prompt uses `safeNetworkHint(branch)`), so these look like changes merged in from the base branch. Check that the PR's base is current, so the review and the pull request show only this ticket's changes.
