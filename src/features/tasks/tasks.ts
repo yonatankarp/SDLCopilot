@@ -1,4 +1,5 @@
 import { labGit } from "../../core/git.ts";
+import { tableCell } from "../../core/markdown.ts";
 import type { Ticket } from "../../core/store.ts";
 
 /** The audit trail's root folder (artifacts.ts ARTIFACTS_ROOT; a feature may not import another): never part of an item's commit. */
@@ -33,7 +34,7 @@ export function renderProgress(t: Ticket, rows: Row[], total: number): string | 
   const out = [`# Tasks: ${t.title}`, "", `Progress: ${done} of ${total} done`, "", "| # | Item | Status | Commit | Check |", "|---|---|---|---|---|"];
   for (const r of rows) {
     const commit = r.commit ? r.commit.slice(0, 7) : r.state === "done" ? "no changes" : "-";
-    out.push(`| ${r.n} | ${r.title.replace(/\|/g, "\\|")} | ${r.state.replace("_", " ")} | ${commit} | ${r.check ?? "-"} |`);
+    out.push(`| ${r.n} | ${tableCell(r.title)} | ${r.state.replace("_", " ")} | ${commit} | ${r.check ?? "-"} |`);
   }
   const noted = rows.filter((r) => r.note);
   if (noted.length) {

@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
@@ -14,7 +15,7 @@ import { createTicket, FAIL, makeLab, MODELS, msg, PASS, PLAN } from "../../lab.
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "commit.gpgsign=false", "-c", "user.name=t", "-c", "user.email=t@x", ...args], { cwd, encoding: "utf8" }).trim();
 
-const ok = (text: string, cost = 0.1) => msg({ type: "result", subtype: "success", result: text, total_cost_usd: cost, num_turns: 1, session_id: `s-${Math.random()}` });
+const ok = (text: string, cost = 0.1) => msg({ type: "result", subtype: "success", result: text, total_cost_usd: cost, num_turns: 1, session_id: `s-${randomUUID()}` });
 const limit = msg({ type: "result", subtype: "error_max_turns", total_cost_usd: 0.1, num_turns: 5, session_id: "s-limit" });
 
 /** A real repo as the worktree, a plan with `n` items waiting for approval, and a fake agent that writes a file per item. */
@@ -159,4 +160,10 @@ test("noteOf and renderProgress", () => {
   assert.match(md, /\| 2 \| B \| done \| no changes \| none \|/);
   assert.match(md, /\| 3 \| C \| in progress \| - \| - \|/);
   assert.match(md, /### Item 1: A\n\nDid A\./);
+});
+
+test("renderProgress escapes backslashes and pipes in a title, so it can't split or unescape the row", () => {
+  const rows: Row[] = [{ n: 1, title: "a\\|b | c\\", state: "pending", commit: null, check: null, note: "", continued: false }];
+  const md = renderProgress({ title: "T" } as Ticket, rows, 1)!;
+  assert.ok(md.includes("| 1 | a\\\\\\|b \\| c\\\\ | pending |"), md);
 });

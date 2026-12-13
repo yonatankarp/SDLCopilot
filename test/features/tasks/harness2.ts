@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
@@ -15,7 +16,7 @@ import { createTicket, isReview, makeLab, MODELS, msg, PASS, PLAN, verdict } fro
 export const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "commit.gpgsign=false", "-c", "user.name=t", "-c", "user.email=t@x", ...args], { cwd, encoding: "utf8", stdio: "pipe" }).trim();
 
-export const ok = (text: string, cost = 0.1) => msg({ type: "result", subtype: "success", result: text, total_cost_usd: cost, num_turns: 1, session_id: `s-${Math.random()}` });
+export const ok = (text: string, cost = 0.1) => msg({ type: "result", subtype: "success", result: text, total_cost_usd: cost, num_turns: 1, session_id: `s-${randomUUID()}` });
 export const limit = (cost = 0.1) => msg({ type: "result", subtype: "error_max_turns", total_cost_usd: cost, num_turns: 5, session_id: "s-limit" });
 
 export const until = async (pred: () => boolean, what: string) => {
