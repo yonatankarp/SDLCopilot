@@ -172,7 +172,9 @@ test("Bug form without the spec: the answers are the request, and it goes straig
 
 test("from an issue: the Bug form is filled, the issue hears about it and gets the step's label", async ({ page }) => {
   const dialog = await openDialog(page);
-  await dialog.getByLabel("Start from a GitHub issue").selectOption({ label: "#5 Fix: add() subtracts" });
+  await dialog.getByRole("button", { name: "Start from an issue" }).click();
+  await dialog.getByRole("button", { name: "#5 Fix: add() subtracts" }).click();
+  await expect(dialog.getByText("From #5 Fix: add() subtracts")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Bug" })).toHaveAttribute("aria-pressed", "true");
   await expect(dialog.getByLabel("What happens")).toHaveValue("add(2, 3) returns -1.");
   await expect(dialog.getByLabel("How often")).toHaveValue("Always");
@@ -183,11 +185,93 @@ test("from an issue: the Bug form is filled, the issue hears about it and gets t
     dialog.getByRole("button", { name: "Create ticket" }).click(),
   ]);
   expect(req.postDataJSON().answers.logs).toBe("TypeError: add is broken");
+  expect(req.postDataJSON().issue).toBe("5");
   await expect(dialog).toBeHidden();
 
   await expect(page.getByRole("link", { name: "octo/demo#5 ↗" })).toBeVisible();
   await expect.poll(() => ghCalls().some((c) => c[0] === "issue" && c[1] === "comment" && c[2] === "5")).toBe(true);
   await expect.poll(() => ghCalls().some((c) => c[1] === "edit" && c.includes("agent: spec"))).toBe(true);
+});
+
+test("the dialog asks only what it needs", async ({ page }) => {
+  const dialog = await openDialog(page);
+  await expect(dialog.getByLabel("GitHub repository to add")).toBeHidden();
+  await expect(dialog.getByRole("group", { name: "Open issues" })).toBeHidden();
+  const link = dialog.getByRole("button", { name: "Start from an issue" });
+  await expect(link).toBeVisible();
+  await expect(dialog.locator("#models")).not.toHaveAttribute("open", "");
+  await expect(dialog.locator("#models summary")).toHaveText("More");
+  const y = async (l: import("@playwright/test").Locator) => (await l.boundingBox())!.y;
+  const ys = [await y(dialog.getByLabel("Repository", { exact: true })), await y(link), await y(dialog.getByRole("button", { name: "Blank" })), await y(dialog.getByLabel("Title")), await y(dialog.getByRole("button", { name: "Create ticket" }))];
+  expect([...ys].sort((a, b) => a - b)).toEqual(ys);
+});
+
+test("Add a repo…: Cancel and Esc go back to the repo you had; a failed add keeps what you typed", async ({ page }) => {
+  const dialog = await openDialog(page);
+  const menu = dialog.getByLabel("Repository", { exact: true });
+  const field = dialog.getByLabel("GitHub repository to add");
+  await menu.selectOption({ label: "Add a repo…" });
+  await expect(field).toBeFocused();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog.locator("select[name=repo] option:checked")).toHaveText(/demo/);
+  await menu.selectOption({ label: "Add a repo…" });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  await expect(dialog.locator("select[name=repo] option:checked")).toHaveText(/demo/);
+  await menu.selectOption({ label: "Add a repo…" });
+  await field.fill("not a repo!");
+  page.once("dialog", (d) => d.accept());
+  await dialog.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(field).toHaveValue("not a repo!");
+  await expect(dialog.getByRole("button", { name: "Add", exact: true })).toBeEnabled();
+});
+
+test("unlinking an issue keeps the text, and a new form unlinks it", async ({ page }) => {
+  const dialog = await openDialog(page);
+  const link = dialog.getByRole("button", { name: "Start from an issue" });
+  await link.click();
+  await page.keyboard.press("Escape");
+  await expect(dialog.getByRole("group", { name: "Open issues" })).toBeHidden();
+  await expect(dialog).toBeVisible();
+  await expect(link).toBeVisible();
+  const pickIssue = async () => {
+    await link.click();
+    await dialog.getByRole("button", { name: "#5 Fix: add() subtracts" }).click();
+  };
+  await pickIssue();
+  await dialog.getByRole("button", { name: "Unlink the issue" }).click();
+  await expect(link).toBeVisible();
+  await expect(dialog.getByLabel("What happens")).toHaveValue("add(2, 3) returns -1.");
+  await pickIssue();
+  await dialog.getByRole("button", { name: "Feature" }).click();
+  await expect(link).toBeVisible();
+  await dialog.getByRole("button", { name: "Bug" }).click();
+  await dialog.getByLabel("What happens").fill("It breaks.");
+  await dialog.getByLabel("What should happen").fill("It works.");
+  await dialog.getByLabel("Spec first").uncheck();
+  const [req] = await Promise.all([
+    page.waitForRequest((r) => r.url().endsWith("/api/tickets") && r.method() === "POST"),
+    dialog.getByRole("button", { name: "Create ticket" }).click(),
+  ]);
+  expect(req.postDataJSON().issue).toBeUndefined();
+});
+
+test("More: the models you choose go with the ticket", async ({ page }) => {
+  const dialog = await openDialog(page);
+  await dialog.getByText("More", { exact: true }).click();
+  const select = dialog.getByLabel("spec tier");
+  const value = await select.locator("option").last().getAttribute("value");
+  await select.selectOption(value!);
+  await dialog.getByRole("button", { name: "Blank" }).click();
+  await dialog.getByLabel("Intent").fill(unique("Models"));
+  const [req] = await Promise.all([
+    page.waitForRequest((r) => r.url().endsWith("/api/tickets") && r.method() === "POST"),
+    dialog.getByRole("button", { name: "Create ticket" }).click(),
+  ]);
+  expect(req.postDataJSON().models.spec.tier).toBe(value);
+  const again = await openDialog(page);
+  await expect(again.locator("#models")).not.toHaveAttribute("open", "");
+  await expect(again.locator("#models summary")).toHaveText("More");
 });
 
 test("a ticket that starts waiting for you: a desktop notification while the tab is in the background, and a count in its title", async ({ page }) => {

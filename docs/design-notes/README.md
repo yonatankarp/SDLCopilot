@@ -30,6 +30,7 @@ Each step has a write-up explaining what was built, why, and what was deliberate
 | [08](steps/08-scale.md) | Scale | Up to 3 tickets at once (`MAX_PARALLEL`); the agent's Bash runs in the step 03 sandbox without asking (leaving it still asks); the board has a swimlane per repo | ✅ |
 | [09](steps/09-autonomy.md) | Autonomy | You approve the spec; a plan check approves the plan or hands it to you; the build decides details and lists them in the PR; fix rounds that change nothing stop; safe network commands run unasked; the page notifies you; the lab keeps its PR up to date, sends failed CI and review comments to the agent, and merges it once CI passes; the review checks every acceptance criterion and planned test, row by row | ✅ |
 | [10](steps/10-design-critique.md) | Design critique | A written critique against HIG and a no-slop list; the board groups by who acts: Needs you (incl. Ready to merge), In review, Done (merged only); cards say who acts next | ✅ |
+| [11](steps/11-ui-redesign.md) | UI redesign | Shared rules for the redesign: every screen answers what needs me, what do I decide, is the rest moving; internals on request only; remove before adding. Screens are built in #67–#70 | ✅ rules |
 
 The roadmap follows Anthropic's [AI-native SDLC playbook](https://claude.com/resources/articles/the-ai-native-sdlc-playbook) where it fits a single-user tool: intent → spec → plan → build → verify → review → ship, each stage leaving a committed artifact the next one reads. Production monitoring is out of scope.
 
