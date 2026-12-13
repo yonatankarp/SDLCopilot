@@ -3,7 +3,7 @@
 .item.request { box-shadow: var(--shadow), inset 3px 0 0 var(--separator); }
 .item.request.pending { box-shadow: var(--shadow), inset 3px 0 0 var(--tone-attention); }
 .item.request.question { box-shadow: var(--shadow), inset 3px 0 0 var(--accent); }
-#items .item.decision.request.question { box-shadow: var(--shadow), 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent), inset 3px 0 0 var(--accent); }
+#now-body .item.request.question { box-shadow: var(--shadow), 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent), inset 3px 0 0 var(--accent); }
 .item.request pre { padding: var(--space-2) var(--space-3); border-radius: var(--r-sm); background: var(--fill); }
 .item.request pre.diff .add { color: var(--tone-success); background: color-mix(in srgb, var(--tone-success) 10%, transparent); }
 .item.request pre.diff .del { color: var(--tone-danger); background: color-mix(in srgb, var(--tone-danger) 10%, transparent); }
