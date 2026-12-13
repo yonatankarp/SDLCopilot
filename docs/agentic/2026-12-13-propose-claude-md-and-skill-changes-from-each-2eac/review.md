@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxlx6jlt-2eac` |
-| Rounds | 5 |
+| Rounds | 7 |
 
 ## Round 1: 1 blocking, sent back to the build
 
@@ -308,3 +308,120 @@ The change does what the spec and plan ask. When a ticket merges with friction i
 - **The proposal ticket's conversation shows the proposal twice** (`src/features/retro/index.ts`): `openTicket` adds the prompt as the first `user` item, and here the prompt is the full rendered proposal. `retroFor` then adds a `proposal` item with the same text. `repeatsAssistant` only de-duplicates `assistant` items, so the user sees the proposal once as a plain message and again as the decision card. A short prompt such as "Instruction proposal from ticket X" would avoid the repeat.
 - **The source ticket is named but not linked** (`public/js/features/retro.js`): R13 says the proposal links to the source ticket. The proposal text ends with "From ticket `t-…`: title", as the plan specifies, and `fields.retroSource` is exposed, but the UI does not use it to make a clickable link. Rendering a link from `retroSource` (via drawer `select`) would satisfy R13 literally.
 - **Reject re-implements ship's removeWorktree** (`src/features/retro/index.ts`): The plan said to use the same helper ship uses after pr_closed. The reject branch repeats the `labGit(t.repo)("worktree","remove","--force", …)` logic inline because `removeWorktree` isn't exported. The behaviour is the same, but exposing it on ship's `api` would avoid drift.
+
+## Round 1: 1 blocking, sent back to the build
+
+2026-12-13 21:56:24 UTC · strong (high), opus
+
+The server side is complete and well tested. It covers the trigger, the friction signals, redaction, validation, the proposal ticket, the approve, send back and reject routes, the PR body and the RETRO setting. Every acceptance criterion and every planned test is there. One departure from the plan is justified: proposal tickets use phase "build", and retro-phase.test.ts shows why (later CI runs must be build runs). The UI is the blocker. The drawer now opens on the Now screen, and retro.js registers no Now screen for proposal_review. So a proposal shows an empty "Approve proposal" screen with no buttons, and its text and buttons appear only under History.
+
+### Acceptance criteria
+
+- ✓ **AC1**: retro on.status on "merged" → retroFor (src/features/retro/index.ts); test "merged with friction starts one retro (AC1)"
+- ✓ **AC2**: retroFor returns early when frictionOf is empty: no query, no item; test "merged without friction: no query, no cost, no ticket (AC2)"
+- ✓ **AC3**: `!s.enabled` guard in on.status; RETRO validated in src/app.ts; test "RETRO=off: no query on merge (AC3)"
+- ✓ **AC4**: Only st === "merged" triggers; test "pr_closed / cancelled: no retro (AC4)" also covers failed and interrupted
+- ✓ **AC5**: `row(t.id)` guard (the proposal ticket has a retro_proposal row); test "merged proposal ticket: no retro (AC5)"
+- ✓ **AC6**: renderProposal shows file/action, reason, fenced text and Evidence refs; the CI ref is `CI failure on <sha>` and the record includes the job names from the ship item text; test "CI-fix evidence shown with file, text, reason, CI ref (AC6)". In the UI it is only visible under History (see finding).
+- ✓ **AC7**: validate: MAX_CHANGES=3, allowedTarget, evidence filtered against signal refs; test "validate drops: >3, disallowed file, no evidence, unknown ref, new skill dir"
+- ✓ **AC8**: validate drops normalized text contained in existing instruction files; test "validate drops text already in CLAUDE.md (AC8)"
+- ✓ **AC9**: pendingTexts (proposal_review/proposing rows of the same repo) are sent to the prompt and checked in validate; test "validate drops text pending in another proposal for the same repo (AC9)"
+- ✓ **AC10**: A retro item "Proposed nothing." with meta.proposed 0 is added and no ticket is opened; debug.js retroCard shows it; test "empty changes → retro item \"Proposed nothing.\", no ticket (AC10)"
+- ✓ **AC11**: Reject route → proposal_rejected and worktree removed; test "reject → proposal_rejected, files unchanged (AC11)"
+- ✓ **AC12**: Revise route → proposing, ask with feedback, new pending proposal item, back to proposal_review; test "revise with \"drop change 2\" …(AC12)"
+- ✓ **AC13**: Approve → applyChanges in the worktree, done, ship afterDone → PR; ship.ts prBody uses retro prNote (evidence included); test "approve on GitHub repo … (AC13)" checks the branch diff is CLAUDE.md only and main is unchanged. The audit trail goes into the PR too, as the plan flagged.
+- ✓ **AC14**: Approve leaves the status done (Merge button), nothing merged; test "approve on local repo → status done, base unchanged until ship() (AC14)"
+- ✓ **AC15**: redact is applied in renderRecord and to every validated field; test "redact: token in CI log absent from prompt record and from proposal (AC15)"
+- ✓ **AC16**: The catch in retroFor adds an error item with meta.retro and leaves the status alone; debug.js retroCard lists it; test "query throws → source stays merged … (AC16)"
+- ✓ **AC17**: allowedTarget rejects ~, absolute, .., backslash and anything not CLAUDE.md, an imported file or an existing skill file; applyChanges rechecks the path; validate test covers src/x.ts, ~/.claude/CLAUDE.md, ../x, /etc/x and .claude/settings.json
+
+### Planned tests
+
+- ✓ **frictionOf: clean record → []**: test/features/retro/retro.test.ts
+- ✓ **frictionOf: review finding, failed check, ci/comments/conflict runs, answered question, sent-back spec, follow-up → one signal each**: retro.test.ts: an exact kind list also shows that approvals, the first prompt, the pending question and non-run ship items are not signals
+- ✓ **merged with friction starts one retro**: retro.test.ts (AC1)
+- ✓ **merged without friction: no query, no cost, no ticket**: retro.test.ts (AC2)
+- ✓ **RETRO=off: no query on merge**: retro.test.ts (AC3)
+- ✓ **pr_closed / cancelled: no retro**: retro.test.ts (AC4)
+- ✓ **merged proposal ticket: no retro**: retro.test.ts (AC5)
+- ✓ **CI-fix evidence shown with file, text, reason, CI ref**: retro.test.ts "CI-fix evidence shown … (AC6) and cost is logged (R21)"
+- ✓ **validate drops: >3, disallowed file, no evidence, unknown ref, new skill dir**: retro.test.ts (AC7, AC17)
+- ✓ **validate drops text already in CLAUDE.md**: retro.test.ts (AC8)
+- ✓ **validate drops text pending in another proposal for the same repo**: retro.test.ts (AC9): end-to-end through a second merge
+- ✓ **empty changes → retro item "Proposed nothing.", no ticket**: retro.test.ts (AC10)
+- ✓ **reject → proposal_rejected, worktree files unchanged**: retro.test.ts (AC11)
+- ✓ **revise with "drop change 2" → new proposal item without it, back in proposal_review**: retro.test.ts (AC12)
+- ✓ **approve on GitHub repo → only instruction files changed in the worktree diff, PR body contains evidence, base branch unchanged**: retro.test.ts (AC13). The wait loop has a precedence bug (see finding).
+- ✓ **approve on local repo → status done, base branch unchanged until ship()**: retro.test.ts (AC14)
+- ✓ **redact: token in CI log absent from prompt record and from proposal**: retro.test.ts (AC15)
+- ✓ **query throws → source stays merged, error item with meta.retro, no proposal**: retro.test.ts (AC16)
+- ✓ **cost of retro logged to spentSince**: Folded into the AC6 test: `s.store.spentSince(0) >= 0.02`
+- ✓ **no CLAUDE.md → append creates it**: retro.test.ts "no CLAUDE.md → append creates it (R19)"
+
+### Blocking
+
+- **The proposal and its buttons are missing from the Now screen, which is where the ticket opens** (`public/js/features/retro.js`): In the current drawer (public/js/core/drawer.js), a ticket always opens on Now. Decisions are shown there through registerNow; for example, gates.js docNow renders the spec with Approve and Send back in #now-bar. History no longer pins cards with the `decision` class. retro.js copied the old gates pattern: it calls registerItem("proposal") and adds `decision`, but never calls registerNow("proposal_review", …). As a result, clicking a proposal in Needs you shows only the generic "Your turn: Approve proposal" with an empty body. The proposal text and the Approve, Send back and Reject buttons are only under History. That is not 'the way a spec is shown' (R13), and it departs from plan step 8, which says to model the pinned decision on gates.js. Fix: register a Now screen for proposal_review that renders the latest proposal item's Markdown, with the feedback box and the three buttons in `bar`. Optionally also register one for `proposing`, using activityNow or a short line.
+
+### Suggestions
+
+- **A wait loop in the AC13 test can spin forever** (`test/features/retro/retro.test.ts`): `for (let i = 0; i < 100 && status === "shipping" || status === "done"; i++)` parses as `(i < 100 && shipping) || done`. If the ticket stays in `done`, for example because afterDone never opens the PR, the loop never ends and the test hangs instead of failing. Add parentheses: `i < 100 && (status === "shipping" || status === "done")`.
+- **The evidence-ref check accepts very short refs** (`src/features/retro/index.ts`): validate keeps evidence when either ref is a prefix of the other (`s.ref.startsWith(e.ref)`). A ref like "C" or "r" therefore matches "CI failure on abc123" or "review round 1 finding 1", which weakens R8 ('names the record entries'). Matching only `e.ref.startsWith(s.ref)` would be stricter, as would requiring the full signal ref to appear.
+- **The reason is not held to one line** (`src/features/retro/index.ts`): R13 asks for a one-line reason. validate trims the reason but does not collapse newlines or cap its length, so a multi-line reason would be shown as is. Replacing newlines with spaces, or dropping or truncating long reasons, would enforce it.
+
+## Round 2: passed
+
+2026-12-13 21:59:46 UTC · strong (high), opus
+
+The retro feature does what the spec and plan ask. A merge with friction makes one redacted model call. The proposal is validated (allowed targets, evidence, length, dedup against existing and pending text, at most 3 changes) and arrives as a Needs-you ticket with Approve / Send back / Reject. Approving writes exactly the approved changes on the ticket's own branch, then ships it the normal way. Every acceptance criterion has code and a test behind it. The one departure from the plan (proposal tickets use phase "build", not "retro") is deliberate and has its own test. What's left are robustness suggestions; none of them blocks.
+
+### Acceptance criteria
+
+- ✓ **AC1**: retro on.status starts retroFor on "merged" when enabled (src/features/retro/index.ts); frictionOf maps each review finding to a signal; test "merged with friction starts one retro (AC1)"
+- ✓ **AC2**: retroFor returns before any query when frictionOf is empty; test "merged without friction: no query, no cost, no ticket (AC2)" checks prompts, costUsd and proposals
+- ✓ **AC3**: on.status checks s.enabled; app.ts sets enabled from RETRO and rejects values other than on/off; test "RETRO=off: no query on merge (AC3)"
+- ✓ **AC4**: Only st === "merged" triggers; test "pr_closed / cancelled: no retro (AC4)" also covers failed and interrupted
+- ✓ **AC5**: on.status skips tickets that have a retro_proposal row; test "merged proposal ticket: no retro (AC5)"
+- ✓ **AC6**: renderProposal shows `### N. file (action)`, the reason, the fenced text and an Evidence list; the CI signal ref is `CI failure on <sha>` and renderRecord adds what came next; test "CI-fix evidence shown with file, text, reason, CI ref (AC6)"
+- ✓ **AC7**: validate keeps at most MAX_CHANGES=3 and drops changes that fail allowedTarget or have no evidence matching a signal ref; test "validate drops: >3, disallowed file, no evidence, unknown ref, new skill dir"
+- ✓ **AC8**: validate drops text whose normalized form is contained in the existing instruction files; test "validate drops text already in CLAUDE.md (AC8)"
+- ✓ **AC9**: pendingTexts reads proposals in proposal_review/proposing for the same repo; they go into the prompt under "do not repeat these" and validate filters them; test "validate drops text pending in another proposal for the same repo (AC9)"
+- ✓ **AC10**: A retro item "Proposed nothing." is added and no ticket is opened when changes is empty; debug.js retroCard shows it; test "empty changes → retro item..."
+- ✓ **AC11**: The reject branch of POST /api/tickets/:id/proposal sets proposal_rejected and removes the worktree; test "reject → proposal_rejected, files unchanged (AC11)"
+- ✓ **AC12**: revise() reruns ask with {previous, note}, validates, adds a new pending proposal item and returns to proposal_review; test "revise with \"drop change 2\"..."
+- ✓ **AC13**: approve runs applyChanges, sets done, then ship.afterDone opens the PR; ship.ts prBody uses retro prNote with the evidence; test "approve on GitHub repo..." checks diff = CLAUDE.md only, evidence in the body and main unchanged
+- ✓ **AC14**: afterDone does nothing for non-GitHub repos, so the ticket rests in done (Merge button in ship.js); test "approve on local repo..." checks status done and the base checkout unchanged
+- ✓ **AC15**: renderRecord redacts the whole record; validate redacts text, find, reason and quotes; test "redact: token in CI log absent from prompt record and from proposal (AC15)"
+- ✓ **AC16**: retroFor's catch adds an error item with meta.retro and leaves the status alone; debug.js retroCard shows it; test "query throws → source stays merged..."
+- ✓ **AC17**: allowedTarget rejects ~, absolute, .., backslash and any file that isn't CLAUDE.md, an import or an existing skill file; the validate test covers ~/.claude/CLAUDE.md, src/x.ts and .claude/settings.json
+
+### Planned tests
+
+- ✓ **frictionOf: clean record → []**: test/features/retro/retro.test.ts
+- ✓ **frictionOf: review finding, failed check, ci/comments/conflict runs, answered question, sent-back spec, follow-up → one signal each**: retro.test.ts; also checks that the first prompt, the approvals, the pending question and the non-run ship item are not signals
+- ✓ **merged with friction starts one retro**: retro.test.ts (AC1)
+- ✓ **merged without friction: no query, no cost, no ticket**: retro.test.ts (AC2)
+- ✓ **RETRO=off: no query on merge**: retro.test.ts (AC3)
+- ✓ **pr_closed / cancelled: no retro**: retro.test.ts (AC4)
+- ✓ **merged proposal ticket: no retro**: retro.test.ts (AC5)
+- ✓ **CI-fix evidence shown with file, text, reason, CI ref**: retro.test.ts "CI-fix evidence ... (AC6) and cost is logged (R21)"
+- ✓ **validate drops: >3, disallowed file, no evidence, unknown ref, new skill dir**: retro.test.ts (AC7, AC17), including ~/.claude/CLAUDE.md, src/x.ts, ../x and .claude/skills/new
+- ✓ **validate drops text already in CLAUDE.md**: retro.test.ts (AC8)
+- ✓ **validate drops text pending in another proposal for the same repo**: retro.test.ts (AC9), as an integration test through two merges
+- ✓ **empty changes → retro item "Proposed nothing.", no ticket**: retro.test.ts (AC10)
+- ✓ **reject → proposal_rejected, worktree files unchanged**: retro.test.ts (AC11)
+- ✓ **revise with "drop change 2" → new proposal item without it, back in proposal_review**: retro.test.ts (AC12)
+- ✓ **approve on GitHub repo → only instruction files changed in the worktree diff, PR body contains evidence, base branch unchanged**: retro.test.ts (AC13); its wait loop has a precedence bug (see findings)
+- ✓ **approve on local repo → status done, base branch unchanged until ship()**: retro.test.ts (AC14): status done, base CLAUDE.md unchanged, worktree changed
+- ✓ **redact: token in CI log absent from prompt record and from proposal**: retro.test.ts (AC15)
+- ✓ **query throws → source stays merged, error item with meta.retro, no proposal**: retro.test.ts (AC16)
+- ✓ **cost of retro logged to spentSince**: Folded into the AC6 test: assert s.store.spentSince(0) >= 0.02
+- ✓ **no CLAUDE.md → append creates it**: retro.test.ts "no CLAUDE.md → append creates it (R19)"
+
+### Suggestions
+
+- **applyChanges follows symlinks, so an instruction file linked outside the repo would be written through** (`src/features/retro/index.ts`): applyChanges calls fs.readFileSync/fs.writeFileSync on path.join(worktree, file). If a repo's CLAUDE.md (or an imported file) is a symlink to something outside the worktree, for example the user's ~/.claude/CLAUDE.md, an approved append would write through the link. That would break R6/AC17. The case is rare but cheap to rule out: lstat the target, or check that fs.realpathSync of its parent stays inside the worktree, and refuse otherwise.
+- **Evidence ref matching works in both directions, so very short refs pass** (`src/features/retro/index.ts`): validate keeps an evidence entry when e.ref starts with a signal ref OR a signal ref starts with e.ref. A ref like "c" or "CI" then matches "check (fix round 1)", "conflict resolution" or "CI failure on …", which weakens R8's "names the record entries". Matching one way only (e.ref.startsWith(signal.ref)) or requiring a minimum length would keep the rule strict.
+- **renderProposal uses a fixed ``` fence instead of core/markdown's fenced()** (`src/features/retro/prompts.ts`): If a proposed text or find string contains ``` (for example a command example in a skill), the fixed fence closes early and the proposal renders wrong on the ticket and in the PR body. src/core/markdown.ts already exports fenced() for agent output; the same applies to the instruction files in retroPrompt.
+- **Lab-generated user items such as "Continue: build" count as follow-up friction** (`src/features/retro/record.ts`): frictionOf leaves out only the first user item, items starting with "Approved the ", and sent-back feedback. The runner's continueHeld adds a `user` item "Continue: <label>" after the cost cap, and that becomes a follow-up signal, so a retro runs (and costs money) for a ticket whose only "friction" was a cost-cap continue. Consider leaving those out too.
+- **The AC13 wait loop can hang instead of failing** (`test/features/retro/retro.test.ts`): `for (let i = 0; i < 100 && status === "shipping" || status === "done"; i++)` parses as `(i < 100 && shipping) || done`. If afterDone ever fails to ship, so the ticket stays "done", the loop never ends and the test hangs rather than failing. Bracket the status check: `i < 100 && (… === "shipping" || … === "done")`.
+- **The diff carries many changes unrelated to the retro; confirm the base**: Besides the retro, the diff includes the Now/History drawer redesign, the MAX_TICKET_USD cost cap, `npm run link`, `gh run view` branch lookups, tableCell, the checks retry route and docs for all of these. The retro UI relies on registerNow/activityNow, so these probably came from main after the plan was written. If so the diff base is just stale; if not, they are out of scope for this ticket.
