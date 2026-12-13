@@ -1,4 +1,3 @@
-import { renderBoard } from "../../core/board.js";
 import { $, api, el, report } from "../../core/dom.js";
 import { repoName, state } from "../../core/state.js";
 import { loadForms } from "./forms.js";
@@ -15,10 +14,6 @@ function renderRepos(selected) {
   f.repo.replaceChildren(el("option", { value: "", disabled: true }, state.repos.length ? "Choose a repository" : "No repositories yet"), ...state.repos.map(opt), el("option", { value: ADD }, "Add a repo…"));
   f.repo.value = state.repos.some((r) => r.path === selected) ? selected : "";
   current = f.repo.value;
-  const filter = $("repo-filter");
-  const shown = filter.value;
-  filter.replaceChildren(el("option", { value: "" }, "All repositories"), ...state.repos.map(opt));
-  filter.value = shown;
 }
 
 async function fetchRepos(selected) {
@@ -104,5 +99,3 @@ $("clone").onclick = async () => {
     button.textContent = "Add";
   }
 };
-
-$("repo-filter").onchange = () => renderBoard();

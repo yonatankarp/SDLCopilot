@@ -6,85 +6,164 @@ import { repoName, state, status } from "./state.js";
 /** The status table's label, in its colour. */
 export const pill = (t) => el("span", { className: `pill tone-${status(t).tone ?? "neutral"}` }, status(t).label ?? t.status);
 
-// spec → plan → build → review → ship: done, current, still to come. The phases, then the steps statuses add
-// after them (ship), as the server lists them.
+// spec → plan → build → review → ship: the phases, then the steps statuses add after them (ship), as the server lists them.
 const allSteps = () => [...new Set([...state.phases, ...Object.values(state.statuses).map((s) => s.step).filter((s) => s && s !== "finished")])];
 const stepOf = (t, all) => (status(t).step === "finished" ? all.length : all.indexOf(status(t).step ?? t.phase));
-export function steps(t) {
-  const all = allSteps();
-  const now = stepOf(t, all);
-  return el("span", { className: `steps tone-${status(t).tone}`, title: `Step: ${all[now] ?? "finished"}`, ariaHidden: "true" },
-    ...all.map((_, i) => el("i", { className: i < now ? "done" : i === now ? "now" : "" })));
-}
 
+/** How long ago, in plain words. */
 export const ago = (ts) => {
-  const m = Math.round((Date.now() - ts) / 60_000);
-  return m < 1 ? "now" : m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
+  const m = Math.floor((Date.now() - ts) / 60_000);
+  return m < 1 ? "just now" : m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h` : `${Math.floor(m / 1440)} d`;
 };
 
-// Lanes you folded stay folded across reloads.
-const folded = new Set(JSON.parse(localStorage.getItem("folded-lanes") ?? "[]"));
-const fold = (repo) => {
-  folded.has(repo) ? folded.delete(repo) : folded.add(repo);
-  localStorage.setItem("folded-lanes", JSON.stringify([...folded]));
-  renderBoard();
-};
+// The home screen's four sections: every status column belongs to one.
+const SECTIONS = { "Needs you": "needs", Queued: "working", Running: "working", "In review": "github", Done: "done", Stopped: "stopped" };
+const sectionOf = (t) => SECTIONS[status(t).column];
 
-/** Who acts next, from the column the ticket is in. */
-export function nextActor(t) {
-  const column = status(t).column;
-  if (column === "Needs you") return "Next: you";
-  if (column === "Queued" || column === "Running") return "Next: the lab";
-  if (column === "In review") return "Next: GitHub review";
-  return "";
+let showAll = false;
+let showStopped = false;
+
+/** The repo the filter shows: "" for all, also when the remembered one has no tickets any more. */
+function filterRepo() {
+  const saved = localStorage.getItem("repo-filter") ?? "";
+  return [...state.tickets.values()].some((t) => t.repo === saved) ? saved : "";
 }
 
-function card(t) {
-  const c = el(
-    "div",
-    { className: `card${t.id === state.selectedId ? " selected" : ""}`, tabIndex: 0, role: "button" },
-    el("div", {}, pill(t)),
-    el("div", { className: "title" }, t.title),
-    ...(nextActor(t) ? [el("div", { className: "next" }, nextActor(t))] : []),
-    el("div", { className: "meta" }, steps(t), ago(t.createdAt), el("span", { className: "cost" }, money(t.costUsd))),
-  );
-  c.onclick = () => select(t.id);
-  c.onkeydown = (e) => {
-    if (e.key === "Enter") select(t.id); // a block body: returning false would cancel every other key (Tab)
+/** Local Monday 00:00. */
+function weekStart() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d.getTime();
+}
+const midnight = () => new Date().setHours(0, 0, 0, 0);
+
+function renderHeader() {
+  const all = [...state.tickets.values()];
+  const current = filterRepo();
+  const repos = [...new Set(all.map((t) => t.repo))].sort((a, b) => repoName(a).localeCompare(repoName(b)));
+  const segment = (repo, label) => {
+    const b = el("button", { type: "button", title: repo || "All repositories", ariaPressed: String(repo === current) }, label);
+    b.onclick = () => {
+      localStorage.setItem("repo-filter", repo);
+      renderBoard();
+    };
+    return b;
   };
+  $("repo-filter").replaceChildren(segment("", "All"), ...repos.map((r) => segment(r, repoName(r))));
+  const running = all.filter((t) => status(t).column === "Running").length;
+  $("today").textContent = `${running} running · ${money(state.spentToday)} today`;
+}
+
+/** A ticket's row: title (the keyboard target), its line, and extras. The row itself opens the ticket on click. */
+function row(t, ...parts) {
+  const r = el("div", { className: `row${t.id === state.selectedId ? " selected" : ""}` }, ...parts);
+  r.onclick = () => select(t.id);
+  return r;
+}
+const title = (t) => el("button", { type: "button", className: "row-title" }, t.title);
+const line = (text) => el("div", { className: "line" }, text);
+
+function needsRow(t) {
+  const parts = [repoName(t.repo), t.issue ? `#${t.issue.number}` : null, t.summary?.line ?? status(t).label, `waiting ${ago(t.statusSince)}`];
+  const act = el("button", { type: "button", className: "primary action" }, t.summary?.action ?? "Open");
+  act.onclick = (e) => {
+    e.stopPropagation();
+    select(t.id, { decision: true, tab: t.summary?.tab });
+  };
+  return row(t, el("span", { className: `dot tone-${status(t).tone ?? "neutral"}`, ariaHidden: "true" }), title(t), line(parts.filter(Boolean).join(" · ")), act);
+}
+
+function workingRow(t) {
+  const all = allSteps();
+  const i = stepOf(t, all);
+  const queued = status(t).column === "Queued";
+  const phase = (t.summary?.phase ?? status(t).label) + (!queued && i >= 0 ? ` · step ${i + 1} of ${all.length}` : "");
+  return row(t, title(t), line(repoName(t.repo)),
+    el("div", { className: "phase" }, phase, el("progress", { className: "thin", max: all.length, value: queued || i < 0 ? 0 : i + 1, ariaHidden: "true" })),
+    el("span", { className: "when" }, ago(t.statusSince)));
+}
+
+function githubRow(t) {
+  const pr = /\/pull\/(\d+)/.exec(t.prUrl ?? "");
+  return row(t, title(t), line([pr ? `#${pr[1]}` : null, t.summary?.line ?? status(t).label].filter(Boolean).join(" · ")),
+    el("span", { className: "when" }, `opened ${ago(t.prOpenedAt ?? t.statusSince)}`));
+}
+
+function chip(t) {
+  const c = el("button", { type: "button", className: `chip${sectionOf(t) === "stopped" ? " stopped" : ""}${t.id === state.selectedId ? " selected" : ""}` },
+    t.title, el("span", { className: "cost" }, money(t.costUsd)));
+  c.onclick = () => select(t.id);
   return c;
 }
 
-/** The status columns across, one swimlane per repo (like a Jira board's swimlanes by project). */
+const section = (name, heading, ...body) => el("section", { className: "inbox-section", ariaLabel: name }, el("h2", {}, name, ...heading), ...body);
+
+function doneSection(finished) {
+  const done = finished.filter((t) => sectionOf(t) === "done");
+  const stopped = finished.filter((t) => sectionOf(t) === "stopped");
+  const heading = [el("span", { className: "count" }, `${done.length} done`)];
+  if (stopped.length) {
+    const b = el("button", { type: "button", className: "link", ariaExpanded: String(showStopped) }, `${stopped.length} stopped`);
+    b.onclick = () => {
+      showStopped = !showStopped;
+      renderBoard();
+    };
+    heading.push(" · ", b);
+  }
+  const shown = [...(showAll ? done : done.slice(0, 8)), ...(showAll || showStopped ? stopped : [])];
+  const body = [el("div", { className: "chips" }, ...shown.map(chip))];
+  if (done.length > 8 || stopped.length) {
+    const t = el("button", { type: "button", className: "link" }, showAll ? "Show less" : "Show all");
+    t.onclick = () => {
+      showAll = !showAll;
+      renderBoard();
+    };
+    body.push(t);
+  }
+  return section("Done this week", heading, ...body);
+}
+
+/** One column: Needs you, Working on it, On GitHub, Done this week. */
 export function renderBoard() {
-  const board = $("board");
-  const only = $("repo-filter").value; // "": every repo
-  const sorted = [...state.tickets.values()].filter((t) => !only || t.repo === only).sort((a, b) => b.createdAt - a.createdAt);
-  const colClass = (name) => `col${name === "Needs you" ? " col-needs" : ""}`;
-  const count = (n) => el("span", { className: "count" }, n || "");
-  // The column titles once, at the top, with each column's total.
-  const head = el("div", { className: "lane-row board-head" },
-    ...state.columns.map((name) => el("h2", { className: colClass(name) }, name, count(sorted.filter((t) => status(t).column === name).length))));
-  const repos = [...new Set(sorted.map((t) => t.repo))].sort((a, b) => repoName(a).localeCompare(repoName(b)));
-  const lanes = repos.map((repo) => {
-    const mine = sorted.filter((t) => t.repo === repo);
-    const open = !folded.has(repo);
-    const waiting = mine.filter((t) => status(t).column === "Needs you").length;
-    const toggle = el("button", { className: "lane-toggle", type: "button", ariaExpanded: String(open), title: repo },
-      el("span", { className: "chevron", ariaHidden: "true" }, "▸"), repoName(repo), count(mine.length),
-      waiting ? el("span", { className: "lane-needs" }, `${waiting} need${waiting === 1 ? "s" : ""} you`) : "");
-    toggle.onclick = () => fold(repo);
-    const lane = el("section", { className: "lane", ariaLabel: repoName(repo) }, el("h3", {}, toggle));
-    if (open) {
-      lane.append(el("div", { className: "lane-row" }, ...state.columns.map((name) => {
-        const here = mine.filter((t) => status(t).column === name);
-        return el("div", { className: colClass(name), role: "group", ariaLabel: `${name}: ${here.length}` }, ...here.map(card));
-      })));
-    }
-    return lane;
-  });
-  board.replaceChildren(head, ...(lanes.length ? lanes : [el("div", { className: "empty" }, "No tickets yet. Start one with New ticket.")]));
+  renderHeader();
+  const only = filterRepo();
+  const mine = [...state.tickets.values()].filter((t) => !only || t.repo === only);
+  const of = (name) => mine.filter((t) => sectionOf(t) === name).sort((a, b) => a.statusSince - b.statusSince);
+  const needs = of("needs");
+  const working = of("working");
+  const github = of("github");
+  const since = weekStart();
+  const finished = mine.filter((t) => ["done", "stopped"].includes(sectionOf(t)) && t.statusSince >= since).sort((a, b) => b.statusSince - a.statusSince);
+  const sections = [];
+  if (!state.tickets.size) {
+    sections.push(el("p", { className: "calm" }, "No tickets yet. Start one with New ticket."));
+  } else {
+    const tone = needs.some((t) => status(t).tone === "danger") ? "danger" : "attention";
+    sections.push(needs.length
+      ? section("Needs you", [el("span", { className: `count tone-${tone}` }, needs.length)], ...needs.map(needsRow))
+      : section("Needs you", [], el("p", { className: "calm" }, "Nothing needs you")));
+    if (working.length) sections.push(section("Working on it", [], ...working.map(workingRow)));
+    if (github.length) sections.push(section("On GitHub", [], ...github.map(githubRow)));
+    if (finished.length) sections.push(doneSection(finished));
+  }
+  $("board").replaceChildren(...sections);
   updateTitle(); // all repos, whatever the filter shows
+}
+
+let spendLoading = false;
+/** What the agent cost since local midnight, across every ticket. */
+export async function loadSpend() {
+  if (spendLoading) return;
+  spendLoading = true;
+  try {
+    state.spentToday = (await api("GET", `/api/spend?since=${midnight()}`)).usd;
+    renderHeader();
+  } catch (err) {
+    console.error(err);
+  } finally {
+    spendLoading = false;
+  }
 }
 
 export async function loadTickets() {
@@ -92,4 +171,11 @@ export async function loadTickets() {
   state.tickets.clear();
   for (const t of data.tickets) state.tickets.set(t.id, t);
   renderBoard();
+  loadSpend();
 }
+
+// Waiting and running times move on: redraw at least once a minute.
+setInterval(() => {
+  renderBoard();
+  loadSpend();
+}, 60_000);

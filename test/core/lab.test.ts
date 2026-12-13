@@ -15,7 +15,7 @@ const once: QueryFn = () => (async function* () { yield result(); })();
 
 function ticket(id: string, phase = "build"): Ticket {
   const model = { tier: "balanced" as const, effort: "medium" as const, model: "sonnet" };
-  return { id, repo: "/r", title: "t", prompt: "p", models: { build: model, triage: model }, status: "queued", phase, branch: "b", worktree: "/w", sessionId: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 };
+  return { id, repo: "/r", title: "t", prompt: "p", models: { build: model, triage: model }, status: "queued", phase, branch: "b", worktree: "/w", sessionId: null, costUsd: 0, priorCostUsd: 0, createdAt: 0, statusSince: 0 };
 }
 
 const settledAs = (events: EventEmitter, status: string) =>
