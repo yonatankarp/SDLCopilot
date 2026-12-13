@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxlwtc04-7693` |
-| Rounds | 4 |
+| Rounds | 5 |
 
 ## Round 1: passed
 
@@ -146,3 +146,39 @@ The fix in `public/js/features/issues.js` matches the plan exactly. It adds a `p
 
 - **The diff carries much more than this fix**: Besides issues.js and the new tests in lab.spec.ts, the diff includes the Now/History drawer, `npm run link`, the `gh run view` permission lookup, ship hold/CI, `markInterrupted` returning ids, doc edits and more, none of which the plan mentions. It's likely the diff was taken against an older base and these changes come from other PRs already on `main`. Before merging, confirm that this branch adds only issues.js and the `an issue that loads late` tests, so unrelated changes don't ride along unreviewed.
 - **The existing test couldn't be compared with main** (`test/e2e/lab.spec.ts`): The test 'unlinking an issue keeps the text, and a new form unlinks it' (line 335) has the same steps as the spec describes and no waits. The diff was cut off before this part of the file, though, so I couldn't confirm it's byte-for-byte the same as on `main`. A quick `git diff main -- test/e2e/lab.spec.ts` would settle AC1's 'steps unchanged' condition.
+
+## Round 1: passed
+
+2026-12-13 18:23:36 UTC · strong (high), opus
+
+The fix in public/js/features/issues.js follows the plan exactly. There is a `pick` counter, `unlink()` bumps it, and the list click handler captures `mine = ++pick` and returns early on success and on failure once the pick is no longer current. Every way of cancelling (form picker, repo change, reset, another pick) goes through `unlink()` or `++pick`, and closing the dialog doesn't touch the counter. The seven "an issue that loads late" e2e tests and the `holdIssue` helper match the plan step by step, and the existing flaky test is unchanged with no waits. I found nothing blocking. The 30-run and full-suite results (AC1, AC9) can only be confirmed by running Playwright, and nothing in the review shows such a run.
+
+### Acceptance criteria
+
+- ✓ **AC1**: The test "unlinking an issue keeps the text, and a new form unlinks it" (lab.spec.ts:335) keeps its steps with no waits added. The fix (issues.js `if (mine !== pick) return` after the await, plus `pick++` in unlink) means a Feature click before #5 arrives discards the late pick. The 30-run result itself isn't shown.
+- ✓ **AC2**: The `$("pick")` click listener calls unlink() (pick++), and the stale success returns before setting issue.value, the chip or the prefill. Covered by the test "a form chosen meanwhile keeps it unlinked and your text".
+- ✓ **AC3**: The f.repo change listener calls unlink() and then load(). Covered by the test "a repo chosen meanwhile keeps it unlinked".
+- ✓ **AC4**: `f.addEventListener("reset", unlink)` cancels the pick. Covered by "a ticket created meanwhile: the next one starts clean", which checks the POST has no issue and the reopened dialog is clean.
+- ✓ **AC5**: `const mine = ++pick` on each list click, so only the last pick can link. Covered by "of two picks, the last one wins whatever order they land in" (B lands first, then A is released; chip, title and issueInput all show 6).
+- ✓ **AC6**: `if (mine !== pick) return;` is the first line of the catch block. Covered by "a pick taken back that fails says nothing" (alerts equal [] and Feature stays pressed).
+- ✓ **AC7**: For a current pick, the catch block still calls unlink() and report(err). Covered by "the current pick failing unlinks and says why".
+- ✓ **AC8**: Closing doesn't touch pick, and load() keeps issue.value (link and chip are set from it). Covered by "closing the dialog meanwhile keeps the pick".
+- ✓ **AC9**: The fix only adds guards in issues.js, and the paths with no pending pick behave as before. No full e2e run is shown.
+- ✓ **AC10**: holdIssue() holds the route on a promise until release() and waits on requestfinished plus one setTimeout(0) round trip, with no sleeps. Test 1 covers AC2.
+
+### Planned tests
+
+- ✓ **holdIssue helper**: lab.spec.ts:49, matching the plan's code.
+- ✓ **existing test "unlinking an issue keeps the text, and a new form unlinks it" unchanged**: lab.spec.ts:335-363: the steps match the spec, and no waits were added.
+- ✓ **a form chosen meanwhile keeps it unlinked and your text**: lab.spec.ts:374, with all the checks the plan lists.
+- ✓ **a repo chosen meanwhile keeps it unlinked**: lab.spec.ts:392: Promise.all with the /api/issues? response and selectOption "demo".
+- ✓ **a ticket created meanwhile: the next one starts clean**: lab.spec.ts:408
+- ✓ **of two picks, the last one wins whatever order they land in**: lab.spec.ts:432: the list and #6 routes are set up as planned.
+- ✓ **a pick taken back that fails says nothing**: lab.spec.ts:456
+- ✓ **the current pick failing unlinks and says why**: lab.spec.ts:473
+- ✓ **closing the dialog meanwhile keeps the pick**: lab.spec.ts:487
+
+### Suggestions
+
+- **The diff has a lot of work that isn't this ticket's**: Besides issues.js and the new e2e tests, the diff changes much more: the drawer's Now/History redesign, `npm run link` and the new token handling, the gh run view lookup, ship hold/CI, the checks retry route, the restart relabel, plus edits to many other e2e tests (for example "Request changes" renamed to "Send back"). The plan says only issues.js and lab.spec.ts change. This is probably a stale diff base rather than work done on this branch, but check that the branch carries only the issue-pick fix before it counts as done.
+- **AC1 and AC9 still need a real run** (`test/e2e/lab.spec.ts`): The fix closes the race the existing test hits: clicking Feature before #5 arrives now discards the late pick. Even so, the spec's evidence for AC1 is 30 runs in a row, and for AC9 a full `npm run e2e`. Neither can run in the sandbox (no Chromium). Run `npx playwright test --project=lab -g "unlinking an issue" --repeat-each=30`, `-g "loads late" --repeat-each=10` and `npm run e2e` locally or in CI before merging.
