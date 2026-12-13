@@ -5,6 +5,7 @@
 | 1 | 2026-12-13 18:24:19 UTC | build | passed | 0 | 32.0s |
 | 2 | 2026-12-13 18:31:43 UTC | build | passed | 0 | 29.0s |
 | 3 | 2026-12-13 18:36:18 UTC | build | passed | 0 | 29.7s |
+| 4 | 2026-12-13 18:42:24 UTC | build | passed | 0 | 38.2s |
 
 ## Run 1
 
@@ -626,6 +627,210 @@ End of the output:
 ℹ skipped 10
 ℹ todo 0
 ℹ duration_ms 29173.684
+
+> sdlcopilot@0.1.0 check
+> tsc
+
+````
+
+## Run 4
+
+Command: `npm test && npm run check`
+
+End of the output:
+
+````
+eeOf: changes with tracked and new files, not with ignored ones or the agent's index (901.937833ms)
+✔ treeOf: a same-size edit in the index's own second still counts (racy git) (657.485833ms)
+✔ treeOf: a same-size edit in the index's own second counts (racily clean) (784.884542ms)
+✔ treeOf: leaves the agent's index alone (481.459167ms)
+✔ treeOf: works without an index and always cleans up (213.827292ms)
+✔ a fix round that changes no files stops the rounds: it would fail the same way (474.99825ms)
+✔ a fix round that changes a file gets another round (554.782959ms)
+✔ an unknown fingerprint (not a repo) never stops the rounds (20.830542ms)
+✔ after the rounds stop, your message gets a fix round even if nothing changed: you may have fixed the environment (810.878459ms)
+✔ retry runs the agreed checks again without an agent run: a pass moves on (13.916375ms)
+✔ a retry that fails again returns to checks_failed with the new output (6.863125ms)
+✔ retry is refused unless the checks failed (1.104375ms)
+✔ cancelling a retry ends the ticket as cancelled (38.202583ms)
+✔ checks_failed summary counts consecutive failures and detects the same error (1.299875ms)
+✔ each OS gets the policy it can enforce: per command, or (Windows) granted at start (0.820916ms)
+✔ parentFolders: every folder above the grants, once, drive root left out (0.113917ms)
+﹣ a check runs in the worktree and reports exit code and output (0.047792ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-24441-0.sock
+
+﹣ reads: worktree and toolchains yes, the rest of home no (0.037416ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-24441-0.sock
+
+﹣ writes: worktree and check home yes, elsewhere no (0.036708ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-24441-0.sock
+
+﹣ network: loopback for the check's own processes yes, outside no (0.034167ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-24441-0.sock
+
+﹣ no Unix sockets in home (Docker's lives there), even with network on (0.052625ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-24441-0.sock
+
+﹣ a check that runs too long is killed, with what it started (0.033166ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-24441-0.sock
+
+﹣ cancelling the ticket kills the check (0.041333ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-24441-0.sock
+
+﹣ checks get a private HOME and none of your other env vars (0.070833ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-24441-0.sock
+
+﹣ the lab's data folder stays unreadable even outside home: lab.db, other tickets' worktrees (0.044292ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-24441-0.sock
+
+✔ toolchainDirs: the top folder in home of each PATH entry, never home itself (0.202375ms)
+﹣ Ctrl+C and kill still stop a process that started the sandbox (0.038958ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-24441-0.sock
+
+✔ changesTest: test folders and the usual test names, case-sensitive; only Edit and Write (2.016125ms)
+✔ changesTest: a fix may create a new test file (the test a review says is missing), not rewrite or edit one (0.556958ms)
+✔ treeOf: a same-size edit in the index's second counts (591.664667ms)
+✔ treeOf: a repo with no commits and no index (420.362208ms)
+✔ importPath: relative to the importing file, never outside the repo (0.46625ms)
+✔ instructions: CLAUDE.md files and their imports at the base commit; mentions in code, e-mails and escapes are not imports (975.641917ms)
+✔ a skill copy keeps only its description and its folder's name: allowed-tools would skip your approval (5.397833ms)
+✔ skills: copied from the base commit as a plugin with their files; a skill added later, or none, gives nothing (854.934167ms)
+✔ readInstructions reports each file's size (386.6055ms)
+✔ the Debug tab's record: one run item (setup, then stats), tool results with how each call was allowed (4.63925ms)
+✔ subagent calls keep their parent (10.481833ms)
+✔ a run records the instruction files it loaded (4.079041ms)
+✔ timeSplit: AC1 split (0.814125ms)
+✔ timeSplit: queued row shown when > 0, current status counts to now (0.582625ms)
+✔ costByPhase: AC2 (3.893417ms)
+✔ askGroups: AC3 (1.539959ms)
+✔ filters: AC4 (2.087334ms)
+✔ filters: AC5 (0.311417ms)
+✔ oneLine: AC6 (0.211875ms)
+✔ outcome: AC7 (0.516375ms)
+✔ checkPasses: AC8 (0.272625ms)
+✔ contextOf: AC9 (0.397667ms)
+✔ buildTree: AC10 (0.144875ms)
+✔ buildTree: AC12 (0.11625ms)
+✔ plan phase: read-only tools, and the final message becomes a plan waiting for review (3.905625ms)
+✔ approving the plan starts the build in a new session, from the plan, on the build model (2.729542ms)
+✔ requesting changes re-runs planning with the feedback, still read-only (2.060541ms)
+✔ cancelling while a plan waits closes the plan (2.947041ms)
+✔ planning returns structured output: the plan and a proposed check command (1.280041ms)
+✔ approving saves the command as edited; the build is checked and passes (13.203833ms)
+✔ approving without a command field keeps the proposed one; an empty one turns checks off (18.668375ms)
+✔ spec first: spec → changes → approved spec → plan (same session) → plan check passes → build (new session), without you (36.618333ms)
+✔ a plan check that finds a gap, or returns no verdict, hands the plan to you (72.254625ms)
+✔ cancelling a spec waiting for review (1.9995ms)
+✔ a plan you sent back comes back to you, not to the plan check (4.72325ms)
+✔ spec_review summary counts the spec's acceptance criteria (0.775666ms)
+✔ plan output stores the task list and plan.md shows it; the check prompt lists tasks from three items (2.082875ms)
+✔ AC3: a five-item plan where no item lists AC3: the check reports it uncovered and the plan waits for you (33.948167ms)
+✔ AC4: a five-item plan where item 2 has no check command: the problem names item 2 and the plan waits for you (33.613625ms)
+✔ a check command with \| keeps the Checks row to two cells (0.60175ms)
+✔ pipes, backslashes and trailing backslashes keep two cells (0.095875ms)
+✔ a multi-line check command stays on one line (0.060291ms)
+✔ no command shows none; a plain command is unchanged (0.056417ms)
+✔ the request: the issue's body, and only the comments of people with write access (1.870667ms)
+✔ getIssue reads what gh returns, with each comment's role (0.767875ms)
+✔ routes: only for repos the lab offers; a repo not on GitHub gets no picker (17.105708ms)
+✔ an issue-form issue's sections; this repo's issue templates are the built-in forms (1.2235ms)
+✔ the lab's built-in forms have no example placeholders (0.34525ms)
+✔ from a form: the appendix has the comments and where they came from, not the body (0.139792ms)
+✔ the issue's label: the step, or that it needs you or stopped; none once merged (0.119583ms)
+✔ a restart: a running ticket's issue says stopped, not building (22.811917ms)
+✔ a restart: a push cut off is ship_failed, and the issue says it needs you (22.304583ms)
+✔ a restart: every status it cuts off is stopped on the issue (25.56375ms)
+✔ a restart leaves the issues of tickets it doesn't move alone (25.144583ms)
+✔ a restart's relabel that fails is logged on its ticket; the others still go (23.311958ms)
+✔ a ticket that moves right after a restart: the issue ends on its latest label (102.600666ms)
+✔ a restart tells no other feature: no status hook, no milestone (24.983958ms)
+✔ unfence: GitHub's ```text fence comes off (0.522125ms)
+✔ unfence: backticks inside stay (0.074334ms)
+✔ unfence: anything but one whole block is left as is (0.087084ms)
+✔ unfence: an empty block is empty (0.054791ms)
+✔ prefillFrom: a Bug-form issue fills the Bug form, Error output without GitHub's fence (0.651292ms)
+✔ prefillFrom: only render fields lose a fence, and only a whole one (0.212458ms)
+✔ prefillFrom: labels match case and spaces aside; checkboxes and dropdowns keep only known options (0.329333ms)
+✔ prefillFrom: no sections, or no form with every label, is no prefill (0.091375ms)
+✔ route: an issue form's issue comes back as the matched form's answers; a plain issue as the request (232.774042ms)
+✔ review.md: each round with its verdict and who reviewed (323.690792ms)
+✔ a passing build is reviewed in a new session, read-only, on the review tier; no blocking findings: done (49.307958ms)
+✔ blocking findings go back to the build's session; a fix may change a test only with your approval; then it waits (103.233125ms)
+✔ a build that changed nothing isn't reviewed; a reviewer without a findings list stops the ticket for you (4.0815ms)
+✔ rowFindings: a criterion or planned test missing or changed blocks, and so does a criterion the review skipped (0.719708ms)
+✔ a review that says 'nothing blocking' in prose still blocks on a missing criterion, and the build gets it to fix (11.607625ms)
+✔ a fix run that leaves something for you stops at Needs you, instead of going round the checks and review again (ticket #67) (15.809959ms)
+✔ a done GitHub ticket ships on its own: commit, push (hooks off), PR against the branch it started from (2610.105125ms)
+✔ never a forced push: if the PR branch moved on GitHub, the ticket waits in ship_failed with git's reason (2331.304875ms)
+✔ nothing ships on its own without a change, without GitHub, or once the ticket moved on (1010.592042ms)
+✔ a merged or closed PR removes the worktree, unless a follow-up started meanwhile (1310.930125ms)
+✔ a closed PR keeps its branch: the work is nowhere else (1107.6835ms)
+✔ Ship on a local repo merges into the branch it started from, only into a clean checkout on that branch (1515.114958ms)
+✔ a merge conflict leaves your checkout as it was (816.276167ms)
+✔ a restart cuts a push off: the ticket can ship again without a new agent run (352.078375ms)
+✔ a ticket from an issue: the PR closes it, and the issue hears when the ticket starts and when the PR opens (1080.058167ms)
+✔ decisions: the agent's latest 'Decided without you' sections, none left out, 'none' skipped (0.52375ms)
+✔ behind its base: the lab merges main in and pushes, without an agent run or the repo's hooks (1348.69975ms)
+✔ after the lab merged a newer main, the change is still only the ticket's, though your checkout is behind (1440.4875ms)
+✔ a conflict with main: the agent resolves the files, the lab commits the merge and pushes (1452.053292ms)
+✔ a resolved conflict is committed before the checks and review: they see the ticket's change, not main's (ticket #68) (1664.830708ms)
+✔ conflict markers left in the files: nothing is committed, the ticket waits for you (1312.178125ms)
+✔ CI failed: a fix run with the failed job's log; once per commit, then it waits for you (1054.200667ms)
+✔ CI still running, or no CI at all: the lab waits and never merges (720.454625ms)
+✔ review comments: only people with write access, not bots, each comment once (1272.145042ms)
+✔ all green: the lab merges that very commit, then removes the worktree and the branch; a draft is held (902.978166ms)
+✔ a merge GitHub refuses (a required review) waits for you; once you merge it on GitHub, it's cleaned up (889.841583ms)
+✔ skipped or neutral checks alone are no CI: the lab doesn't merge on them (859.009ms)
+✔ the lab starts at most maxPrRuns runs for a PR since your last message; then it waits for you (1123.743333ms)
+✔ a conflict with no runs left: the lab undoes the merge, then waits for you (1562.195459ms)
+✔ after the lab undid a conflicted merge, your reply runs on a clean branch; the next poll merges again and the agent resolves it (2392.171791ms)
+✔ a conflict with no runs left whose merge can't be undone says it is still in progress (1400.316083ms)
+✔ fileStats counts added and removed lines per file, ignoring +++ and --- (0.313416ms)
+✔ an open PR's CI is kept per check, with when it was read (711.332334ms)
+✔ the detail has no changes and says why once the worktree is removed (437.774542ms)
+✔ hold makes the PR a draft and release marks it ready; a merged PR or a gh error changes nothing (763.569292ms)
+✔ a draft PR with green CI is not merged (692.893584ms)
+✔ ciCounts: passed checks out of all; skipped and neutral count as passed, running and failed don't (0.137583ms)
+✔ the PR line: review, CI count and merging, each left out when unknown (753.247916ms)
+✔ each poll updates the ticket's one ship_pr row; the PR's opening time is kept (730.752917ms)
+✔ decisions() collects the lines of several item summaries (items 1 and 3) (0.141292ms)
+✔ AC2: two items build in one run: no rows, no tasks.md, no item commits, no item text on the card (1402.524834ms)
+✔ AC5: four items, review installed, real audit commits: the review gets all four items' diff, item commits don't touch the audit folder (4733.271667ms)
+✔ AC9: the server restarts during item 2: the ticket resumes at item 2, item 1 is not run again (2464.099459ms)
+✔ AC14 and AC10: item 3 of 7 is running: the card says so, and tasks.md shows items 1 and 2 done and item 3 in progress (1529.208ms)
+✔ AC10: tasks.md at the end has statuses, commits, checks and notes; an audit commit follows every item; an agent write asks (1958.648125ms)
+✔ AC16: the cost is the sum of every run: a continuation and a fix round included (2059.413208ms)
+✔ R10: a restart while item 2 is still queued: your message starts item 2 in a fresh session, not item 1's (4103.600416ms)
+✔ AC6: still failing after MAX_FIX_ROUNDS: three fix runs in item 3's session, check 3 runs four times, then checks_failed (2697.295417ms)
+✔ AC15: a three-item build ships with nothing uncommitted: item commits and audit commits, no empty commit, PR opened (5294.826708ms)
+✔ two items build in one run as today (349.491875ms)
+✔ four items: four fresh sessions, item checks, four commits, full check once, review sees all (2081.835958ms)
+✔ item 3 check fails: a fix in its session, then item 4 (2184.3165ms)
+✔ fix rounds exhausted: checks_failed, stopped at item 3 of 5 (969.453625ms)
+✔ MAX_TURNS on item 4: one fresh continuation, then failed at item 4; a message resumes at item 4 (1841.216667ms)
+✔ an item with no changes is done with no commit; tasks.md says so (916.716458ms)
+✔ noteOf and renderProgress (0.216625ms)
+✔ the lockfile picks the package manager; scripts off; nothing without a lockfile or when installed (2.770084ms)
+✔ npm ci installs into the worktree; a missing tool says so (643.825791ms)
+✔ the built-in forms: Feature (the playbook's intent sections) and Bug (297.676792ms)
+✔ a repo's committed forms replace built-ins by name and add their own; broken ones are reported (538.0295ms)
+✔ a form is checked when it's read: GitHub's schema, nothing half-used (1.829416ms)
+✔ answers become Markdown, one heading per answered field, the way GitHub writes an issue (0.466625ms)
+✔ renderAnswers: a fence typed into a render field stays, inside one outer block (0.278166ms)
+✔ the server's check of the answers: what the browser would also stop, and what only a crafted request sends (0.375333ms)
+✔ findRepos: git repos a few levels down; not inside one, not in node_modules or hidden folders, not worktrees (1172.380666ms)
+✔ repoRoots: ~ is your home; folders that don't exist are left out (0.461125ms)
+✔ resolveRepo: only repos in the roots, the clones or TARGET_REPO, with a commit (711.462792ms)
+✔ cloneGitHub refuses anything that isn't a GitHub repo before running anything (0.662792ms)
+✔ a clone: branch from GitHub's default branch, fetched first; the review diff is measured from there (862.750125ms)
+ℹ tests 268
+ℹ suites 0
+ℹ pass 258
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 10
+ℹ todo 0
+ℹ duration_ms 37618.561167
 
 > sdlcopilot@0.1.0 check
 > tsc
