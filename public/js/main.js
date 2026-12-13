@@ -8,6 +8,7 @@ import { state } from "./core/state.js";
 // Features that plug into the drawer (item cards, tabs, head actions). Add a feature: one line here.
 import "./core/requests.js";
 import "./features/gates.js";
+import "./features/retro.js";
 import "./features/checks.js";
 import "./features/review.js";
 import "./features/ship.js";
