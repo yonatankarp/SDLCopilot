@@ -2,9 +2,10 @@ import { PRODUCT_NAME } from "../../core/product.ts";
 import fs from "node:fs";
 import path from "node:path";
 import type { Core } from "../../core/feature.ts";
+import { HttpError } from "../../core/http.ts";
 import type { Ticket } from "../../core/store.ts";
 import { type Gh, githubOrigin, labGit } from "../../core/git.ts";
-import { checksOf, ciCounts, ciFixPrompt, commentsPrompt, conflictPrompt, jobId, newComments, PR_FIELDS, prRef, type Comment, type PrView } from "./watch.ts";
+import { checksOf, ciCounts, ciRows, ciFixPrompt, commentsPrompt, conflictPrompt, jobId, newComments, PR_FIELDS, prRef, type Check, type Comment, type PrView } from "./watch.ts";
 
 /**
  * Step 05: a finished ticket leaves the lab. A repo whose origin is on GitHub gets a pull request, opened on its own
@@ -21,6 +22,8 @@ export interface ShipDeps {
   diff: (t: Ticket) => string;
   /** Agent runs the lab starts for an open PR (CI, comments, conflicts) since your last message; then it waits for you. */
   maxPrRuns?: number;
+  /** Undoes a merge in progress in the worktree (git merge --abort); tests pass one that fails. */
+  abortMerge?: (worktree: string) => void;
 }
 
 const message = (e: unknown) => String((e as { stderr?: string }).stderr || (e instanceof Error ? e.message : e)).trim();
@@ -54,6 +57,18 @@ export function decisions(items: { kind: string; text: string }[]): string {
   return [...found].join("\n");
 }
 
+/** The files of a diff with their added and removed lines. */
+export function fileStats(diff: string): { file: string; added: number; removed: number }[] {
+  const out: { file: string; added: number; removed: number }[] = [];
+  for (const line of diff.split("\n")) {
+    const head = /^diff --git a\/.* b\/(.*)$/.exec(line);
+    if (head) out.push({ file: head[1], added: 0, removed: 0 });
+    else if (out.length && line.startsWith("+") && !line.startsWith("+++")) out.at(-1)!.added++;
+    else if (out.length && line.startsWith("-") && !line.startsWith("---")) out.at(-1)!.removed++;
+  }
+  return out;
+}
+
 /** What was last read of a ticket's PR (ship_pr, filled by the polling); nothing is known before the first poll. */
 export interface PrState {
   openedAt: number | null;
@@ -71,6 +86,9 @@ export function createShipper(deps: ShipDeps) {
   const { core } = deps;
   let polling = false;
   const { store, addItem } = core;
+  const abortMerge = deps.abortMerge ?? ((worktree: string) => void labGit(worktree)("merge", "--abort"));
+  /** Why the lab stops starting runs for the PR (also used by run()). */
+  const waitsForYou = () => `The lab has started ${deps.maxPrRuns ?? 3} runs for this pull request since your last message, so it waits for you.`;
   /** The issue the ticket came from, when the issues feature is installed: the PR closes it and tells it. */
   const issues = () => core.feature<{ prNote: (t: Ticket) => string | undefined; prOpened: (t: Ticket, url: string) => void }>("issues");
   /** The audit trail's folder, when the artifacts feature is installed: the commit and the PR point at it. */
@@ -79,6 +97,11 @@ export function createShipper(deps: ShipDeps) {
     const t = store.getTicket(id);
     return t && { ...t, ...shipFields(core, id) };
   };
+  /** The CI result the lab last read for the PR, kept for the PR screen. */
+  function saveCi(id: string, rollup: Check[], draft: boolean): void {
+    store.db.prepare("INSERT INTO ship_ci (ticket_id, checks, read_at, draft) VALUES (?, ?, ?, ?) ON CONFLICT(ticket_id) DO UPDATE SET checks = excluded.checks, read_at = excluded.read_at, draft = excluded.draft")
+      .run(id, JSON.stringify(ciRows(rollup)), Date.now(), draft ? 1 : 0);
+  }
   function setStatus(id: string, status: string, prUrl?: string): void {
     if (prUrl) store.db.prepare("UPDATE tickets SET pr_url = ? WHERE id = ?").run(prUrl, id);
     core.setStatus(id, status);
@@ -190,7 +213,7 @@ export function createShipper(deps: ShipDeps) {
   /** An agent run for the PR: from pr_open, like your follow-up; it ends in done → checks, review, push. */
   function run(t: ShipTicket, prompt: string, label: string, text: string, watch: Record<string, unknown>): void {
     if (!runsLeft(t)) {
-      note(t, `${text} The lab has started ${deps.maxPrRuns ?? 3} runs for this pull request since your last message, so it waits for you.`, watch);
+      note(t, `${text} ${waitsForYou()}`, watch);
       return void setStatus(t.id, "pr_needs_you");
     }
     note(t, text, { ...watch, run: true });
@@ -205,6 +228,7 @@ export function createShipper(deps: ShipDeps) {
   async function watch(t: ShipTicket): Promise<void> {
     const gh = (args: string[]) => deps.gh(args, t.repo);
     const view = JSON.parse(await gh(["pr", "view", t.prUrl!, "--json", PR_FIELDS])) as PrView;
+    saveCi(t.id, view.statusCheckRollup ?? [], view.isDraft);
     const now = store.getTicket(t.id)?.status;
     // Waiting for you (09c), you may merge or close it on GitHub yourself: then it's cleaned up, nothing more.
     if (now === "pr_needs_you" && (view.state === "MERGED" || view.state === "CLOSED")) return closed(t, view.state === "MERGED");
@@ -275,9 +299,21 @@ export function createShipper(deps: ShipDeps) {
       const files = git("diff", "--name-only", "--diff-filter=U").trim().split("\n").filter(Boolean);
       if (!files.length) {
         try {
-          git("merge", "--abort");
+          abortMerge(t.worktree);
         } catch {}
         note(t, `Could not merge ${base} into the branch.`, { watch: "conflict" });
+        return void setStatus(t.id, "pr_needs_you");
+      }
+      if (!runsLeft(t)) {
+        // No run to resolve it: undo the merge, so your next message runs on a clean branch.
+        const list = files.map((f) => `\`${f}\``).join(", ");
+        const n = `${files.length} file${files.length === 1 ? "" : "s"}`;
+        try {
+          abortMerge(t.worktree);
+          note(t, `Merging ${base} conflicted in ${n} (${list}); the lab undid the merge, so the branch is as it was. ${waitsForYou()}`, { watch: "conflict" });
+        } catch (e) {
+          note(t, `Merging ${base} conflicted in ${n} (${list}) and the lab could not undo the merge (${message(e)}): it is still in progress in the worktree. ${waitsForYou()}`, { watch: "conflict" });
+        }
         return void setStatus(t.id, "pr_needs_you");
       }
       return run(t, conflictPrompt(base, files), "resolve conflicts", `Merging ${base} conflicted in ${files.length} file${files.length === 1 ? "" : "s"}: the agent resolves ${files.length === 1 ? "it" : "them"}.`, { watch: "conflict" });
@@ -347,6 +383,27 @@ export function createShipper(deps: ShipDeps) {
       if (!githubOrigin(t.repo)) return mergeLocally(t);
       setStatus(id, "shipping");
       await pushToGitHub(t);
+    },
+
+    /** Hold the merge (turn the PR into a draft) or release it (ready for review). */
+    async hold(id: string, on: boolean): Promise<void> {
+      const t = ticket(id);
+      if (!t?.prUrl || (t.status !== "pr_open" && t.status !== "pr_needs_you")) throw new HttpError(409, "No open pull request");
+      try {
+        const { state } = JSON.parse(await deps.gh(["pr", "view", t.prUrl, "--json", "state"], t.repo)) as { state: string };
+        if (state === "MERGED") throw new HttpError(409, "The pull request is already merged");
+        if (state !== "OPEN") throw new HttpError(409, "The pull request is already closed");
+        await deps.gh(on ? ["pr", "ready", t.prUrl, "--undo"] : ["pr", "ready", t.prUrl], t.repo);
+      } catch (e) {
+        throw e instanceof HttpError ? e : new HttpError(502, message(e));
+      }
+      store.db.prepare("INSERT INTO ship_ci (ticket_id, checks, read_at, draft) VALUES (?, '[]', 0, ?) ON CONFLICT(ticket_id) DO UPDATE SET draft = excluded.draft").run(id, on ? 1 : 0);
+    },
+
+    /** The CI result last read, or null. */
+    ciOf(id: string): { checks: { name: string; state: string }[]; readAt: number; draft: boolean } | null {
+      const r = store.db.prepare("SELECT checks, read_at, draft FROM ship_ci WHERE ticket_id = ?").get(id) as { checks: string; read_at: number; draft: number } | undefined;
+      return r ? { checks: JSON.parse(r.checks), readAt: r.read_at, draft: !!r.draft } : null;
     },
 
     /** Every open PR, one after another: what it needs (watch). One poll at a time. */

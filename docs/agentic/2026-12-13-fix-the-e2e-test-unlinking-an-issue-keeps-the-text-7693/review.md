@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxlwtc04-7693` |
-| Rounds | 1 |
+| Rounds | 4 |
 
 ## Round 1: passed
 
@@ -38,3 +38,111 @@ The change does what the spec and plan ask, and I found no problems. `issues.js`
 - ✓ **existing test unchanged**: The diff doesn't touch `lab.spec.ts:279-307`.
 
 No findings.
+
+## Round 1: passed
+
+2026-12-13 14:13:39 UTC · strong (high), opus
+
+The fix in public/js/features/issues.js matches the plan. A module-level `pick` counter goes up in `unlink()`, which runs on form pick, repo change, reset, load failure and the Unlink button. Each list click takes `const mine = ++pick`, and both the success path and the catch return early when `mine !== pick`. Closing the dialog leaves `pick` alone. The seven tests in test/e2e/lab.spec.ts under "an issue that loads late" match the plan's steps and assertions, use the `holdIssue` helper instead of sleeps, and the existing "unlinking an issue…" test is left as it was. One caveat: I couldn't run the e2e suite, so the 30-runs and full-suite criteria rest on the plan's reasoning rather than a run.
+
+### Acceptance criteria
+
+- ✓ **AC1**: lab.spec.ts:335-363: the steps are unchanged and no waits were added. issues.js now drops a pick that has been taken back, which removes the race. I couldn't do the 30-run check here (no browser).
+- ✓ **AC2**: issues.js: the `$("pick")` click calls unlink() → pick++, and the click handler returns at `if (mine !== pick) return;` before setting issue.value, dispatching prefill or moving focus. Covered by the test "a form chosen meanwhile keeps it unlinked and your text".
+- ✓ **AC3**: The `f.repo` change listener calls unlink() → pick++. Covered by the test "a repo chosen meanwhile keeps it unlinked".
+- ✓ **AC4**: forms.js calls f.reset() after creating a ticket, and the `reset` listener calls unlink() → pick++. Covered by the test "a ticket created meanwhile: the next one starts clean".
+- ✓ **AC5**: Each click takes `const mine = ++pick`, so an earlier pick's response is ignored. Covered by the test "of two picks, the last one wins whatever order they land in".
+- ✓ **AC6**: The catch starts with `if (mine !== pick) return;`, so no report and no unlink. Covered by the test "a pick taken back that fails says nothing".
+- ✓ **AC7**: When the failing pick is still current, the catch still calls unlink() and report(err). Covered by the test "the current pick failing unlinks and says why".
+- ✓ **AC8**: Closing doesn't touch `pick`, and load() on reopen keeps issue.value and the chip. Covered by the test "closing the dialog meanwhile keeps the pick".
+- ✓ **AC9**: Nothing changes when no pick is pending, and forms.js is untouched. I couldn't run the full e2e suite here.
+- ✓ **AC10**: holdIssue() (lab.spec.ts:49) holds the `/api/issues/5?` route until release() and waits for requestfinished plus one setTimeout round trip, with no sleeps.
+
+### Planned tests
+
+- ✓ **Existing test "unlinking an issue keeps the text, and a new form unlinks it" unchanged**: lab.spec.ts:335-363, no waits added
+- ✓ **holdIssue helper**: lab.spec.ts:49-63, as in the plan
+- ✓ **issueInput / pickFive constants**: lab.spec.ts:366-370, used only inside the new describe block
+- ✓ **1. a form chosen meanwhile keeps it unlinked and your text**: lab.spec.ts:374-390, all assertions from the plan present
+- ✓ **2. a repo chosen meanwhile keeps it unlinked**: lab.spec.ts:392-406, Promise.all with waitForResponse plus selectOption "demo"
+- ✓ **3. a ticket created meanwhile: the next one starts clean**: lab.spec.ts:408-430, POST has no issue, then reopens and checks the dialog is clean
+- ✓ **4. of two picks, the last one wins whatever order they land in**: lab.spec.ts:432-454, routes add #6, then checks the chip, title and issueInput "6"
+- ✓ **5. a pick taken back that fails says nothing**: lab.spec.ts:456-471, alerts is [] and the dialog is unchanged
+- ✓ **6. the current pick failing unlinks and says why**: lab.spec.ts:473-485, the alert says "GitHub is down" and the issue is unlinked
+- ✓ **7. closing the dialog meanwhile keeps the pick**: lab.spec.ts:487-499, after reopen: chip shown, Bug pressed, "What happens" prefilled, issueInput "5"
+
+### Suggestions
+
+- **The diff holds a lot of work that has nothing to do with this ticket**: Besides issues.js and the new lab.spec.ts tests, the diff changes the drawer (Now/History tabs, registerNow), adds `npm run link` and the no-key page, adds `gh run view` branch lookups in permissions.ts, ship hold/CI storage, sendError/tableCell, store.markInterrupted's return type, docs, and several existing e2e tests ("Request changes" → "Send back", the Changes diff dialog). The spec and plan cover none of it. Most likely the diff was taken against an old base rather than this ticket's branch point. Check the base before merging, so that unreviewed changes, and the edits to other e2e tests, don't go in under this ticket.
+
+## Round 1: passed
+
+2026-12-13 17:24:43 UTC · strong (high), opus
+
+The fix in `public/js/features/issues.js` matches the plan exactly. It adds a module-level `pick` counter, and `unlink()` increments it. The issue-list click handler takes `const mine = ++pick` and returns early on both the success path and the error path if the pick is no longer current. Since choosing a form, changing the repo, resetting the dialog and picking another issue all go through `unlink()` or a new pick, every case the spec lists is covered, while closing the dialog leaves the pick alone (R6). All seven new e2e tests are in `test/e2e/lab.spec.ts` as the plan describes, the existing test is untouched, and I found nothing blocking.
+
+### Acceptance criteria
+
+- ✓ **AC1**: The test "unlinking an issue keeps the text, and a new form unlinks it" (lab.spec.ts:335) is unchanged and has no waits. The race behind the flakiness (pick #5, then click Feature before the issue arrives) is now discarded by `mine !== pick` in issues.js. "Unlink the issue" is only visible once the response has landed, so the first unlink still keeps the prefilled text. I couldn't run the 30 repetitions here.
+- ✓ **AC2**: issues.js: clicking a form calls `$("pick")` → `unlink()` → `pick++`, so the late success returns before linking or prefilling. Checked by the test "a form chosen meanwhile keeps it unlinked and your text".
+- ✓ **AC3**: The `f.repo` change listener calls `unlink()`, which increments `pick`. Checked by the test "a repo chosen meanwhile keeps it unlinked".
+- ✓ **AC4**: forms.js onsubmit calls `f.reset()`, which fires the `reset` listener → `unlink()`. Checked by the test "a ticket created meanwhile: the next one starts clean", which also asserts that the POST has no `issue`.
+- ✓ **AC5**: Each pick takes `++pick`, so the earlier pick's late response fails `mine !== pick`. Checked by the test "of two picks, the last one wins whatever order they land in".
+- ✓ **AC6**: The catch block returns early when `mine !== pick`, so there is no `report` and no `unlink`. Checked by the test "a pick taken back that fails says nothing".
+- ✓ **AC7**: For a current pick, the catch block still runs `unlink()` and `report(err)`. Checked by the test "the current pick failing unlinks and says why".
+- ✓ **AC8**: Closing the dialog doesn't touch `pick`. On reopen, `load()` keeps `issue.value` and shows the chip. Checked by the test "closing the dialog meanwhile keeps the pick".
+- ✓ **AC9**: With no pending pick, the dialog's behaviour is unchanged: the only new code is the counter checks, and `unlink()` otherwise works as before. I couldn't run the e2e suite in this review.
+- ✓ **AC10**: The `holdIssue` helper uses `page.route` to hold the response until `release()`. That is deterministic and involves no sleeps. It is used by the test "a form chosen meanwhile keeps it unlinked and your text".
+
+### Planned tests
+
+- ✓ **holdIssue helper**: lab.spec.ts:49, same as in the plan
+- ✓ **issueInput / pickFive constants**: lab.spec.ts:366-370, inside the describe block, so only the new tests use them
+- ✓ **1. a form chosen meanwhile keeps it unlinked and your text**: lab.spec.ts:374
+- ✓ **2. a repo chosen meanwhile keeps it unlinked**: lab.spec.ts:392
+- ✓ **3. a ticket created meanwhile: the next one starts clean**: lab.spec.ts:408
+- ✓ **4. of two picks, the last one wins whatever order they land in**: lab.spec.ts:432
+- ✓ **5. a pick taken back that fails says nothing**: lab.spec.ts:456
+- ✓ **6. the current pick failing unlinks and says why**: lab.spec.ts:473
+- ✓ **7. closing the dialog meanwhile keeps the pick**: lab.spec.ts:487
+- ✓ **existing test "unlinking an issue keeps the text, and a new form unlinks it" unchanged**: lab.spec.ts:335-363, no waits added
+
+### Suggestions
+
+- **The diff includes a lot of work this ticket didn't plan**: The plan changes only `public/js/features/issues.js` and `test/e2e/lab.spec.ts`. The diff also carries the Now/History drawer redesign, the `npm run link` key flow, the `gh run view` branch lookup, ship's hold/CI screen, restart relabelling, `http.ts` error bodies, docs and more. This looks like the base branch merged into this branch rather than work done for this ticket, but it makes the change hard to review as a unit. Before merging, check the PR diff against current `main` and confirm it contains only the two planned files.
+
+## Round 1: passed
+
+2026-12-13 18:01:05 UTC · strong (high), opus
+
+The fix in `public/js/features/issues.js` matches the plan exactly. It adds a `pick` counter. `unlink()` increments it, and that covers choosing a form, changing the repo, a dialog reset and a failed list load. A new issue pick takes its own number with `++pick`. When an issue arrives, or fails, after its pick has been cancelled, it is dropped before it can link, prefill or report anything. Closing the dialog doesn't touch the counter. `forms.js` is unchanged. The seven planned e2e tests are in `test/e2e/lab.spec.ts` with the planned `holdIssue` helper, and the existing flaky test looks untouched with no waits added. The e2e runs themselves (AC1, AC9) couldn't be run here; those rows are judged from the code.
+
+### Acceptance criteria
+
+- ✓ **AC1**: issues.js: choosing a form calls `unlink()` (pick++), and the late response then returns at `if (mine !== pick) return;` (line 80), so the race behind the flaky test is gone. The test at lab.spec.ts:335 has its original steps and no waits. I couldn't run the 30 repeats here (no Chromium).
+- ✓ **AC2**: Form-picker click → `unlink()` → pick++; the late success returns before `issue.value`, the chip and `prefill`. Covered by the test 'a form chosen meanwhile keeps it unlinked and your text' (lab.spec.ts:374).
+- ✓ **AC3**: The `f.repo` change listener calls `unlink()`, which cancels the pick. Test 'a repo chosen meanwhile keeps it unlinked' (lab.spec.ts:392).
+- ✓ **AC4**: `f.reset()` after create triggers the reset listener, which calls `unlink()`; the late response is ignored. Test 'a ticket created meanwhile: the next one starts clean' (lab.spec.ts:408) checks that the POST has no `issue` and that the reopened dialog is clean.
+- ✓ **AC5**: Each pick takes `const mine = ++pick`, so A's late response fails the `mine !== pick` check. Test 'of two picks, the last one wins…' (lab.spec.ts:432) checks the #6 chip, title and `issueInput` = "6".
+- ✓ **AC6**: The catch block starts with `if (mine !== pick) return;` (line 89), so there's no `report` or `unlink`. Test 'a pick taken back that fails says nothing' (lab.spec.ts:456) checks that no alert appears.
+- ✓ **AC7**: A current pick that fails still calls `unlink()` and `report(err)`. Test 'the current pick failing unlinks and says why' (lab.spec.ts:473).
+- ✓ **AC8**: Closing the dialog (`new-close`) doesn't touch `pick`. On reopen, `load()` keeps `issue.value` and the chip. Test 'closing the dialog meanwhile keeps the pick' (lab.spec.ts:487).
+- ✓ **AC9**: The behavior change is limited to cancelled picks, so successful picks, unlinking, form choice and repo change work as before. I couldn't run the full e2e suite here.
+- ✓ **AC10**: The `holdIssue` helper holds the response with `page.route` until `release()`; no sleeps. The AC2 test uses it.
+
+### Planned tests
+
+- ✓ **holdIssue helper**: lab.spec.ts:49, as planned (route held on a promise, optional 500 'GitHub is down', requestfinished plus one setTimeout round trip).
+- ✓ **existing test 'unlinking an issue keeps the text, and a new form unlinks it' unchanged**: lab.spec.ts:335: original steps, no waits added.
+- ✓ **a form chosen meanwhile keeps it unlinked and your text**: lab.spec.ts:374: every assertion the plan lists.
+- ✓ **a repo chosen meanwhile keeps it unlinked**: lab.spec.ts:392: Promise.all of the waitForResponse and selectOption('demo'), then the planned checks.
+- ✓ **a ticket created meanwhile: the next one starts clean**: lab.spec.ts:408: POST issue undefined, dialog hidden, reopen helper, then the clean-state checks.
+- ✓ **of two picks, the last one wins whatever order they land in**: lab.spec.ts:432: routes add issue #6, then the chip, title and issueInput '6' are checked after #5 is released.
+- ✓ **a pick taken back that fails says nothing**: lab.spec.ts:456: dialog listener registered before release; alerts == [] and Feature pressed.
+- ✓ **the current pick failing unlinks and says why**: lab.spec.ts:473: alert 'GitHub is down' dismissed, link visible, issueInput ''.
+- ✓ **closing the dialog meanwhile keeps the pick**: lab.spec.ts:487: chip #5, Bug pressed, 'What happens' prefilled, issueInput '5'.
+
+### Suggestions
+
+- **The diff carries much more than this fix**: Besides issues.js and the new tests in lab.spec.ts, the diff includes the Now/History drawer, `npm run link`, the `gh run view` permission lookup, ship hold/CI, `markInterrupted` returning ids, doc edits and more, none of which the plan mentions. It's likely the diff was taken against an older base and these changes come from other PRs already on `main`. Before merging, confirm that this branch adds only issues.js and the `an issue that loads late` tests, so unrelated changes don't ride along unreviewed.
+- **The existing test couldn't be compared with main** (`test/e2e/lab.spec.ts`): The test 'unlinking an issue keeps the text, and a new form unlinks it' (line 335) has the same steps as the spec describes and no waits. The diff was cut off before this part of the file, though, so I couldn't confirm it's byte-for-byte the same as on `main`. A quick `git diff main -- test/e2e/lab.spec.ts` would settle AC1's 'steps unchanged' condition.

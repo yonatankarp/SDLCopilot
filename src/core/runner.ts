@@ -4,7 +4,8 @@ import type { Options, PermissionResult, SDKMessage, SDKResultSuccess } from "@a
 import type { Core, Created, Feature, FeatureFactory, Hooks, Job, JobOptions, NewItem, PhaseDef, Run, StepContext } from "./feature.ts";
 import type { Route } from "./http.ts";
 import { type ModelChoice, modelSettings } from "./models.ts";
-import { decide, TOOLS } from "./permissions.ts";
+import type { Gh } from "./git.ts";
+import { decideWithLookup, TOOLS } from "./permissions.ts";
 import { describe, toDelta, toItems } from "./sdk.ts";
 import { CORE_STATUSES, coreSummary, type StatusInfo } from "./statuses.ts";
 import type { Item, Store, Ticket } from "./store.ts";
@@ -20,6 +21,8 @@ export interface Answer {
 
 export interface LabDeps {
   store: Store;
+  /** Looks up a CI run's branch before `gh run view` runs without asking. Absent: `gh run view` always asks. */
+  gh?: Gh;
   events: EventEmitter;
   query: QueryFn;
   maxTurns: number;
@@ -223,9 +226,11 @@ export function createLab(deps: LabDeps) {
             // row says why the SDK flagged it. Not on Windows (no sandbox auto-allow there). Leaving the sandbox asks.
             if (tool === "Bash" && sandbox?.enabled && process.platform !== "win32" && input.dangerouslyDisableSandbox !== true)
               return Promise.resolve({ behavior: "allow" as const }).then(decided(toolUseID, `sandboxed (the SDK's check: ${decisionReason ?? "no reason given"})`));
-            return decide(tool, input, ticket.worktree) === "allow"
-              ? Promise.resolve({ behavior: "allow" as const }).then(decided(toolUseID, "allowed by rule"))
-              : ask(ticket.id, tool, input, signal).then(decided(toolUseID, "asked you"));
+            return decideWithLookup(tool, input, ticket, deps.gh).then((d) =>
+              d === "allow"
+                ? decided(toolUseID, "allowed by rule")({ behavior: "allow" as const })
+                : ask(ticket.id, tool, input, signal).then(decided(toolUseID, "asked you")),
+            );
           },
           includePartialMessages: true,
           maxTurns,
@@ -347,7 +352,15 @@ export function createLab(deps: LabDeps) {
       return true;
     }
     const i = queue.findIndex((j) => j.ticketId === ticketId);
-    if (i < 0) return false;
+    if (i < 0) {
+      // Nothing queued or running: a feature may still have work of its own going (the checks' retry).
+      if (status !== "checking") return false;
+      hook("cancelling", ticketId, status);
+      setStatus(ticketId, "cancelled");
+      milestone(ticketId, "cancelled");
+      hook("settled", ticketId, "cancelled");
+      return true;
+    }
     queue.splice(i, 1);
     setStatus(ticketId, "cancelled");
     milestone(ticketId, "cancelled");
@@ -367,6 +380,8 @@ export function createLab(deps: LabDeps) {
     addItem,
     view,
     begin,
+    /** After a restart's markInterrupted: tells the features which tickets it moved. */
+    restarted: (ids: string[]) => { for (const id of ids) { const t = store.getTicket(id); if (t) hook("restarted", t, t.status); } },
     created: (ticket: Ticket, ctx: Created) => hook("created", ticket, ctx),
     routes: (): Route[] => features.flatMap((f) => f.routes ?? []),
     detail: (ticket: Ticket) => Object.assign({}, ...features.map((f) => f.detail?.(ticket) ?? {})),
