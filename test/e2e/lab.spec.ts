@@ -83,23 +83,17 @@ test("Request changes on the spec: the feedback goes back, and the revised spec 
   await expect(page.getByRole("button", { name: "Approve and plan" })).toHaveCount(1); // only the revision waits
 });
 
-test("the agent's requests: approve a command, answer a question, and the build goes on", async ({ page }) => {
+test("the agent's requests: the spec asks questions, the build asks to run a command", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 420 });
   const title = unique("Fix add, asking first");
   const dialog = await openDialog(page);
   await dialog.getByRole("button", { name: "Blank" }).click();
   await dialog.getByLabel("Title", { exact: true }).fill(title);
   await dialog.getByLabel("Intent").fill("[asks] add() subtracts.");
-  await dialog.getByLabel("Spec first").uncheck();
   await dialog.getByRole("button", { name: "Create ticket" }).click();
-  await page.getByRole("button", { name: "Approve and build" }).click();
 
-  await expect(page.locator(".item.request.decision")).toContainText("touch built.txt");
-  // What waits for you is the conversation's last card, scrolled into view as it comes (the short window makes it overflow).
-  await expect(page.locator("#items > .item").last()).toHaveClass(/request decision|decision request|request.*decision/);
-  await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeInViewport();
-  await page.getByRole("button", { name: "Approve", exact: true }).click();
-  await expect(page.locator("#items > .item").last()).toContainText("Which operator?"); // the question comes next, last
+  // The spec phase asks; the question is the conversation's last card, scrolled into view (the short window makes it overflow).
+  await expect(page.locator("#items > .item").last()).toContainText("Which operator?");
   await expect(page.getByRole("radio", { name: "+" })).toBeInViewport();
   // One question at a time: picking a single choice moves on to the next one.
   await expect(page.getByText("1 of 2 ·")).toBeVisible();
@@ -111,7 +105,23 @@ test("the agent's requests: approve a command, answer a question, and the build 
   await page.getByRole("button", { name: "Send answers" }).click();
   await expect(page.locator("#items")).toContainText("→ +");
   await expect(page.locator("#items")).toContainText("→ math.js, README.md");
+
+  // The answers reached the agent: the spec waiting for approval quotes them.
+  const spec = page.locator(".item.spec.decision");
+  await expect(spec).toContainText("Operator: +");
+  await expect(spec).toContainText("Files: math.js, README.md");
+
+  await page.getByRole("button", { name: "Approve and plan" }).click();
+  await page.getByRole("button", { name: "Approve and build" }).click();
+
+  // The build only asks to run a command; no question comes with it.
+  await expect(page.locator(".item.request.decision")).toContainText("touch built.txt");
+  await expect(page.locator("#items > .item").last()).toHaveClass(/request decision|decision request|request.*decision/);
+  await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeInViewport();
+  await expect(page.locator(".item.request", { hasText: "Which operator?" })).toHaveCount(1); // the spec's only
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 });
+  await expect(page.locator(".item.request", { hasText: "Which operator?" })).toHaveCount(1);
 });
 
 test("Cancel on a ticket waiting for you closes it", async ({ page }) => {
