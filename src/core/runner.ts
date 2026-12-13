@@ -4,7 +4,8 @@ import type { Options, PermissionResult, SDKMessage, SDKResultSuccess } from "@a
 import type { Core, Created, Feature, FeatureFactory, Hooks, Job, JobOptions, NewItem, PhaseDef, Run, StepContext } from "./feature.ts";
 import type { Route } from "./http.ts";
 import { type ModelChoice, modelSettings } from "./models.ts";
-import { decide, TOOLS } from "./permissions.ts";
+import type { Gh } from "./git.ts";
+import { decideWithLookup, TOOLS } from "./permissions.ts";
 import { describe, toDelta, toItems } from "./sdk.ts";
 import { CORE_STATUSES, coreSummary, type StatusInfo } from "./statuses.ts";
 import type { Item, Store, Ticket } from "./store.ts";
@@ -20,10 +21,17 @@ export interface Answer {
 
 export interface LabDeps {
   store: Store;
+  /** Looks up a CI run's branch before `gh run view` runs without asking. Absent: `gh run view` always asks. */
+  gh?: Gh;
   events: EventEmitter;
   query: QueryFn;
   maxTurns: number;
+  /** Per run, every phase except the build. */
   maxBudgetUsd: number;
+  /** Per run in the build's session. Default: maxBudgetUsd. */
+  maxBuildBudgetUsd?: number;
+  /** A ticket's total cost cap. Undefined: none. */
+  maxTicketUsd?: number;
   /** How many runs may work at once (MAX_PARALLEL). Default 1. A run waiting for your answer doesn't count. */
   maxParallel?: number;
   /** TIER_<PHASE>, MODEL_<TIER>: see models.ts. */
@@ -50,8 +58,11 @@ export type Lab = ReturnType<typeof createLab>;
  * Emits "ticket" (the ticket as the API shows it), "item" (Item) and "delta" ({ticketId, kind, text}) on `events`.
  */
 export function createLab(deps: LabDeps) {
-  const { store, events, query, maxTurns, maxBudgetUsd, maxParallel = 1 } = deps;
+  const { store, events, query, maxTurns, maxBudgetUsd, maxParallel = 1, maxTicketUsd } = deps;
+  const maxBuildBudgetUsd = deps.maxBuildBudgetUsd ?? maxBudgetUsd;
   const queue: Job[] = [];
+  // The run the cost cap held back, per ticket (not kept across a restart).
+  const held = new Map<string, Job>();
   const pending = new Map<string, Pending>();
   const active = new Map<string, { abort: AbortController; running: string }>();
 
@@ -78,7 +89,15 @@ export function createLab(deps: LabDeps) {
       return null;
     }
   };
-  const view = (t: Ticket) => Object.assign({ ...t }, ...features.map((f) => f.fields?.(t) ?? {}), { summary: summaryOf(t) });
+  const labelOf = (job: Job, t: Ticket) => job.label ?? job.phase ?? t.phase;
+  const view = (t: Ticket) =>
+    Object.assign({ ...t }, ...features.map((f) => f.fields?.(t) ?? {}), {
+      capUsd: maxTicketUsd ?? null,
+      held: held.has(t.id) ? labelOf(held.get(t.id)!, t) : null,
+      summary: summaryOf(t),
+    });
+  const capReached = (id: string) => maxTicketUsd != null && store.getTicket(id)!.costUsd >= maxTicketUsd;
+  const dollars = (n: number) => `$${n.toFixed(2)}`;
   function setStatus(id: string, status: string): void {
     if (!statuses[status]) throw new Error(`No feature registers the status "${status}"`);
     const ticket = store.updateTicket(id, { status });
@@ -93,8 +112,30 @@ export function createLab(deps: LabDeps) {
     return item;
   }
 
+  /** The ticket is at its cap: keep the run for Continue and wait for you. */
+  function hold(job: Job): void {
+    const id = job.ticketId;
+    const ticket = store.getTicket(id)!;
+    const label = labelOf(job, ticket);
+    held.set(id, job);
+    addItem(id, {
+      kind: "cap",
+      text: `The ticket has spent ${dollars(ticket.costUsd)} of its ${dollars(maxTicketUsd!)} cost cap, so the lab didn't start the ${label} run. Continue to run it once anyway, reply with what to do instead, or cancel.`,
+      meta: { costUsd: ticket.costUsd, capUsd: maxTicketUsd, held: label },
+    });
+    setStatus(id, "cost_cap");
+    // No run is ending here, so its finally won't record the stop.
+    if (!active.has(id)) {
+      milestone(id, "cost cap");
+      hook("settled", id, "cost_cap");
+    }
+  }
+
   function enqueue(ticketId: string, prompt: string, opts: JobOptions = {}): void {
-    queue.push({ ...opts, ticketId, prompt, counters: opts.counters ?? {} });
+    held.delete(ticketId); // any new run drops a held one
+    const job: Job = { ...opts, ticketId, prompt, counters: opts.counters ?? {} };
+    if (!opts.byYou && capReached(ticketId)) return hold(job);
+    queue.push(job);
     setStatus(ticketId, "queued");
     pump();
   }
@@ -113,6 +154,15 @@ export function createLab(deps: LabDeps) {
 
   const milestone = (ticketId: string, name: string) => hook("milestone", ticketId, name);
 
+  /** Continue: run the held run once, over the cap, with its full budget. False: nothing is held. */
+  function continueHeld(id: string): boolean {
+    const job = held.get(id);
+    if (!job || store.getTicket(id)?.status !== "cost_cap") return false;
+    addItem(id, { kind: "user", text: `Continue: ${labelOf(job, store.getTicket(id)!)}`, meta: {} });
+    enqueue(id, job.prompt, { ...job, byYou: true });
+    return true;
+  }
+
   /** The after-build steps, from index `i`: each passes on with next(); after the last, the ticket is done. */
   function stepsFrom(i: number, ctx: Omit<StepContext, "next">): Promise<void> {
     const steps = features.filter((f) => f.afterBuild);
@@ -128,6 +178,7 @@ export function createLab(deps: LabDeps) {
     setStatus,
     view,
     enqueue,
+    capReached,
     milestone,
     continueAfter: (from, ctx) => stepsFrom(features.filter((f) => f.afterBuild).findIndex((f) => f.name === from) + 1, ctx),
     sections: () => features.flatMap((f) => (f.artifacts ? [f.artifacts] : [])),
@@ -163,6 +214,7 @@ export function createLab(deps: LabDeps) {
     let gotResult = false;
     let success: SDKResultSuccess | null = null;
     let failure: string | null = null;
+    let capped = false; // the run's budget was cut down to what was left under the ticket's cap
 
     try {
       // A phase no installed feature runs fails the run: running it as a build would hand a read-only phase write tools.
@@ -190,6 +242,9 @@ export function createLab(deps: LabDeps) {
       const instructions = adds.map((a) => a.instructions).filter(Boolean).join("\n\n");
       const skills = adds.flatMap((a) => a.skills ?? []);
       const sandbox = adds.find((a) => a.sandbox)?.sandbox;
+      const phaseBudget = phase.name === "build" ? maxBuildBudgetUsd : maxBudgetUsd;
+      const left = maxTicketUsd == null ? Infinity : maxTicketUsd - store.getTicket(ticket.id)!.costUsd;
+      capped = !job.byYou && left < phaseBudget;
       const messages = query({
         prompt: job.prompt,
         options: {
@@ -223,13 +278,15 @@ export function createLab(deps: LabDeps) {
             // row says why the SDK flagged it. Not on Windows (no sandbox auto-allow there). Leaving the sandbox asks.
             if (tool === "Bash" && sandbox?.enabled && process.platform !== "win32" && input.dangerouslyDisableSandbox !== true)
               return Promise.resolve({ behavior: "allow" as const }).then(decided(toolUseID, `sandboxed (the SDK's check: ${decisionReason ?? "no reason given"})`));
-            return decide(tool, input, ticket.worktree) === "allow"
-              ? Promise.resolve({ behavior: "allow" as const }).then(decided(toolUseID, "allowed by rule"))
-              : ask(ticket.id, tool, input, signal).then(decided(toolUseID, "asked you"));
+            return decideWithLookup(tool, input, ticket, deps.gh).then((d) =>
+              d === "allow"
+                ? decided(toolUseID, "allowed by rule")({ behavior: "allow" as const })
+                : ask(ticket.id, tool, input, signal).then(decided(toolUseID, "asked you")),
+            );
           },
           includePartialMessages: true,
           maxTurns,
-          maxBudgetUsd,
+          maxBudgetUsd: capped ? Math.max(left, 0.01) : phaseBudget,
           abortController: abort,
         },
       });
@@ -256,7 +313,16 @@ export function createLab(deps: LabDeps) {
           const before = store.getTicket(ticket.id)!.priorCostUsd;
           store.updateTicket(ticket.id, { costUsd: priorCost + msg.total_cost_usd, ...(side && { priorCostUsd: before + msg.total_cost_usd }) });
           if (msg.subtype === "success") success = msg;
-          else setStatus(ticket.id, phase.failed ?? "failed");
+          else if (msg.subtype === "error_max_budget_usd" && capped) {
+            // It used what was left under the cap: the ticket waits for you, it didn't fail. Nothing is held (the SDK throws next).
+            const spent = store.getTicket(ticket.id)!.costUsd;
+            addItem(ticket.id, {
+              kind: "cap",
+              text: `The run used what was left of the ticket's ${dollars(maxTicketUsd!)} cost cap; it has spent ${dollars(spent)} so far. Reply to send it back to work, or cancel.`,
+              meta: { costUsd: spent, capUsd: maxTicketUsd },
+            });
+            setStatus(ticket.id, "cost_cap");
+          } else setStatus(ticket.id, phase.failed ?? "failed");
         }
       }
       if (!gotResult) failure = "Agent stopped without a result.";
@@ -336,6 +402,7 @@ export function createLab(deps: LabDeps) {
     const status = store.getTicket(ticketId)?.status;
     // Resting states: nothing runs, so there's nothing to abort.
     if (status && statuses[status]?.resting) {
+      held.delete(ticketId);
       hook("cancelling", ticketId, status);
       setStatus(ticketId, "cancelled");
       milestone(ticketId, "cancelled");
@@ -347,7 +414,15 @@ export function createLab(deps: LabDeps) {
       return true;
     }
     const i = queue.findIndex((j) => j.ticketId === ticketId);
-    if (i < 0) return false;
+    if (i < 0) {
+      // Nothing queued or running: a feature may still have work of its own going (the checks' retry).
+      if (status !== "checking") return false;
+      hook("cancelling", ticketId, status);
+      setStatus(ticketId, "cancelled");
+      milestone(ticketId, "cancelled");
+      hook("settled", ticketId, "cancelled");
+      return true;
+    }
     queue.splice(i, 1);
     setStatus(ticketId, "cancelled");
     milestone(ticketId, "cancelled");
@@ -364,9 +439,12 @@ export function createLab(deps: LabDeps) {
     enqueue,
     answer,
     cancel,
+    continueHeld,
     addItem,
     view,
     begin,
+    /** After a restart's markInterrupted: tells the features which tickets it moved. */
+    restarted: (ids: string[]) => { for (const id of ids) { const t = store.getTicket(id); if (t) hook("restarted", t, t.status); } },
     created: (ticket: Ticket, ctx: Created) => hook("created", ticket, ctx),
     routes: (): Route[] => features.flatMap((f) => f.routes ?? []),
     detail: (ticket: Ticket) => Object.assign({}, ...features.map((f) => f.detail?.(ticket) ?? {})),

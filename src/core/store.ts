@@ -251,18 +251,20 @@ export function openStore(file: string) {
     /**
      * After a restart nothing is running any more: mark unfinished tickets and their open requests as stale.
      * Resting statuses (waiting for you, nothing runs) stay.
+     * Returns the ids of the tickets it moved (each to its status's afterRestart).
      */
-    markInterrupted(statuses: Record<string, StatusInfo>): number {
+    markInterrupted(statuses: Record<string, StatusInfo>): string[] {
       db.exec(`UPDATE items SET meta = json_set(meta, '$.state', 'expired')
                WHERE kind = 'request' AND json_extract(meta, '$.state') = 'pending'`);
       // Each status the restart cut off becomes its afterRestart (statuses.ts): a run was going, or a push.
-      let changed = 0;
+      const moved: string[] = [];
       for (const [from, info] of Object.entries(statuses)) {
         if (!info.afterRestart) continue;
+        for (const r of db.prepare(`SELECT id FROM tickets WHERE status = ?`).all(from) as { id: string }[]) moved.push(r.id);
         db.prepare(`INSERT INTO status_log SELECT id, ?, ? FROM tickets WHERE status = ?`).run(info.afterRestart, Date.now(), from);
-        changed += Number(db.prepare(`UPDATE tickets SET status = ? WHERE status = ?`).run(info.afterRestart, from).changes);
+        db.prepare(`UPDATE tickets SET status = ? WHERE status = ?`).run(info.afterRestart, from);
       }
-      return changed;
+      return [...new Set(moved)];
     },
   };
 }

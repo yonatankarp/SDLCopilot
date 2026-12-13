@@ -58,8 +58,7 @@ export const issues = ({ gh, allowed }: IssueSettings): FeatureFactory => (core)
       core.addItem(t.id, { kind: "error", text: `Could not comment on ${link.repo}#${link.number}: ${String(e?.stderr || e?.message || e).trim()}`, meta: {} }));
 
   // The issue's label follows the ticket: one "agent: …" label at a time. Changes for a ticket go one after another
-  // (statuses change faster than gh answers); a label the repo lacks is created the first time.
-  // shortcut: a server restart's "interrupted" skips setStatus, so the label stays until the ticket moves again.
+  // (statuses change faster than gh answers); a label the repo lacks is created the first time. A server restart's status changes (restarted) relabel the same way.
   const queues = new Map<string, Promise<void>>();
   const created = new Set<string>(); // repo + label
   const relabel = (t: Ticket, status: string) => {
@@ -136,6 +135,7 @@ export const issues = ({ gh, allowed }: IssueSettings): FeatureFactory => (core)
         void comment(t, link, `An agent started on this issue in ${PRODUCT_NAME} (ticket \`${t.id}\`, branch \`${t.branch}\`). It will link its pull request here.`);
       },
       status: (t, s) => relabel(t, s),
+      restarted: (t, s) => relabel(t, s),
     },
     api: {
       /** The line ship puts in the PR: GitHub closes the issue when the PR merges into the default branch. */

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { hasApiToken, isAllowedRequest, loadOrCreateTokenHash } from "../../src/core/web/guard.ts";
+import { hasApiToken, isAllowedRequest, loadOrCreateTokenHash, newToken, tokenLink } from "../../src/core/web/guard.ts";
 
 test("same-origin browser and curl are allowed", () => {
   assert.ok(isAllowedRequest({ host: "localhost:3457", origin: "http://localhost:3457" }, 3457));
@@ -43,4 +43,14 @@ test("the token is made once, only its hash is saved, and the API needs it", () 
 
   fs.writeFileSync(file, "garbage");
   assert.throws(() => loadOrCreateTokenHash(file), /delete it/);
+});
+
+test("npm run link's new token replaces the old one, readable only by you", () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "sdlcopilot-token-")), "token-hash");
+  const first = loadOrCreateTokenHash(file);
+  const fresh = newToken(file);
+  assert.deepEqual(loadOrCreateTokenHash(file), { hash: fresh.hash }, "the file now holds the new one");
+  assert.notDeepEqual(fresh.hash, first.hash);
+  if (process.platform !== "win32") assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(tokenLink(3457, fresh.token), `http://localhost:3457/#token=${fresh.token}`);
 });
