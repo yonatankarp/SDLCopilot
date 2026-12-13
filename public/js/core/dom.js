@@ -35,3 +35,4 @@ export async function api(method, url, body) {
 
 export const report = (err) => alert(err.message);
 export const money = (n) => `$${(n || 0).toFixed(2)}`;
+export const duration = (ms) => (ms == null ? "" : ms < 60_000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`);
