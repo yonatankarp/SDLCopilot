@@ -2,7 +2,7 @@ import type { SDKResultSuccess } from "@anthropic-ai/claude-agent-sdk";
 import type { FeatureFactory, Run } from "../../core/feature.ts";
 import { status } from "../../core/statuses.ts";
 import type { Item, Ticket } from "../../core/store.ts";
-import { when } from "../../core/markdown.ts";
+import { tableCell, when } from "../../core/markdown.ts";
 import { buildPrompt, handoff, itemPrompt, PLAN_CHECK_SCHEMA, PLAN_SCHEMA, planCheckPrompt, type PlanCheckOutput, planFromSpecPrompt, planPrompt, type PlanOutput, renderPlanCheck, renderTasks, revisePrompt, SPEC_SCHEMA, specPrompt, type SpecOutput, type TaskItem } from "./prompts.ts";
 import { approvalRoutes } from "./routes.ts";
 
@@ -127,7 +127,8 @@ export const gates = (): FeatureFactory => (core) => {
       addItem(ticketId, by ? { kind: "plancheck", text: by, meta: { approved: true } } : { kind: "user", text: approved, meta: {} });
       milestone(ticketId, "plan approved");
       const h = handoff(store, ticketId);
-      if (!core.feature<{ start: (id: string, note: string) => boolean }>("tasks")?.start(ticketId, feedback)) enqueue(ticketId, buildPrompt(feedback, checkCommand, h));
+      const branch = store.getTicket(ticketId)!.branch;
+      if (!core.feature<{ start: (id: string, note: string) => boolean }>("tasks")?.start(ticketId, feedback)) enqueue(ticketId, buildPrompt(feedback, checkCommand, h, branch));
     }
     return true;
   }
@@ -169,7 +170,7 @@ export const gates = (): FeatureFactory => (core) => {
     api: {
       /** What a new session starts from: the approved spec (or the request) and the plan. */
       handoff: (ticketId: string) => handoff(store, ticketId),
-      itemPrompt: (ticketId: string, n: number, progress: string, opts: { continuing: boolean; note: string }) => itemPrompt(handoff(store, ticketId), n, progress, opts),
+      itemPrompt: (ticketId: string, n: number, progress: string, opts: { continuing: boolean; note: string }) => itemPrompt(handoff(store, ticketId), n, progress, opts, store.getTicket(ticketId)!.branch),
       reviewSpec: (ticketId: string, approve: boolean, feedback: string) => decide("spec", ticketId, approve, feedback),
       reviewPlan: (ticketId: string, approve: boolean, feedback: string, edited?: string) => decide("plan", ticketId, approve, feedback, edited),
     },
@@ -187,7 +188,7 @@ export function renderDoc(t: Ticket, items: Item[], kind: "spec" | "plan"): stri
   const out = [`# ${name}: ${t.title}`, "", "| | |", "|---|---|", `| Ticket | \`${t.id}\` |`, `| State | ${state.replace("_", " ")} |`];
   if (kind === "plan") {
     const command = typeof current.meta.checkCommand === "string" ? current.meta.checkCommand : "";
-    out.push(`| Checks | ${command ? `\`${command.replace(/\|/g, "\\|")}\`` : "none"} |`);
+    out.push(`| Checks | ${command ? `\`${tableCell(command)}\`` : "none"} |`);
   }
   out.push(`| Versions | ${plans.length} |`);
   if (current.meta.feedback) out.push("", "## Note from the reviewer", "", String(current.meta.feedback));

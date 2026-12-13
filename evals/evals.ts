@@ -151,7 +151,7 @@ export async function runEvals(s: EvalSettings): Promise<RunResult[]> {
         });
         const started = Date.now();
         const done = settled(id);
-        lab.enqueue(id, buildPrompt("", "", { request: task.request, plan: task.plan, tasks: [] }), { phase: "build" });
+        lab.enqueue(id, buildPrompt("", "", { request: task.request, plan: task.plan, tasks: [] }, branch), { phase: "build" });
         const t = await done;
         const seconds = Math.round((Date.now() - started) / 1000);
         const result = store.listItems(id).findLast((i) => i.kind === "result");

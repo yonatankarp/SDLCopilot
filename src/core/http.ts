@@ -34,6 +34,20 @@ export function send(res: http.ServerResponse, status: number, body: unknown): v
   res.end(JSON.stringify(body));
 }
 
+export const INTERNAL_ERROR = "Internal error: see the server log";
+
+/** The body of an error response: the error's message only, never its stack or a stringified value. */
+export function errorBody(err: unknown): { error: string } {
+  return { error: err instanceof Error && err.message ? err.message : INTERNAL_ERROR };
+}
+
+/** Sends an error as a response; unexpected errors (500) are logged in full first. */
+export function sendError(res: http.ServerResponse, err: unknown): void {
+  const status = err instanceof HttpError ? err.status : 500;
+  if (status === 500) console.error(err);
+  if (!res.headersSent) send(res, status, errorBody(err));
+}
+
 /** A response other than 200: `return reply(201, ticket)`. */
 export const reply = (status: number, body: unknown) => ({ [REPLY]: status, body });
 const REPLY = Symbol("status");
@@ -70,7 +84,7 @@ export async function or<T>(status: number, fn: () => T | Promise<T>): Promise<T
   try {
     return await fn();
   } catch (e) {
-    throw e instanceof HttpError ? e : new HttpError(status, (e as Error).message);
+    throw e instanceof HttpError ? e : new HttpError(status, errorBody(e).error);
   }
 }
 

@@ -1,5 +1,5 @@
 import type { Store } from "../../core/store.ts";
-import { SAFE_NETWORK_HINT } from "../../core/permissions.ts";
+import { safeNetworkHint } from "../../core/permissions.ts";
 
 /**
  * The process every ticket follows: spec and plan (read-only) → human approves → build.
@@ -149,7 +149,7 @@ export interface Handoff {
   tasks: TaskItem[];
 }
 
-export function buildPrompt(note: string, checkCommand: string, h: Handoff): string {
+export function buildPrompt(note: string, checkCommand: string, h: Handoff, branch: string): string {
   const checks = checkCommand
     ? `When you finish, the server runs the agreed checks (\`${checkCommand}\`) and sends you any failures. You don't need to run them yourself.`
     : "No automatic checks were agreed for this ticket.";
@@ -166,12 +166,12 @@ ${h.plan}
 
 ${checks}
 
-${SAFE_NETWORK_HINT}`;
+${safeNetworkHint(branch)}`;
   return note ? `${base}\n\nNote from the reviewer:\n${note}` : base;
 }
 
 /** One item's run (item-by-item build): a fresh session that knows only the documents, the list, the progress and its item. */
-export function itemPrompt(h: Handoff, n: number, progress: string, opts: { continuing: boolean; note: string }): string {
+export function itemPrompt(h: Handoff, n: number, progress: string, opts: { continuing: boolean; note: string }, branch: string): string {
   const item = h.tasks.find((t) => t.n === n)!;
   const source = h.spec ? "spec" : "request";
   const checks = item.checkCommand
@@ -199,7 +199,7 @@ Do only item ${n}: ${item.title}. Earlier items are done and committed; don't re
 
 ${checks}
 
-${SAFE_NETWORK_HINT}`;
+${safeNetworkHint(branch)}`;
   return opts.note ? `${base}\n\nNote from the reviewer:\n${opts.note}` : base;
 }
 
