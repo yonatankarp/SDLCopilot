@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxlwt1wz-9289` |
-| Rounds | 7 |
+| Rounds | 8 |
 
 ## Round 1: 1 blocking, sent back to the build
 
@@ -310,3 +310,47 @@ The change does what the spec and plan ask. `judge`, `followUp`, the extended `r
 
 - **A row-based finding marked "fixed" is accepted even when its row has dropped out of two rounds in a row** (`src/features/review/prompts.ts`): Meta `tests` stores only the reviewer's own rows (`result.tests`). So when round 2 leaves out a planned-test row, round 3's `prev.tests` no longer has that id. The only thing that carries it forward is the finding "<id> wasn't checked". If round 3 also leaves the row out and marks that finding `fixed`, `followUp` drops it and nothing blocks. This fits the spec's wording (R3 looks only at the round just before, and checking "fixed" claims is a non-goal), but it is a gap in R1's intent. A fix could do either of two things: keep dropped ids in the meta `tests` that is carried forward, or treat a `fixed` follow-up on a finding with `row` set as not followed up unless that row is present and `met`. AC9 already describes "fixed" that way.
 - **A downgrade that the row rule overrules still shows its reason as if it counted** (`src/features/review/prompts.ts`): In AC3's second case, the reviewer follows up "T1 is missing" as still open and a suggestion, with a reason. `followUp` records the change, then `judge` step 5 resets `severity` to blocking. In the record, `was` equals `severity` and `kept` is false, so renderReview prints `● still open (blocking): **T1 is missing**: nice to have`. That shows a reason for a severity change that didn't happen and doesn't say why. A small fix: mark the record when the row rule overrides the requested severity, and render something like "marked suggestion: a planned test whose row isn't met stays blocking".
+
+## Round 1: 1 blocking, sent back to the build
+
+2026-12-13 23:28:34 UTC · strong (high), opus
+
+The change does what the spec and plan ask. All 15 acceptance criteria are met, and every test the plan names is present. `judge`, `followUp`, the new check in `rowFindings` for test rows that were dropped, `previousReview` and the "Previous round" section in `renderReview` all match the plan. I found nothing blocking. Two suggestions cover edge cases the spec doesn't require.
+
+### Acceptance criteria
+
+- ✓ **AC1**: `rowFindings` (with `prevTests`) adds a blocking "<id> wasn't checked" finding for each previous test id with no exact match. `judge` passes in `prev?.tests`. Proved by the test "rowFindings: a planned test the previous round had…" and by the #67 replay (blocking in round 2, `prompts[4]` matches /wasn't checked/).
+- ✓ **AC2**: The same loop in `rowFindings` ignores the previous status. In the test, "unit: x" (met) gives "unit: x wasn't checked".
+- ✓ **AC3**: In `judge` step 4, a finding with the same title as a row finding is forced to blocking. With a different title, the row finding is still pushed as blocking. The judge test covers both cases a and b.
+- ✓ **AC4**: In `followUp`, still open with a severity change and a blank reason keeps `p.severity` and sets `kept`. `renderReview` prints the kept line. The fix request takes all blocking findings (`index.ts reviewFixPrompt(blocking)`). Covered by followUp A and the renderReview K1 line.
+- ✓ **AC5**: A change with a reason is accepted in `followUp`. `renderReview` prints "(was W): reason". Covered by followUp B.
+- ✓ **AC6**: followUp C: suggestion → blocking with a reason, carried as blocking.
+- ✓ **AC7**: In `followUp`, a finding with no entry is recorded "not followed up" and carried as `{...p}`. Covered by followUp F with no rows, and the #67 replay (T1 carried as blocking and the round blocks).
+- ✓ **AC8**: `followUp(prev, undefined, [])` marks every finding not followed up. `index.ts` validates only summary and findings. In the #67 replay, review 2 has no `followUps`.
+- ✓ **AC9**: `fixed` is recorded and not carried. A finding from a row with no follow-up counts as fixed when its row is met. The renderReview line is "✓ fixed". Covered by followUp D and F.
+- ✓ **AC10**: "no longer applies" with a reason that isn't blank is not carried. renderReview prints "– no longer applies: **N1**: code removed".
+- ✓ **AC11**: `judge` step 3 filters new findings that have the title of a carried finding. The judge test checks "Q" appears once.
+- ✓ **AC12**: `previousReview` returns undefined for round 0, and `previousBlock` is left out. Covered by the reviewPrompt test and the `doesNotMatch` assertion added to the first test. The result only differs where R1 requires it: a suggestion with the same title as a row finding now blocks.
+- ✓ **AC13**: The phase stays `ownSession: true`. The previous findings and rows reach it only through the prompt. The #67 replay checks `calls[3].resume === undefined` and that `prompts[3]` doesn't contain s-review-1.
+- ✓ **AC14**: The test "ticket #67 replayed…" checks round 2's blocking findings, the not-followed-up line, and that the fix prompt contains "wasn't checked".
+- ✓ **AC15**: `followUp` only looks up `ups` by previous titles. In the followUp test, "Z" is ignored and has no record.
+
+### Planned tests
+
+- ✓ **rowFindings: a planned test the previous round had and this one left out blocks**: test/features/review/review.test.ts: checks both ids, blocking, with `row` set. It also checks `row` on an AC row.
+- ✓ **Existing rowFindings assertions extended with row ids**: The deepEqual now compares [severity, title, row] for AC2, AC3 and test/upgrading.test.ts.
+- ✓ **followUp: severity keeps unless a reason is given; silence keeps it open**: Covers A–F and Z, the met rows against no rows, and the case where `ups` is undefined.
+- ✓ **judge: a planned test that is missing blocks even when reported or followed up as a suggestion, and a previous finding appears once**: Cases a (suggestion with the same title → one blocking finding), b (still open as a suggestion with a reason → blocking) and c (Q appears once).
+- ✓ **reviewPrompt: a later round gets the previous findings and test rows; round 1 doesn't**: Checks the `<previous-findings>` and `<previous-tests>` lines, that neither appears without prev, and the never-a-suggestion sentence.
+- ✓ **renderReview: the previous round's follow-ups are shown with reasons and kept severities**: Checks the fixed, no longer applies, was-suggestion, kept and not-followed-up lines, and "### Previous round … No findings."
+- ✓ **ticket #67 replayed: a planned test dropped from the rows and turned into a suggestion still blocks the next round**: Covers every expectation the plan lists: done, `resume` undefined, previous blocks in `prompts[3]`, no s-review-1, blocking ≥ 2, the two blocking findings, the not-followed-up line, /wasn't checked/ in `prompts[4]`, and rounds [1,2,3].
+- ✓ **First existing test: assert.doesNotMatch(prompts[1], /previous-findings/)**: Added to the test "a passing build is reviewed in a new session…".
+
+### Blocking
+
+- **AC16 wasn't checked**: The review has no row for AC16: check it against the spec.
+
+### Suggestions
+
+- **A test row dropped in round N can be lost for good in round N+1 if the reviewer marks its finding fixed** (`src/features/review/index.ts`): `meta.tests` stores only `result.tests`, which is the reviewer's own rows. Say round 2 drops the keyboard row. Round 2 then records `tests: []`, so round 3 gets no `<previous-tests>` entry for it, and the only trace left is the carried finding "<id> wasn't checked" (with `row` set to that id). If round 3 marks that finding `fixed` and also gives no row, `followUp` drops it and `rowFindings` has no previous id to check against. The planned test then disappears without a check, which is the #67 pattern one round later. This is allowed by R3's wording ("from the previous round") and the non-goal about trusting "fixed". Still, it's cheap to close: either save the previous test ids that are missing from `tests` in the meta as well, or in `followUp` don't let `fixed` count for a finding that has a `row` when no row with that id is met.
+- **A finding from a row that is marked fixed while its row is still not met shows as both fixed and blocking** (`src/features/review/prompts.ts`): Example: a previous finding "T1 is missing" (row T1) gets `status: "fixed"` but the T1 row is still `missing`. `followUp` records it as fixed and doesn't carry it. `rowFindings` then creates "T1 is missing" again as a new blocking finding. The round blocks correctly, as R1 requires, but review.md shows "✓ fixed: **T1 is missing**" next to the same title under Blocking. A related case: a still-open follow-up that asked for `suggestion` with a reason and was forced back to blocking by R1 renders as an ordinary still-open blocking line, with no sign the requested change was overruled. Either case could get its own wording, or the reconcile step (judge step 5) could also cover `fixed` records whose title is still among the findings.
