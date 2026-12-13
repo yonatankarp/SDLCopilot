@@ -9,7 +9,7 @@ import { openStore, type Item } from "../../../src/core/store.ts";
 import { ARTIFACTS_ROOT } from "../../../src/features/artifacts/artifacts.ts";
 import { issues } from "../../../src/features/issues/index.ts";
 import { shipping } from "../../../src/features/ship/index.ts";
-import { decisions } from "../../../src/features/ship/ship.ts";
+import { decisions, fileStats } from "../../../src/features/ship/ship.ts";
 import { type Gh, githubOrigin } from "../../../src/core/git.ts";
 import { branchOf } from "../../../src/features/tickets/repos.ts";
 import { createTicket, makeLab, MODELS, result, type TestTicket } from "../../lab.ts";
@@ -62,11 +62,16 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
   const pr = { state: "OPEN", isDraft: false, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", baseRefName: "main", statusCheckRollup: [] as Check[], comments: [] as Comment[], reviews: [] as Comment[] };
   const lines: Comment[] = [];
   let mergeFails = "";
+  let readyFails = "";
   const gh: Gh = async (args) => {
     calls.push(args);
     if (args[0] === "issue" || args[0] === "label") return "";
     if (args[0] === "pr" && args[1] === "create") return "Creating pull request…\nhttps://github.com/octo/repo/pull/7\n";
     if (args[0] === "pr" && args[1] === "view") return JSON.stringify({ ...pr, headRefOid: git(bare, "rev-parse", `refs/heads/${branch}`) });
+    if (args[0] === "pr" && args[1] === "ready") {
+      if (readyFails) throw Object.assign(new Error("gh failed"), { stderr: readyFails });
+      return "";
+    }
     if (args[0] === "api") return JSON.stringify(lines);
     if (args[0] === "run") return "Run npm test\n  not ok 1 - add\n  Error: expected 5, got -1\n";
     if (args[0] === "pr" && args[1] === "merge") {
@@ -83,7 +88,7 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
     ...(opts.issue ? [issues({ gh, allowed: () => true })] : []),
   ] });
   if (opts.issue) lab.created(store.getTicket("t-1")!, { baseBranch: ticket.baseBranch!, body: { issue: opts.issue } });
-  type Shipper = { afterDone: (id: string) => void; ship: (id: string) => Promise<void>; poll: () => Promise<void> };
+  type Shipper = { hold: (id: string, on: boolean) => Promise<void>; ciOf: (id: string) => { checks: unknown[]; readAt: number; draft: boolean } | null; afterDone: (id: string) => void; ship: (id: string) => Promise<void>; poll: () => Promise<void> };
   const shipper = lab.feature<Shipper>("ship")!;
   const settled = async () => {
     for (let i = 0; i < 100 && store.getTicket("t-1")!.status === "shipping"; i++) await new Promise((r) => setTimeout(r, 20));
@@ -102,7 +107,7 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
   };
   return {
     root, bare, repo, worktree, branch, marker, store, lab, items, calls, shipper, settled, rested, pr, lines, mainMoves,
-    setPrState: (s: string) => (pr.state = s), failMerge: (why: string) => (mergeFails = why),
+    setPrState: (s: string) => (pr.state = s), failMerge: (why: string) => (mergeFails = why), failReady: (why: string) => (readyFails = why),
   };
 }
 
@@ -456,4 +461,74 @@ test("the lab starts at most maxPrRuns runs for a PR since your last message; th
   await s.shipper.poll();
   assert.equal(s.store.getTicket("t-1")!.status, "pr_needs_you");
   assert.equal(a.prompts.length, 1);
+});
+
+test("fileStats counts added and removed lines per file, ignoring +++ and ---", () => {
+  const diff = "diff --git a/a.js b/a.js\n--- a/a.js\n+++ b/a.js\n@@ -1 +1,2 @@\n-old\n+new\n+more\ndiff --git a/b.js b/b.js\n--- a/b.js\n+++ b/b.js\n@@ -1 +0,0 @@\n-gone\n";
+  assert.deepEqual(fileStats(diff), [{ file: "a.js", added: 2, removed: 1 }, { file: "b.js", added: 0, removed: 1 }]);
+});
+
+const rollup = (): Check[] => [
+  { __typename: "CheckRun", name: "test (ubuntu)", status: "COMPLETED", conclusion: "SUCCESS" },
+  { __typename: "CheckRun", name: "test (macos)", status: "IN_PROGRESS" },
+];
+
+test("an open PR's CI is kept per check, with when it was read", async () => {
+  const s = setup();
+  write(s.worktree, "math.js", "fixed\n");
+  s.shipper.afterDone("t-1");
+  await s.settled();
+  s.pr.statusCheckRollup = rollup();
+  await s.shipper.poll();
+  const ci = s.shipper.ciOf("t-1")!;
+  assert.deepEqual(ci.checks, [{ name: "test (ubuntu)", state: "passed" }, { name: "test (macos)", state: "pending" }]);
+  assert.ok(ci.readAt > 0);
+
+  // A new lab on the same database reads the same result back, in the ticket's detail.
+  const again = makeLab({ store: s.store, more: [shipping({ gh: async () => "", diff: () => "", pollMin: 0 })] });
+  const detail = again.detail(s.store.getTicket("t-1")!) as { ci: { checks: unknown[]; readAt: number } };
+  assert.deepEqual(detail.ci.checks, ci.checks);
+  assert.equal(detail.ci.readAt, ci.readAt);
+});
+
+test("the detail has no changes and says why once the worktree is removed", async () => {
+  const s = setup();
+  write(s.worktree, "math.js", "fixed\n");
+  const before = s.lab.detail(s.store.getTicket("t-1")!) as { changes: { file: string }[] | null };
+  assert.ok(Array.isArray(before.changes), "a worktree gives a list of files");
+  fs.rmSync(s.worktree, { recursive: true, force: true });
+  const after = s.lab.detail(s.store.getTicket("t-1")!) as { changes: unknown; changesError: string };
+  assert.equal(after.changes, null);
+  assert.match(after.changesError, /worktree is removed/);
+});
+
+test("hold makes the PR a draft and release marks it ready; a merged PR or a gh error changes nothing", async () => {
+  const s = setup();
+  write(s.worktree, "math.js", "fixed\n");
+  s.shipper.afterDone("t-1");
+  await s.settled();
+  await s.shipper.hold("t-1", true);
+  assert.ok(s.calls.some((c) => c.join(" ").includes("pr ready") && c.includes("--undo")));
+  assert.equal(s.shipper.ciOf("t-1")!.draft, true);
+  s.failReady("boom");
+  await assert.rejects(s.shipper.hold("t-1", false), (e: { status?: number; message: string }) => e.status === 502 && /boom/.test(e.message));
+  assert.equal(s.shipper.ciOf("t-1")!.draft, true, "unchanged");
+  s.failReady("");
+  await s.shipper.hold("t-1", false);
+  assert.equal(s.shipper.ciOf("t-1")!.draft, false);
+  s.setPrState("MERGED");
+  const before = s.calls.length;
+  await assert.rejects(s.shipper.hold("t-1", true), (e: { status?: number; message: string }) => e.status === 409 && /already merged/.test(e.message));
+  assert.ok(!s.calls.slice(before).some((c) => c[1] === "ready"));
+});
+
+test("a draft PR with green CI is not merged", async () => {
+  const s = setup();
+  write(s.worktree, "math.js", "fixed\n");
+  s.shipper.afterDone("t-1");
+  await s.settled();
+  s.pr.isDraft = true;
+  s.pr.statusCheckRollup = [{ __typename: "CheckRun", name: "t", status: "COMPLETED", conclusion: "SUCCESS" }];
+  await s.shipper.poll();
+  assert.ok(!s.calls.some((c) => c[1] === "merge"));
 });

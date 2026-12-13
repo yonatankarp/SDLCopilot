@@ -1,9 +1,11 @@
 import { api, el, report } from "./dom.js";
-import { registerItem } from "./drawer.js";
+import { registerItem, registerNow } from "./drawer.js";
+import { state } from "./state.js";
 
 // The agent's tool requests and questions, which wait for your answer (the core's ask, on the server).
 
-function renderRequest(it) {
+/** live: the form (on Now). Otherwise a pending request is a record that says where to answer (History). */
+export function renderRequest(it, { live = false } = {}) {
   const { tool, input, state: reqState } = it.meta;
   const isQuestion = tool === "AskUserQuestion";
   // A question is the agent asking, not a warning; only a command waiting for approval gets the warning colour.
@@ -13,8 +15,8 @@ function renderRequest(it) {
 
   if (!isQuestion) {
     box.append(el("pre", {}, tool === "Bash" ? input.command : JSON.stringify(input, null, 2)));
-    if (reqState === "pending") {
-      box.classList.add("decision");
+    if (reqState === "pending" && !live) box.append(el("p", { className: "muted" }, "Waiting for your answer on Now"));
+    if (reqState === "pending" && live) {
       const approve = el("button", { className: "primary", type: "button" }, "Approve");
       const deny = el("button", { type: "button" }, "Deny");
       approve.onclick = () => api("POST", `/api/requests/${it.id}`, { allow: true }).catch(report);
@@ -29,8 +31,12 @@ function renderRequest(it) {
     for (const q of questions) box.append(`${q.question}\n→ ${it.meta.answers?.[q.question] ?? "(no answer)"}\n`);
     return box;
   }
+  if (!live) {
+    for (const q of questions) box.append(`${q.question}\n`);
+    box.append(el("p", { className: "muted" }, "Waiting for your answer on Now"));
+    return box;
+  }
   // One question at a time, as Claude's apps ask them: Next (or picking a single choice) moves on, the last one sends.
-  box.classList.add("decision");
   const form = el("form");
   const sets = questions.map((q, i) => {
     const set = el("fieldset", { hidden: i > 0 },
@@ -74,4 +80,10 @@ function renderRequest(it) {
   return box;
 }
 
-registerItem("request", renderRequest);
+registerItem("request", (it) => renderRequest(it));
+
+registerNow("needs_input", () => {
+  const it = state.items.findLast((i) => i.kind === "request" && i.meta.state === "pending");
+  const ask = it?.meta.tool === "AskUserQuestion";
+  return { turn: "you", say: ask ? "answer a question" : `approve ${it?.meta.tool ?? "a request"}`, next: "the agent continues", body: it ? [renderRequest(it, { live: true })] : [] };
+});

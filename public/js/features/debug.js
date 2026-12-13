@@ -1,4 +1,4 @@
-import { $, el, money, stylesheet } from "../core/dom.js";
+import { $, duration as secs, el, money, stylesheet } from "../core/dom.js";
 import { registerItem, registerTab } from "../core/drawer.js";
 import { state } from "../core/state.js";
 
@@ -15,7 +15,6 @@ $("drawer").addEventListener("ticket", ({ detail: t }) => {
   if (timeline && timeline.at(-1)?.status !== t.status) timeline.push({ status: t.status, ts: Date.now() });
 });
 
-const secs = (ms) => (ms == null ? "" : ms < 60_000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`);
 const kilo = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n ?? 0));
 const clock = (ts) => new Date(ts).toLocaleTimeString();
 const row = (cells, head = false) => el("tr", {}, ...cells.map((c) => el(head ? "th" : "td", {}, c)));
@@ -34,7 +33,10 @@ function renderDebug() {
   const counts = Object.entries(calls.reduce((m, c) => ((m[c.meta.tool] = (m[c.meta.tool] ?? 0) + 1), m), {})).map(([t, n]) => `${t} × ${n}`);
   const span = timeline.length > 1 ? timeline.at(-1).ts - timeline[0].ts : 0;
 
+  const t = state.tickets.get(state.selectedId);
   $("debug").replaceChildren(
+    ...(t ? [el("h3", {}, "Ticket"), el("div", {}, "Branch: ", el("code", {}, t.branch ?? "none")),
+      table(["Phase", "Tier", "Model"], Object.entries(t.models ?? {}).map(([phase, m]) => [phase, m.tier, m.model]))] : []),
     el("h3", {}, "Summary"),
     `${runs.length} agent run${runs.length === 1 ? "" : "s"} · ${money(cost)} · tokens ${kilo(tokens("input"))} in, ${kilo(tokens("output"))} out, ${kilo(tokens("cacheRead"))} cache read · ${calls.length} tool calls · ${secs(span)} from first to last status`,
 
