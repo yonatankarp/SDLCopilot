@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxlhdmib-c7a7` |
-| Rounds | 9 |
+| Rounds | 10 |
 
 ## Round 1: 10 blocking, sent back to the build
 
@@ -557,3 +557,62 @@ The change builds the three tabs, a Now screen for each status, the stored CI re
 - **During a checks retry, the activity line shows a tool call from the previous run** (`public/js/core/drawer.js`): A retry adds no `run` item, so `activity()` shows the last tool call of the earlier agent run under "Checks is running". R14 asks for the current activity. Show something like "running <command>…" for checking instead.
 - **The PR-open seed has no worktree, so the e2e never checks the +/− counts or Open diff on the PR screen** (`test/e2e/serve.ts`): "Seed PR open" uses a worktree path that doesn't exist. The e2e only finds the Changes heading and the GitHub link, so the file counts and "Open diff" required by AC8 are only checked by the `fileStats` unit test. Seeding it with `real: true` would cover them. Separately, the hold, retry and cancel tests change shared seed tickets, so a Playwright retry or parallel workers could make tests flaky.
 - **Small departures from the plan: `secs` stays in debug.js, and `criteriaMet` lives in ship.js** (`public/js/features/debug.js`): Plan step 6 moves `secs` into dom.js as `duration` and uses it in both places, but debug.js still has its own copy. Plan step 12 exports `criteriaMet` from review.js; it's private to ship.js instead. Neither changes behaviour.
+
+## Round 1: passed
+
+2026-12-13 08:11:47 UTC · strong (high), opus
+
+I found nothing that blocks this change. It covers all 20 acceptance criteria and every test the plan names. On the server it adds the `ship_ci` table that saves CI results, Hold and Release routes, a checks-retry route that cancel can stop, and changed-file stats in the ticket detail. In the browser, the drawer now has Now, History and Debug tabs, and each feature registers its own Now screen. A few planned tests were split or merged, and the e2e seeds cover the screens a live ticket can't reach. I have two small suggestions.
+
+### Acceptance criteria
+
+- ✓ **AC1**: drawer.js `select()` calls `show("now")`. e2e: 'a ticket opens on Now, whatever tab was open before…'
+- ✓ **AC2**: `renderNow` builds `#d-turn` with `.turn.you`, `#d-title`, and `#d-sub` (repo, head links, next). The branch, tier and composer are gone from `renderHead`. gates.js docNow says 'approve the spec'. e2e spec-review and opens-on-Now tests.
+- ✓ **AC3**: gates.js docNow: `hideFrom = total > 8 ? 5 : Infinity`, ids in `code`, plus a 'Show N more' button. e2e covers 14 criteria (long ticket, Show 9 more) and 41 criteria (Show 36 more). The 8-criteria case follows from the code but has no test.
+- ✓ **AC4**: `#now-bar` is a sticky sibling of the scrolling `#now-body`. e2e scrolls `#now-body` to the top and asserts the bar is in the viewport. The 'Send back on the spec' test checks the validity message.
+- ✓ **AC5**: docNow plan: `input.cmd` is sent as `checkCommand`. Plan-check findings show when `!approved && !passed`. e2e plan-review test and long-ticket test (`.plancheck-findings`).
+- ✓ **AC6**: requests.js: `registerNow("needs_input")` renders with `live: true` (today's form). e2e 'the agent's requests…' and 'a tool request is denied and a question declined'.
+- ✓ **AC7**: checks.js checks_failed screen shows `.tail` (last 20 lines), a Full output details block, and Retry/Reply/Cancel. The checks/index.ts retry route runs `verify` with `fixRound=maxFixRounds`. checks.test.ts retry pass and fail tests, plus the e2e checks-failed test.
+- ✓ **AC8**: ship.js `prRows`, decided, `changesList` (+/− counts, GitHub `/files` link, Open diff), Hold/Ask, `costLine`, and no spec or pre. e2e 'PR open: the rows…'. Open diff is exercised in the first e2e test.
+- ✓ **AC9**: ship.js `ciCell` shows 'not checked yet' or 'No CI: the lab won't merge; merge it on GitHub'. e2e 'PR open: CI not read yet, and no CI at all'.
+- ✓ **AC10**: ship.ts `hold()` checks the state, then runs `pr ready --undo` or `pr ready`. A gh failure gives 502 and leaves draft unchanged. The poll's existing `isDraft` return stops the merge. ship.test hold/release and draft-not-merged tests, plus the e2e hold test.
+- ✓ **AC11**: `saveCi` in `watch()` writes the `ship_ci` table, and `ciOf` reads it back. ship.test 'an open PR's CI is kept per check…' reads it through a new lab.
+- ✓ **AC12**: ship.js shows the `pr_needs_you` reason from the last stuck/merge/conflict ship item as `p.reason` at the top. e2e 'PR needs you: the reason is at the top'.
+- ✓ **AC13**: drawer.js `activityNow`/`activity()` (writing… or the last tool call), re-rendered on every SSE item and delta. Queued shows 'Waiting for a free slot.'. e2e running/queued test.
+- ✓ **AC14**: ship/index.ts detail sets changes null and changesError 'The worktree is removed'. The merged screen shows the PR link and cost line, without Open diff. ship.test worktree-removed test and e2e merged assertions.
+- ✓ **AC15**: gates.js `renderDoc` folds earlier versions as 'Spec vN · sent back: …'. `registerItem("tool", null)`. e2e long-ticket test checks the History fold, no tool calls, and Debug.
+- ✓ **AC16**: `placeReply` hides `#followup` unless `status.followUp`. e2e checks it is hidden on spec review (Now and History) and visible on checks failed. The submit handler is unchanged.
+- ✓ **AC17**: index.html `#d-menu` contains `#d-cancel`, and `renderHead` hides the menu unless `cancellable`. e2e Cancel test uses the menu, and the merged test asserts the menu is hidden.
+- ✓ **AC18**: `renderHead` adds `unseen` when the status changes into your turn while another tab is open, and `show("now")` clears it. e2e 'the Now tab is marked…'.
+- ✓ **AC19**: serve.ts E2E_LONG_TICKET seeds about 520 items shaped like #27. e2e asserts Approve and build is in the viewport and that History and Debug render. The check on the real #27 is left as a manual step, as the plan said.
+- ✓ **AC20**: lab.spec.ts updated and extended: approve/send back, check command, answer/decline, approve/deny, reply, cancel, open/retry/merge PR, diff, Debug. The PR link is asserted. The issue link comes unchanged from the issues feature's head.
+
+### Planned tests
+
+- ✓ **ship.test: CI kept per check and read back after a restart**: 'an open PR's CI is kept per check, with when it was read' (new makeLab on the same store)
+- ✓ **ship.test: hold → draft, no merge; release → ready**: 'hold makes the PR a draft and release marks it ready…' plus 'a draft PR with green CI is not merged'. The `pr ready` call on release is asserted in e2e.
+- ✓ **ship.test: hold on merged PR 409, no pr ready; gh error 502 leaves held unchanged**: Folded into the combined hold test: the 409 asserts no `ready` call, and the 502 asserts draft is unchanged.
+- ✓ **ship.test: fileStats counts lines ignoring +++/---**: 'fileStats counts added and removed lines per file, ignoring +++ and ---'
+- ✓ **ship.test: detail has no changes once the worktree is removed**: 'the detail has no changes and says why once the worktree is removed'
+- ✓ **checks.test: retry without an agent run, pass moves on / fail returns**: Split into 'retry runs the agreed checks again…: a pass moves on' and 'a retry that fails again returns to checks_failed…', both asserting calls.length 1
+- ✓ **checks.test: retry refused unless checks failed**: 'retry is refused unless the checks failed' (409)
+- ✓ **test/core/ui-doc.test.ts**: New file: sections, criteria (three shapes plus continuation lines), and blocks
+- ✓ **test/e2e/serve.ts long ticket seed**: E2E_LONG_TICKET block: 2 spec versions, a plan with 14 ACs, 250 tool/tool_result pairs, 8 runs, 4 checks, 2 reviews, 1 plancheck
+- ✓ **e2e: opens on Now (AC1)**: 'a ticket opens on Now, whatever tab was open before…'
+- ✓ **e2e: spec review (AC2–AC4)**: 'spec review: whose turn, compact criteria with Show more…' plus 'Send back on the spec…'
+- ✓ **e2e: plan review editable check command (AC5)**: 'plan review: the check command is editable…'
+- ✓ **e2e: question answered on Now (AC6)**: 'the agent's requests…' updated, plus the deny/decline test
+- ✓ **e2e: checks failed (AC7)**: 'checks failed: the command, the last 20 lines…'
+- ✓ **e2e: PR open rows/decided/changes/hold/release (AC8–AC10)**: 'PR open: the rows…', 'PR open: CI not read yet…', 'hold the merge…'
+- ✓ **e2e: running activity (AC13)**: 'running shows the current activity; queued…; merged…'
+- ✓ **e2e: History folds old spec, Debug lists tools (AC15)**: Long-ticket test
+- ✓ **e2e: reply box only where possible (AC16)**: Assertions in the spec-review, checks-failed, PR and merged tests
+- ✓ **e2e: Cancel in the menu (AC17)**: 'Cancel on a ticket waiting for you closes it' uses `#d-menu`, and the merged test asserts the menu is hidden
+- ✓ **e2e: Now tab marker (AC18)**: 'the Now tab is marked when it becomes your turn…'
+- ✓ **e2e: long ticket (AC19)**: 'the long ticket: the decision is in view on Now without scrolling…'
+- ✓ **test/e2e/screenshots.spec.ts**: Selectors updated; the 'Now screens' test captures each seeded screen, the long ticket and its History, plus spec/tool/question
+
+### Suggestions
+
+- **Re-rendering Now throws away the note, the edited check command and an answer in progress** (`public/js/core/drawer.js`): `renderItems()` and `renderHead()` rebuild `#now-body` and `#now-bar` on every SSE item, delta or ticket event, and `renderHead` calls `renderNow` a second time. On the review screens this clears the note textarea, an edited Check command and the opened 'Show N more' list. On the question screen it resets the step and the choices made so far. The old conversation cards had the same problem, so this isn't a regression. Still, Now is now the only place to decide. Two fixes would work: skip the rebuild when the status and the document or request id haven't changed, or keep the bar's field values across the rebuild.
+- **Retry stays clickable while its request is in flight** (`public/js/features/checks.js`): Hold disables its button while the request runs, but the Retry button doesn't. If `verify` doesn't set `checking` before its first await, two quick clicks could both pass the `checks_failed` guard and start two check runs. Disabling the button until the POST returns, or having the route refuse when `retries.has(id)`, would close that gap.
