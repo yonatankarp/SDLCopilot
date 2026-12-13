@@ -45,6 +45,16 @@ async function open(page: Page, title: string) {
 // The tests share one board: a title of its own per run finds this run's card.
 const unique = (title: string) => `${title} ${Math.random().toString(36).slice(2, 7)}`;
 
+test("a browser without the key is told how to get one, not shown an empty page", async ({ page }) => {
+  const alerts: string[] = [];
+  page.on("dialog", (d) => (alerts.push(d.message()), d.dismiss()));
+  await page.goto("/");
+  await expect(page.getByRole("alert")).toContainText("This browser has no key for the lab");
+  await expect(page.getByRole("alert").locator("code")).toHaveText("npm run link");
+  await expect(page.getByRole("button", { name: "New ticket" })).toBeHidden();
+  expect(alerts).toEqual([]);
+});
+
 test("the page is titled SDLCopilot", async ({ page }) => {
   await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
   await expect(page).toHaveTitle(/^(\(\d+\) )?SDLCopilot$/); // the count of tickets waiting for you comes first
