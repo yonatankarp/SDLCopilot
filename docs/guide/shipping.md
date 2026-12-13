@@ -19,7 +19,7 @@ After the review passes.
 
 Every `PR_POLL_MIN` minutes the lab looks at each open pull request and does the first thing it needs:
 
-1. **Behind or conflicting with its base branch:** the lab merges the base branch in and pushes. If that conflicts, the agent resolves the files and the lab commits the merge (a conflict marker left behind stops it, at "Ship failed").
+1. **Behind or conflicting with its base branch:** the lab merges the base branch in and pushes. If that conflicts, the agent resolves the files and the lab commits the merge as soon as the run ends, before the checks and review, so they see only the ticket's change. A conflict marker left behind stops it, at "Ship failed".
 2. **New review comments** from people with write access (PR comments, review bodies, line comments; not bots, and not an approval's "LGTM"): the agent addresses them. Comment on the PR to ask for a change.
 3. **Failed CI:** the agent gets the failed jobs' logs and fixes the cause. It may adapt a test to another OS (paths, line endings), never what the test checks; the reviewer blocks that. One fix per commit: if CI still fails on the same commit, the ticket waits for you.
 4. **Every check passed:** the lab merges the pull request (a merge commit), exactly the commit whose checks passed.

@@ -1,3 +1,4 @@
+import type { FeatureFactory } from "../../../src/core/feature.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -28,7 +29,7 @@ const write = (dir: string, file: string, text: string) => {
  * A repo whose origin reads as GitHub, while pushes land in a local bare repo (insteadOf rewrites the URL). A
  * hooks folder that the repo tracks, like .githooks: once the agent edits it, its files would be the hooks.
  */
-function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrRuns?: number } = {}) {
+function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrRuns?: number; more?: FeatureFactory[] } = {}) {
   const root = tmp();
   const bare = path.join(root, "github.git");
   git(root, "init", "-q", "--bare", "-b", "main", bare);
@@ -81,6 +82,7 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
   const lab = makeLab({ store, events, query: opts.query, more: [
     shipping({ gh, diff: (t) => reviewDiff(t.repo, t.worktree, "HEAD", undefined, [ARTIFACTS_ROOT]), pollMin: 0, maxPrRuns: opts.maxPrRuns }),
     ...(opts.issue ? [issues({ gh, allowed: () => true })] : []),
+    ...(opts.more ?? []),
   ] });
   if (opts.issue) lab.created(store.getTicket("t-1")!, { baseBranch: ticket.baseBranch!, body: { issue: opts.issue } });
   type Shipper = { afterDone: (id: string) => void; ship: (id: string) => Promise<void>; poll: () => Promise<void> };
@@ -349,6 +351,28 @@ test("a conflict with main: the agent resolves the files, the lab commits the me
   assert.match(a.prompts[0], /merged `main` into your branch[\s\S]*- `math.js`[\s\S]*Don't run git/);
   assert.equal(git(s.bare, "rev-list", "--parents", "-n", "1", s.branch).split(" ").length, 3, "a merge commit");
   assert.equal(git(s.bare, "show", `${s.branch}:math.js`), "export const add = (a, b) => a + b; // both");
+});
+
+test("a resolved conflict is committed before the checks and review: they see the ticket's change, not main's (ticket #68)", async () => {
+  const a = agent((cwd) => write(cwd, "math.js", "export const add = (a, b) => a + b; // both\n"));
+  const seen: { merging: boolean; diff: string }[] = [];
+  // A step after the build, as checks and review are: what it finds in the worktree.
+  const probe: FeatureFactory = () => ({ name: "probe", afterBuild: ({ ticket, next }) => {
+    let merging = true;
+    try { git(ticket.worktree, "rev-parse", "-q", "--verify", "MERGE_HEAD"); } catch { merging = false; }
+    seen.push({ merging, diff: reviewDiff(ticket.repo, ticket.worktree, "HEAD", undefined, [ARTIFACTS_ROOT]) });
+    return next();
+  } });
+  const s = await opened({ query: a.query, more: [probe] });
+  s.mainMoves("math.js", "export const add = (a, b) => b - a; // main\n");
+  s.mainMoves("NEWS.md", "main's other change\n");
+  s.pr.mergeStateStatus = "DIRTY";
+  await s.shipper.poll();
+  assert.equal(await s.rested(), "pr_open");
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].merging, false, "the merge is committed");
+  assert.match(seen[0].diff, /\/\/ both/);
+  assert.doesNotMatch(seen[0].diff, /main's other change/, "main's commits aren't the ticket's");
 });
 
 test("conflict markers left in the files: nothing is committed, the ticket waits for you", async () => {
