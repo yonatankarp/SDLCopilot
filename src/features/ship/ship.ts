@@ -5,7 +5,7 @@ import type { Core } from "../../core/feature.ts";
 import { HttpError } from "../../core/http.ts";
 import type { Ticket } from "../../core/store.ts";
 import { type Gh, githubOrigin, labGit } from "../../core/git.ts";
-import { checksOf, ciCounts, ciRows, ciFixPrompt, commentsPrompt, conflictPrompt, jobId, newComments, PR_FIELDS, prRef, type Check, type Comment, type PrView } from "./watch.ts";
+import { checkRunId, checksOf, ciCounts, ciRows, ciFixPrompt, commentsPrompt, conflictPrompt, findingsLog, jobId, newComments, PR_FIELDS, prRef, type Check, type Comment, type PrView } from "./watch.ts";
 
 /**
  * Step 05: a finished ticket leaves the lab. A repo whose origin is on GitHub gets a pull request, opened on its own
@@ -275,7 +275,10 @@ export function createShipper(deps: ShipDeps) {
       }
       const failed = await Promise.all(checks.failed.map(async (c) => {
         const id = jobId(c);
-        const log = id ? await gh(["run", "view", "--job", id, "--log-failed"]).catch((e) => `(Could not read the log: ${message(e)})`) : "(Not a GitHub Actions job: no log.)";
+        const runId = ref && checkRunId(c);
+        const log = id ? await gh(["run", "view", "--job", id, "--log-failed"]).catch((e) => `(Could not read the log: ${message(e)})`)
+          : runId ? await checkFindings(gh, `repos/${ref.owner}/${ref.name}/check-runs/${runId}`).catch((e) => `(Could not read the check's findings: ${message(e)})`)
+          : "(Not a GitHub Actions job or a check run: no log.)";
         return { name: c.name ?? c.context ?? "check", log: log.slice(-12_000) };
       }));
       if (!still()) return;
@@ -425,4 +428,10 @@ export function createShipper(deps: ShipDeps) {
       }
     },
   };
+}
+
+/** A check run's output and annotations (`path` is repos/o/n/check-runs/id), for a failed check with no Actions log. */
+async function checkFindings(gh: (args: string[]) => Promise<string>, path: string): Promise<string> {
+  const [run, annotations] = await Promise.all([gh(["api", path]), gh(["api", `${path}/annotations`])]);
+  return findingsLog(JSON.parse(run), JSON.parse(annotations));
 }

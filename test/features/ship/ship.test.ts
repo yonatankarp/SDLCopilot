@@ -73,6 +73,9 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
       if (readyFails) throw Object.assign(new Error("gh failed"), { stderr: readyFails });
       return "";
     }
+    if (args[0] === "api" && args[1].endsWith("/check-runs/33")) return JSON.stringify({ output: { title: "1 new alert including 1 high severity security vulnerability", summary: "### New alerts in code changed by this pull request" } });
+    if (args[0] === "api" && args[1].endsWith("/check-runs/33/annotations"))
+      return JSON.stringify([{ path: "src/report.js", start_line: 64, annotation_level: "failure", title: "Incomplete string escaping or encoding", message: "This does not escape backslash characters in the input." }]);
     if (args[0] === "api") return JSON.stringify(lines);
     if (args[0] === "run") return "Run npm test\n  not ok 1 - add\n  Error: expected 5, got -1\n";
     if (args[0] === "pr" && args[1] === "merge") {
@@ -335,6 +338,7 @@ async function capped(opts: Parameters<typeof setup>[0] = {}) {
   return { s, a };
 }
 const FAILED: Check = { __typename: "CheckRun", name: "windows-latest", status: "COMPLETED", conclusion: "FAILURE", detailsUrl: "https://github.com/octo/repo/actions/runs/1/job/22" };
+const CODEQL: Check = { __typename: "CheckRun", name: "CodeQL", status: "COMPLETED", conclusion: "FAILURE", detailsUrl: "https://github.com/octo/repo/runs/33" };
 const PASSED: Check = { __typename: "CheckRun", name: "ubuntu", status: "COMPLETED", conclusion: "SUCCESS" };
 
 test("behind its base: the lab merges main in and pushes, without an agent run or the repo's hooks", async () => {
@@ -425,6 +429,17 @@ test("CI failed: a fix run with the failed job's log; once per commit, then it w
   assert.equal(s.store.getTicket("t-1")!.status, "pr_needs_you");
   assert.equal(a.prompts.length, 1, "no second run on the same commit");
   assert.equal(merges(s).length, 0);
+});
+
+test("CI failed on a check that isn't an Actions job (code scanning): the fix run gets its findings", async () => {
+  const a = agent();
+  const s = await opened({ query: a.query });
+  s.pr.statusCheckRollup = [PASSED, CODEQL];
+  await s.shipper.poll();
+  assert.equal(await s.rested(), "pr_open");
+  assert.ok(s.calls.some((c) => c.join(" ") === "api repos/octo/repo/check-runs/33/annotations"));
+  assert.match(a.prompts[0], /<job name="CodeQL">[\s\S]*1 new alert including 1 high severity[\s\S]*src\/report\.js:64[\s\S]*Incomplete string escaping[\s\S]*does not escape backslash/);
+  assert.doesNotMatch(a.prompts[0], /Not a GitHub Actions job/);
 });
 
 test("a PR run over the cap is held and doesn't count", async () => {

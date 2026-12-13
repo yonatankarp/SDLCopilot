@@ -83,6 +83,21 @@ export function ciCounts(rollup: Check[]): { passed: number; total: number } {
 export const jobId = (c: Check): string | undefined => /\/actions\/runs\/\d+\/job(?:s)?\/(\d+)/.exec(c.detailsUrl ?? c.targetUrl ?? "")?.[1];
 
 /**
+ * A check run's id from its URL (github.com/o/n/runs/3) when it isn't an Actions job: code scanning (CodeQL) and
+ * other apps' checks. They have no log; what failed is in the run's output and annotations.
+ */
+export const checkRunId = (c: Check): string | undefined => /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/runs\/(\d+)/.exec(c.detailsUrl ?? c.targetUrl ?? "")?.[1];
+
+interface Annotation { path?: string; start_line?: number; annotation_level?: string; title?: string; message?: string }
+
+/** What a check run without a log found, as the fix run reads it: its title and summary, then one line per annotation. */
+export function findingsLog(run: { output?: { title?: string | null; summary?: string | null } }, annotations: Annotation[]): string {
+  const head = [run.output?.title, run.output?.summary].filter(Boolean).join("\n\n");
+  const lines = annotations.map((a) => `${a.path ?? "?"}:${a.start_line ?? "?"} [${a.annotation_level ?? "failure"}] ${a.title ? `${a.title}: ` : ""}${a.message ?? ""}`);
+  return [head, ...lines].filter(Boolean).join("\n") || "(The check reported no findings.)";
+}
+
+/**
  * New comments with something to say, from trusted people, not bots: PR comments, review bodies, line comments. Not
  * an approval's body ("LGTM"): it asks for nothing, and a run for it would push nothing.
  */
