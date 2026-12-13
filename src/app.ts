@@ -101,6 +101,7 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
   // commit before ship), and the first permission rule that answers wins.
   const lab = createLab({
     store,
+    gh,
     events,
     query,
     maxTurns: Number(env.MAX_TURNS ?? 80),
