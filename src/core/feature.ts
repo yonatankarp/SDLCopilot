@@ -16,7 +16,7 @@ export type FeatureFactory = (core: Core) => Feature | Promise<Feature>;
 
 export interface Feature {
   name: string;
-  /** Statuses it adds (the core has queued, running, needs_input, done, failed, interrupted, cancelled). */
+  /** Statuses it adds (the core has queued, running, needs_input, needs_decision, done, failed, interrupted, cancelled). */
   statuses?: Record<string, Partial<StatusInfo>>;
   /** Agent phases it adds (the core has build). */
   phases?: PhaseDef[];

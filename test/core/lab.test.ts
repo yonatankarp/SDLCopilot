@@ -25,7 +25,7 @@ test("no features: a ticket is a build run that ends done, and only the core's s
   const store = openStore(":memory:");
   const events = new EventEmitter();
   const lab = createLab({ store, events, query: once, maxTurns: 1, maxBudgetUsd: 1 });
-  assert.deepEqual(Object.keys(lab.statuses), ["queued", "running", "needs_input", "done", "failed", "interrupted", "cancelled"]);
+  assert.deepEqual(Object.keys(lab.statuses), ["queued", "running", "needs_input", "needs_decision", "done", "failed", "interrupted", "cancelled"]);
   assert.deepEqual(lab.begin(ticket("x"), { prompt: "p", body: {} }), { phase: "build", prompt: "p" });
   store.createTicket(ticket("t-1"));
   const done = settledAs(events, "done");
