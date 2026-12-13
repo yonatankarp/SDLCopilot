@@ -50,6 +50,8 @@ export interface Feature {
 export interface SessionAdds {
   /** Text for the system prompt (the session's is empty otherwise). */
   instructions?: string;
+  /** The instruction files that `instructions` came from, with their sizes (Debug). */
+  files?: { path: string; chars: number }[];
   /** Local plugins to load: the only way skills reach a session, since no settings are loaded. */
   plugins?: SdkPluginConfig[];
   /** The skills the session may use, as `plugin:name`. Unlisted ones (the CLI's own) stay hidden. */
@@ -159,7 +161,16 @@ export interface Run {
   /** What the session had cost before this run (total_cost_usd counts the whole session). */
   sessionCostBefore: number;
   signal: AbortSignal;
+  /** What the session was given (Debug), set just before it starts. */
+  loaded?: Loaded;
 }
+
+/** What one run loaded: instruction files, the lab's prompt, and each feature's added instructions (sizes in characters). */
+export type Loaded = {
+  files: { path: string; chars: number }[];
+  promptChars: number;
+  added: { feature: string; chars: number }[];
+};
 
 export interface StepContext {
   ticket: Ticket;

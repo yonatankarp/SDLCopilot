@@ -11,7 +11,7 @@ export function startRecording(core: Core, run: Run) {
   const decisions = new Map<string, string>();
   const runId = randomUUID();
   const ticketId = run.ticket.id;
-  const meta: Record<string, unknown> = { phase: run.phase.name, run: run.job.label ?? run.phase.name, fresh: run.fresh, ...run.model };
+  const meta: Record<string, unknown> = { phase: run.phase.name, run: run.job.label ?? run.phase.name, fresh: run.fresh, ...run.model, startedAt: Date.now() };
   const save = () => core.addItem(ticketId, { kind: "run", text: String(meta.run), meta }, runId);
   return {
     decided: (toolUseId: string, how: string) => decisions.set(toolUseId, how),
@@ -19,14 +19,14 @@ export function startRecording(core: Core, run: Run) {
     /** Each SDK message, before its items are stored. */
     onMessage(msg: SDKMessage): void {
       if (msg.type === "system" && msg.subtype === "init") {
-        Object.assign(meta, { sessionId: msg.session_id, tools: msg.tools, skills: msg.skills, slashCommands: msg.slash_commands, mcpServers: (msg.mcp_servers ?? []).map((s) => s.name), sdkModel: msg.model });
+        Object.assign(meta, { sessionId: msg.session_id, tools: msg.tools, skills: msg.skills, slashCommands: msg.slash_commands, mcpServers: (msg.mcp_servers ?? []).map((s) => s.name), sdkModel: msg.model, loaded: run.loaded ?? null });
         save();
       }
       if (msg.type === "result") {
         const u = msg.usage as any;
         Object.assign(meta, {
           // total_cost_usd counts the whole session: the run's own cost is what it added.
-          subtype: msg.subtype, turns: msg.num_turns, durationMs: msg.duration_ms, apiMs: msg.duration_api_ms, costUsd: msg.total_cost_usd - run.sessionCostBefore,
+          endedAt: Date.now(), errors: "errors" in msg ? (msg as any).errors ?? [] : [], subtype: msg.subtype, turns: msg.num_turns, durationMs: msg.duration_ms, apiMs: msg.duration_api_ms, costUsd: msg.total_cost_usd - run.sessionCostBefore,
           tokens: { input: u?.input_tokens ?? 0, output: u?.output_tokens ?? 0, cacheRead: u?.cache_read_input_tokens ?? 0, cacheWrite: u?.cache_creation_input_tokens ?? 0 },
         });
         save();
@@ -35,6 +35,7 @@ export function startRecording(core: Core, run: Run) {
 
     /** A tool's result learns how its call was allowed. */
     label(item: NewItem): void {
+      if (item.kind === "tool" || item.kind === "tool_result") item.meta.runId = runId;
       if (item.kind === "tool_result") item.meta.decision = decisions.get(String(item.meta.toolUseId)) ?? "not asked (the SDK allows it)";
     },
   };
