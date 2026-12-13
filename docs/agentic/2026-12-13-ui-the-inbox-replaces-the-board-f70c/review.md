@@ -1,0 +1,169 @@
+# Review: UI: the inbox replaces the board
+
+| | |
+|---|---|
+| Ticket | `t-mxlh9gwg-f70c` |
+| Rounds | 3 |
+
+## Round 1: 7 blocking, sent back to the build
+
+2026-12-13 06:59:28 UTC · strong (high), opus
+
+The inbox mostly follows the plan. The four sections, the server-side summary hook, statusSince, cost_log and /api/spend are all built and covered by the unit tests the plan named. Three things block. AC7 can't show the CI and review state. AC6 reads "Working on the build" where the spec asks for "Building". The keyboard e2e test the plan names for AC16 is missing. There is also a bug: the decision button doesn't switch back to the Conversation tab.
+
+### Acceptance criteria
+
+- ✓ **AC1**: board.js `renderBoard` builds the sections in the order needs → working → github → done. board.css sets `#board > * { max-width: 920px }`. Lanes, steps, nextActor and the "now" label are removed. The e2e asserts `.lane, .board-head, .steps` count 0.
+- ✓ **AC2**: needsRow joins repo · #issue · summary.line · waiting ago(statusSince). The section is sorted by statusSince ascending, and the count is tone-danger when any ticket is danger-toned. The gates and checks summary tests cover the line and button wording.
+- ✓ **AC3**: The count gets tone-attention when no ticket is danger-toned. An empty Needs you renders `<p class=calm>Nothing needs you</p>` with no count.
+- ✓ **AC4**: store.ts takes statusSince as MAX(ts) from status_log, falling back to created_at. Test 'statusSince ... survives reopening the store'.
+- ✓ **AC5**: The action button calls stopPropagation and then `select(id,{decision:true})`, which scrolls to the last .decision. The title click opens the ticket normally. The e2e checks that `.decision` is in the viewport. The tab-reset bug (see findings) affects only the case where another tab was open.
+- ≠ **AC6**: The step count and progress bar come from stepOf/allSteps as planned. The phase reads "Working on the build · step 3 of 5", not "Building · step 3 of 5" (coreSummary).
+- ≠ **AC7**: githubRow shows #N and summary.line, but ship's pr_open line is only "PR open". There is no review or CI state, and "opened" counts from statusSince, not from when the PR opened.
+- ✓ **AC8**: doneSection filters statusSince >= weekStart() and sorts newest first. It shows the first 8 done chips, has a Show all/Show less toggle, and an "M stopped" link button that reveals `.chip.stopped`, which opens the ticket.
+- ✓ **AC9**: renderBoard adds Working on it and On GitHub only when they're non-empty.
+- ✓ **AC10**: When `state.tickets.size` is 0, the page renders only the calm line "No tickets yet. Start one with New ticket."
+- ✓ **AC11**: renderHeader shows All plus one segment per ticket repo, with aria-pressed and the choice kept in localStorage. filterRepo falls back to "". The running count and updateTitle use all tickets. The e2e checks persistence across a reload.
+- ✓ **AC12**: cost_log records each cost increase in updateTicket, spentSince(midnight) is served by /api/spend, and #today has class muted (base.css). Running counts the Running column only. Covered by the spentSince store test.
+- ✓ **AC13**: needsRow falls back to `summary?.line ?? status(t).label` and `summary?.action ?? "Open"`. runner `summaryOf` catches throws and returns null. Test 'summary is null when the owner has none or it throws'.
+- ✓ **AC14**: board.js maps only core column names. All feature wording lives in each feature's `summary` hook (gates, checks, review, ship).
+- ✓ **AC15**: events.js calls renderBoard (and loadSpend) on each ticket event, and view() includes the summary. A module-level setInterval redraws every 60 s.
+- ✓ **AC16**: The row title and the action button are real `<button>`s, so Enter opens the ticket through the row's click and Enter/Space activates the action. Chips are buttons too. The test the plan named for this is missing (see tests).
+- ✓ **AC17**: lab.spec.ts, real-sdk.spec.ts and screenshots.spec.ts find tickets through `#board .row, #board .chip` and the section regions (Needs you, On GitHub).
+
+### Planned tests
+
+- ✓ **store: statusSince is when the current status began, and survives reopening the store**: test/core/store.test.ts
+- ✓ **store: statusSince falls back to createdAt when the status log has no rows**: test/core/store.test.ts (deletes the status_log rows through store.db)
+- ✓ **store: spentSince sums only cost increases at or after ts**: test/core/store.test.ts
+- ✓ **runner: view adds the owning feature's summary**: test/core/runner.test.ts
+- ✓ **runner: view uses coreSummary for core statuses**: test/core/runner.test.ts
+- ✓ **runner: summary is null when the owner has none or it throws**: test/core/runner.test.ts
+- ✓ **gates: spec_review summary counts the spec's acceptance criteria**: test/features/gates/gates.test.ts
+- ✓ **checks: checks_failed summary counts consecutive failures and detects the same error**: test/features/checks/checks.test.ts (1 failure, then 3 identical, then a 4th different one)
+- ✓ **e2e: card helper finds .row/.chip**: test/e2e/lab.spec.ts, real-sdk.spec.ts, screenshots.spec.ts
+- ✓ **e2e: first section heading is Needs you; .lane/.board-head/.steps count 0**: lab.spec.ts first test
+- ✓ **e2e: Needs you region contains the title and the line matches waiting (just now|N min)**: lab.spec.ts 'Cancel on a ticket waiting for you closes it'
+- ✓ **e2e: action button opens the drawer with .decision in view**: lab.spec.ts clicks "Review spec" and expects `#items .decision` toBeInViewport
+- ✓ **e2e: repo filter segment demo is aria-pressed after a click and after a reload**: lab.spec.ts
+- ✓ **e2e: axe scans of #board remain**: The diff leaves the axe scans in lab.spec.ts untouched
+- ✗ **e2e: keyboard Tab/Enter on .row-title and the action button (AC16 verification)**: No keyboard test in test/e2e/lab.spec.ts
+
+### Blocking
+
+- **The decision button doesn't return to the Conversation tab when the summary names no tab** (`public/js/core/drawer.js`): `select(id, { decision: true })` calls `show(wanted)` only when a tab is named. Nothing switches back to Conversation, even though the `Summary.tab` doc says Conversation is the default. The module-level `tab` keeps whatever was open last. So if the Debug tab was open, clicking "Review spec" opens the next ticket on Debug and scrolls to that panel's last child. The spec approval isn't in view, which breaks R19 and AC5. Fix: `show(wanted && tabs.some(...) ? wanted : "chat")` whenever `decision` is true.
+- **AC7 isn't met: there is no review or CI state, and the time resets on each status change** (`src/features/ship/index.ts`): `pr_open` only yields `{ line: "PR open" }`, so "Review passed · CI 3 of 4 · merges when green" can never appear. The plan raised this as an open question, but the spec lists no open questions and AC7 requires it. Also, "opened …" uses `statusSince`, so it restarts on every pr_open ↔ pr_needs_you change instead of counting from when the PR opened. The user needs to either accept a narrower AC7 or extend PR polling.
+- **The Working on it phase reads "Working on the build", not "Building"** (`src/core/statuses.ts`): AC6 expects "Building · step 3 of 5". `coreSummary` returns `Working on the ${t.phase}` for `running`, so the row reads "Working on the build · step 3 of 5". `build` is the core's own default phase, so the core could word it ("Building") without naming a feature. Alternatively the user accepts the generic wording the plan lists under Risks.
+- **The keyboard e2e test for AC16 is missing** (`test/e2e/lab.spec.ts`): The plan's Verification says "AC16: e2e keyboard Tab/Enter on `.row-title` and the button". No test focuses a row title or the action button and presses Enter or Space. Add one that focuses `.row-title`, presses Enter and expects the drawer to open, then focuses the action button, presses Space and expects `.decision` in the viewport.
+- **AC6 is changed**: The step count and progress bar come from stepOf/allSteps as planned. The phase reads "Working on the build · step 3 of 5", not "Building · step 3 of 5" (coreSummary).
+- **AC7 is changed**: githubRow shows #N and summary.line, but ship's pr_open line is only "PR open". There is no review or CI state, and "opened" counts from statusSince, not from when the PR opened.
+- **e2e: keyboard Tab/Enter on .row-title and the action button (AC16 verification) is missing**: No keyboard test in test/e2e/lab.spec.ts
+
+### Suggestions
+
+- **Rows have no accessible name of their own** (`public/js/core/board.js`): R20 asks for rows and sections to have accessible names. Sections have `aria-label`, but a row is a plain div. Only its title button carries the ticket's name, so a screen reader reaching the action button hears only "Review spec", without the ticket. Giving the row `role="group"` with `aria-label` set to the title, or labelling the action button with the title, would cover it.
+- **A remembered repo comes back when it gets tickets again** (`public/js/core/board.js`): `filterRepo()` falls back to All when the saved repo has no tickets, but it leaves the saved value in localStorage. When a new ticket is created in that repo, the filter silently switches back to it. Clearing the key when falling back would match R3a's intent more closely.
+
+## Round 2: 4 blocking, sent back to the build
+
+2026-12-13 07:02:21 UTC · strong (high), opus
+
+The change replaces the kanban board with the four-section inbox, adds the server-side summary hook, statusSince and the cost_log/spend endpoint, and adds every unit and e2e test the plan names. It falls short of the spec in two places. In AC6 the build phase reads "Working on the build · step 3 of 5" where the spec asks for "Building · step 3 of 5". AC7's "Review passed · CI 3 of 4 · merges when green" can't appear, because ship only says "PR open". The plan flagged both gaps but nobody resolved them against the spec.
+
+### Acceptance criteria
+
+- ✓ **AC1**: board.js renderBoard builds the sections in the order Needs you, Working on it, On GitHub, Done this week. board.css sets `#board > * { max-width: 920px }`. Lanes, steps, nextActor and "now" are removed. e2e asserts the first h2 is Needs you and that .lane/.board-head/.steps have count 0.
+- ✓ **AC2**: needsRow line joins [repo, #issue, summary.line, waiting ago]. gates summary gives "the spec is ready: N acceptance criteria"/"Review spec"; checks summary gives "checks failed N times on the same error"/"See what failed". Rows sort by statusSince ascending. The count is tone-danger when any row is danger. Unit tests in gates.test.ts and checks.test.ts.
+- ✓ **AC3**: renderBoard: the count is tone-attention unless a row is danger. An empty Needs you shows <p class="calm">Nothing needs you</p> with no count.
+- ✓ **AC4**: store.ts takes statusSince from MAX(status_log.ts), falling back to created_at. store.test.ts "statusSince ... survives reopening the store".
+- ✓ **AC5**: needsRow's action button calls stopPropagation, then select(id, {decision:true, tab}). drawer.js select shows the tab and scrolls the last .decision into view. Clicking the row or title calls plain select. e2e clicks "Review spec" and checks .decision is in the viewport.
+- ≠ **AC6**: workingRow shows title, repo, phase · step i+1 of n, a thin progress bar (3/5) and ago(statusSince). The phase text comes from coreSummary, so it reads "Working on the build · step 3 of 5", not "Building · step 3 of 5".
+- ≠ **AC7**: githubRow shows #N from prUrl, the summary line and "opened …". ship's pr_open summary is only "PR open", so "Review passed · CI 3 of 4 · merges when green" never appears. Leaving out an unknown CI part is met. The plan flagged this as an unresolved open question.
+- ✓ **AC8**: doneSection: weekStart() filter, "N done" plus a "M stopped" link button, 8 chips most recent first, a Show all/Show less toggle, and stopped chips with the .stopped class that open the ticket.
+- ✓ **AC9**: renderBoard only pushes Working on it, On GitHub and Done this week when they have rows.
+- ✓ **AC10**: When state.tickets.size is 0, only <p class="calm">No tickets yet. Start one with New ticket.</p> renders below the header.
+- ✓ **AC11**: renderHeader builds All plus one segment per repo from the tickets, sets aria-pressed, and stores the choice in localStorage. filterRepo falls back to "" when the repo has no tickets. The running count, spend and updateTitle use all tickets. e2e checks the demo segment is still pressed after a reload.
+- ✓ **AC12**: store.updateTicket logs cost increases to cost_log, spentSince sums them, GET /api/spend?since=midnight returns the total, and #today (class muted) reads "N running · $X today" using money(). Test: store.test.ts "spentSince sums only cost increases at or after ts".
+- ✓ **AC13**: runner.ts summaryOf returns null when the owner has no summary or it throws, and board.js falls back to status(t).label and "Open". Test: runner.test.ts "summary is null when the owner has none or it throws".
+- ✓ **AC14**: board.js names only columns, never feature statuses. Wording lives in each feature's summary hook (gates, checks, review, ship), so a new status with wording only touches its feature.
+- ✓ **AC15**: Ticket events pass through view, which includes summary. events.js calls renderBoard and loadSpend on each ticket event. board.js redraws every 60 s with setInterval.
+- ✓ **AC16**: The row title is a <button> whose Enter click bubbles to the row's select. The action button is a separate <button> (Enter/Space) that stops propagation. Chips are buttons. No e2e test covers this (see the suggestion).
+- ✓ **AC17**: lab.spec.ts, real-sdk.spec.ts and screenshots.spec.ts find tickets with #board .row/.chip and by section region (On GitHub, Needs you). The repo filter and stopped chips are covered.
+
+### Planned tests
+
+- ✓ **store.test.ts: statusSince is when the current status began, and survives reopening the store**: test/core/store.test.ts
+- ✓ **store.test.ts: statusSince falls back to createdAt when the status log has no rows**: test/core/store.test.ts, deletes status_log rows through store.db
+- ✓ **store.test.ts: spentSince sums only cost increases at or after ts**: test/core/store.test.ts
+- ✓ **runner.test.ts: view adds the owning feature's summary**: test/core/runner.test.ts
+- ✓ **runner.test.ts: view uses coreSummary for core statuses**: test/core/runner.test.ts (needs_input → Answer, running → Working on the build)
+- ✓ **runner.test.ts: summary is null when the owner has none or it throws**: test/core/runner.test.ts
+- ✓ **gates.test.ts: spec_review summary counts the spec's acceptance criteria**: test/features/gates/gates.test.ts, AC1–AC9 → "the spec is ready: 9 acceptance criteria", "Review spec"
+- ✓ **checks.test.ts: checks_failed summary counts consecutive failures and detects the same error**: test/features/checks/checks.test.ts covers 1 failure, 3 identical failures and 4 with a different last error
+- ✓ **lab.spec.ts: card helper uses #board .row, #board .chip**: test/e2e/lab.spec.ts card()
+- ✓ **lab.spec.ts: first section heading is Needs you; .lane/.board-head/.steps count 0**: test/e2e/lab.spec.ts, first test
+- ✓ **lab.spec.ts: Needs you region contains the title, line matches waiting …, action button opens with .decision in view, repo filter persists across reload**: test/e2e/lab.spec.ts "Cancel on a ticket waiting for you closes it"
+- ✓ **lab.spec.ts: axe scans of #board remain**: test/e2e/lab.spec.ts accessibility test still scans #board in light and dark
+
+### Blocking
+
+- **Working on it says "Working on the build", not "Building" (AC6)** (`src/core/statuses.ts`): coreSummary returns `Working on the ${t.phase}` for every running ticket, so a build-phase ticket shows "Working on the build · step 3 of 5". AC6 asks for "Building · step 3 of 5". The plan lists this wording under Risks, but nobody agreed to it in place of the acceptance criterion. Fix: have the phase owner supply the -ing words. For example, give each phase definition its own label (build → "Building", spec → "Writing the spec"), or have core map its own build phase to "Building". The home screen would still name no feature.
+- **On GitHub never shows review or CI state (AC7)** (`src/features/ship/index.ts`): pr_open's summary is always { line: "PR open" }, so the row reads "#42 · PR open" and never "Review passed · CI 3 of 4 · merges when green". The plan raised this as an open question ("Do you accept this, or should extending the polling be added?"), and nothing shows it was answered. The second half of AC7 (unknown CI state is left out) is met. Either extend ship's PR polling to record the review decision and check counts and build the line from them, or get an explicit decision that this part of AC7 is deferred.
+- **AC6 is changed**: workingRow shows title, repo, phase · step i+1 of n, a thin progress bar (3/5) and ago(statusSince). The phase text comes from coreSummary, so it reads "Working on the build · step 3 of 5", not "Building · step 3 of 5".
+- **AC7 is changed**: githubRow shows #N from prUrl, the summary line and "opened …". ship's pr_open summary is only "PR open", so "Review passed · CI 3 of 4 · merges when green" never appears. Leaving out an unknown CI part is met. The plan flagged this as an unresolved open question.
+
+### Suggestions
+
+- **No keyboard e2e test for AC16** (`test/e2e/lab.spec.ts`): The plan's Verification says AC16 is covered by "e2e keyboard Tab/Enter on .row-title and the button", but no test presses Tab, Enter or Space. The code does support it: .row-title is a button whose click bubbles to the row, and the action button stops propagation. A short test would keep it working, e.g. focus the row title and press Enter to open the drawer, then focus the action button and press Space to bring .decision into view.
+- **loadSpend skips refreshes that arrive while one is in flight** (`public/js/core/board.js`): The in-flight guard drops a call instead of queuing it. If a cost-changing ticket event arrives while a fetch is running, "$X today" can stay stale until the next event or the 60-second tick. A trailing re-run flag (set it while loading, run once more in finally) would avoid this.
+- **Rows have no accessible name of their own** (`public/js/core/board.js`): R20 asks that rows have accessible names. Sections get aria-label. A row is a plain div, and only its title button carries the ticket's name. A screen reader still hears the ticket through the button, but giving the row role="group" with aria-label set to the title would match the spec more closely.
+
+## Round 3: 2 blocking, sent back to the build
+
+2026-12-13 07:07:22 UTC · strong (high), opus
+
+The change does what the spec asks. The board is now a single-column inbox with four sections. Each feature supplies the wording for its own statuses through a server-side `summary` hook. The store records `statusSince` and a cost log, and the header shows a remembered repo filter and today's spend. It goes past the plan on the ship side: it polls CI and review state so AC7 can be met in full, but that new code has no tests. One test the plan's Verification names is also missing: the e2e keyboard test for AC16.
+
+### Acceptance criteria
+
+- ✓ **AC1**: board.js renderBoard pushes the sections in the order Needs you, Working on it, On GitHub, Done this week. board.css has `#board > * { max-width: 920px; margin: 0 auto }`. The lanes, board-head, steps, nextActor and "now" are gone. The e2e asserts `.lane, .board-head, .steps` have count 0 and that the first h2 is Needs you.
+- ✓ **AC2**: needsRow builds repo · #issue · summary.line · waiting ago(statusSince), and the button label is summary.action. The gates spec_review summary counts the ACs and returns "Review spec". The checks checks_failed summary returns "checks failed N times on the same error" with "See what failed". The count gets tone-danger if any ticket in the section has the danger tone. Rows are sorted by statusSince ascending.
+- ✓ **AC3**: renderBoard: the tone is attention unless some ticket has the danger tone. With no tickets waiting it shows `section("Needs you", [], <p class=calm>Nothing needs you</p>)` with no count.
+- ✓ **AC4**: store.ts: statusSince comes from the MAX(ts) of status_log in a subquery, falling back to created_at. Test "statusSince is when the current status began, and survives reopening the store".
+- ✓ **AC5**: needsRow's action button calls stopPropagation, then select(id, {decision:true, tab}). drawer.js select switches to that tab (or chat) and scrolls the last `.decision` into view. Clicking the row or title calls select(id). The e2e clicks "Review spec" and expects `#items .decision` to be in the viewport.
+- ✓ **AC6**: workingRow: the phase text is summary.phase (coreSummary gives "Building" for the build phase) plus " · step i+1 of all.length". `<progress class=thin max=all.length value=i+1>`, and the time is ago(statusSince).
+- ✓ **AC7**: githubRow takes #N from prUrl and the line from the summary. The ship prLine leaves out unknown parts and falls back to "PR open". The new ship_pr polling records the review decision, CI counts and auto-merge, and the time comes from prOpenedAt. This scope was added beyond the plan and is untested (see findings).
+- ✓ **AC8**: doneSection: finished tickets are filtered by statusSince >= weekStart() and sorted descending. The heading reads "N done" plus " · M stopped" as a link button when M > 0. 8 chips show unless showAll is set. The Show all/Show less toggle reveals the rest. showStopped reveals the `chip stopped` chips, which open the ticket.
+- ✓ **AC9**: renderBoard adds Working on it and On GitHub only when they have tickets.
+- ✓ **AC10**: With state.tickets.size 0, the only section is `<p class=calm>No tickets yet. Start one with New ticket.</p>`.
+- ✓ **AC11**: renderHeader builds segments for All plus each distinct repo, sorted, with aria-pressed, and saves the choice in localStorage. filterRepo falls back to "" when no ticket has the saved repo. The running count and updateTitle use all tickets. The e2e checks that aria-pressed survives a reload.
+- ✓ **AC12**: `#today` reads `${running} running · ${money(spentToday)} today` and uses the `.muted` class. The cost_log logs cost increases, and spentSince(midnight) comes from GET /api/spend. Test "spentSince sums only cost increases at or after ts".
+- ✓ **AC13**: runner.ts summaryOf returns null when the owner has no summary or it throws. The board falls back to status(t).label for the line and "Open" for the button. Test "summary is null when the owner has none or it throws".
+- ✓ **AC14**: board.js maps only the core column names. Each feature's wording is in its own index.ts (gates, checks, review, ship). The core's coreSummary covers only core statuses.
+- ✓ **AC15**: events.js re-renders the board on ticket events, which carry the summary through view. A module-level setInterval re-renders and reloads spend every 60 s.
+- ✓ **AC16**: The row title is a `<button>`, so it is focusable and Enter clicks it; the click bubbles to the row, which calls select. The action is a `<button>`, so Enter and Space work. No test covers this (see findings).
+- ✓ **AC17**: The `card` helpers in lab.spec.ts, real-sdk.spec.ts and screenshots.spec.ts now use `#board .row, #board .chip`, and tests find tickets through the "On GitHub" and "Needs you" regions. I could not confirm here that the e2e suite passes.
+
+### Planned tests
+
+- ✓ **store.test.ts: statusSince is when the current status began, and survives reopening the store**: test/core/store.test.ts
+- ✓ **store.test.ts: statusSince falls back to createdAt when the status log has no rows**: test/core/store.test.ts deletes the status_log rows through store.db
+- ✓ **store.test.ts: spentSince sums only cost increases at or after ts**: test/core/store.test.ts
+- ✓ **runner.test.ts: view adds the owning feature's summary**: test/core/runner.test.ts
+- ✓ **runner.test.ts: view uses coreSummary for core statuses**: test/core/runner.test.ts checks needs_input → Answer and running → Building
+- ✓ **runner.test.ts: summary is null when the owner has none or it throws**: test/core/runner.test.ts
+- ✓ **gates.test.ts: spec_review summary counts the spec's acceptance criteria**: test/features/gates/gates.test.ts: AC1–AC9 → "the spec is ready: 9 acceptance criteria", "Review spec"
+- ✓ **checks.test.ts: checks_failed summary counts consecutive failures and detects the same error**: test/features/checks/checks.test.ts covers 1 failure, 3 identical failures, and 4 failures with a different last error
+- ✓ **lab.spec.ts: card helper by row/chip, Needs you first heading, no lane/board-head/steps**: test/e2e/lab.spec.ts: the card helper, `#board > section > h2` first is /^Needs you/, and `.lane, .board-head, .steps` have count 0
+- ✓ **lab.spec.ts: Needs you region with waiting line, action button opens decision, repo filter persists across reload**: test/e2e/lab.spec.ts, the "Cancel on a ticket waiting for you closes it" test
+- ✗ **lab.spec.ts: keyboard Tab/Enter on .row-title and the button (plan Verification, AC16)**: No keyboard interaction appears anywhere in the updated e2e specs
+
+### Blocking
+
+- **The e2e keyboard test the plan names for AC16 is missing** (`test/e2e/lab.spec.ts`): The plan's Verification maps AC16 to an "e2e keyboard Tab/Enter on `.row-title` and the button" test. The updated lab.spec.ts only clicks things: the row title, the Review spec button and the filter segment. It never presses Tab, Enter or Space. The code looks like it supports the keyboard: the title is a button whose click bubbles to the row's handler, and the action is a real button. But nothing checks it. Fix: add a step that focuses `.row-title` (or Tabs to it) and presses Enter, checks that the drawer opens, then focuses the action button, presses Space or Enter, and checks that `.decision` is in view.
+- **lab.spec.ts: keyboard Tab/Enter on .row-title and the button (plan Verification, AC16) is missing**: No keyboard interaction appears anywhere in the updated e2e specs
+
+### Suggestions
+
+- **PR state polling goes past the plan and has no tests** (`src/features/ship/ship.ts`): The plan left CI and review state out (`pr_open` → "PR open") and asked whether to extend polling. This change extends it anyway. It adds a `ship_pr` migration, adds `reviewDecision` to PR_FIELDS, adds `ciCounts`, `prState` and `prLine`, adds an `opened_at` write in pushToGitHub, and adds a `prOpenedAt` field. That gives AC7 its full wording, which is a fair reason. But none of it is tested: `ciCounts`, the "Review passed · CI 3 of 4 · merges when green" line, leaving out unknown parts (R9a), and the upsert in `watch()`. "merges when green" is also inferred from not-draft plus pending or passed checks, and nothing checks that against when the lab really merges. Add unit tests in ship.test.ts: drive `watch` with a fake `gh pr view` that has reviewDecision and a rollup, then check the `pr_open` summary line with and without CI data. Also check that the e2e "PR open" assertion still holds if the e2e fake gh polls.
+- **Rows have no accessible name of their own** (`public/js/core/board.js`): R20 says rows and sections have accessible names. Sections get `aria-label`, but a row is a plain `div` with no role or label. Screen readers will still announce the ticket through the title button, so this mostly works. If you want the row itself announced, add `role: "group", ariaLabel: t.title` (or `aria-labelledby` pointing at the title) in `row()`.
