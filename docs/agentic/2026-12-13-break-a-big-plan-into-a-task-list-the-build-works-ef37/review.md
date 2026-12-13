@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxlx6881-ef37` |
-| Rounds | 5 |
+| Rounds | 6 |
 
 ## Round 1: 15 blocking, sent back to the build
 
@@ -313,3 +313,57 @@ The task-list change follows the spec and the plan. Plans now return a task list
 - **A restart leaves the item `in progress` in tasks.md** (`src/features/tasks/index.ts`): `markInterrupted` doesn't call `settled`, so the current row stays `in_progress` and no "stopped at item N of M" milestone is recorded. The card is still right, because STOPPED includes interrupted, and resuming works (AC9 test). This diff adds a `restarted` hook in core/feature.ts and runner.ts. The tasks feature could use it to mark the row failed and record the milestone, so tasks.md matches the card.
 - **The audit folder path is hardcoded instead of using ARTIFACTS_ROOT** (`src/features/tasks/tasks.ts`): The plan said `commitItem` should exclude `ARTIFACTS_ROOT`. The code hardcodes `docs/agentic`, with a comment that one feature can't import another. That's reasonable, but if ARTIFACTS_ROOT ever changes, item commits would start including the audit trail. app.ts already imports ARTIFACTS_ROOT and could pass it in through `tasks({ auditRoot })`.
 - **The diff contains a lot of work the spec doesn't ask for**: Besides the task-list work, the diff changes several other areas: the drawer becomes Now/History screens; `npm run link` and token re-reading are added; `gh run list` and `gh run view` are limited to the ticket's branch with a GitHub lookup; ship gets PR hold/release, a CI table and abort-on-conflict; checks get a retry route; there's a restart hook for issue labels and a `tableCell` helper. If these came in from merging the base branch, nothing needs doing. If they were written on this ticket, they fall outside the spec's non-goals and should go in their own change.
+
+## Round 1: passed
+
+2026-12-13 21:57:51 UTC · strong (high), opus
+
+The change does what the spec and plan ask. A plan with three or more items now builds one item at a time: each item runs in a fresh session, then its own check runs with fix rounds, then the server commits it (never the audit folder) and updates tasks.md. After the last item the full check and the review run on the whole change, and a stopped ticket resumes at the item it stopped on. Plans with fewer than three items build as before. Every acceptance criterion and every planned test is there, some in different test files than the plan named. I found no blocking problems, only four suggestions.
+
+### Acceptance criteria
+
+- ✓ **AC1**: PLAN_SCHEMA/TaskItem/planPrompt/renderTasks in gates/prompts.ts; parseTasks stores meta.tasks in gates/index.ts documentReady; renderDoc adds '## Task list'; public/js/features/gates.js taskList in History and Now. Test: gates.test.ts 'plan output stores the task list and plan.md shows it…'
+- ✓ **AC2**: tasks.start returns false below MIN_ITEMS, so gates enqueues buildPrompt. Tests: item-flow.test.ts 'AC2: two items build in one run…' (one run, no rows, no tasks.md, no item commits, taskProgress always null) and tasks.test.ts 'two items build in one run as today'
+- ✓ **AC3**: planCheckPrompt adds a <tasks> block and the coverage instruction when there are 3+ items. Test: plan-check-tasks.test.ts 'AC3: a five-item plan where no item lists AC3…'
+- ✓ **AC4**: The same prompt instruction asks the checker to name items with an empty check. Test: plan-check-tasks.test.ts 'AC4: … item 2 has no check command…'
+- ✓ **AC5**: tasks/index.ts startItem (fresh, no resume), afterBuild commitItem, then continueAt('checks') after the last item; checks.verify uses checkFor. Tests: item-flow.test.ts 'AC5: four items, review installed…' (review diff has f1..f4 and no docs/agentic, item commits hold no audit files) and tasks.test.ts 'four items…' (four fresh sessions, commit messages 'item n/4', scopes item 1..4 then full check)
+- ✓ **AC6**: checks.verify fix rounds run in the item's session (resume), then the item is committed and the next starts; settled marks the row failed and records the 'stopped at item' milestone. Tests: tasks.test.ts 'item 3 check fails: a fix in its session, then item 4', 'fix rounds exhausted…' and restart-and-rounds.test.ts 'AC6: still failing after MAX_FIX_ROUNDS…' (taskProgress {n:3,total:5,stopped:true})
+- ✓ **AC7**: on.message sets limitHit on error_max_turns/error_max_budget_usd; settled starts one continuation (continued flag, continuing prompt, fresh session), and a second limit marks the item failed. Test: tasks.test.ts 'MAX_TURNS on item 4: one fresh continuation, then failed at item 4…'
+- ✓ **AC8**: on.status sets a failed row back to in_progress; a message resumes item 4's session with the message as its prompt. Test: same tasks.test.ts test (the message is the next prompt, 'Do only item 1' ran once, earlier commits unchanged, check 4 runs)
+- ✓ **AC9**: Rows persist in ticket_tasks; current() picks item 2; on.runStart rewrites a message into item 2's prompt when its run had no session yet. Tests: item-flow.test.ts 'AC9: the server restarts during item 2…' and restart-and-rounds.test.ts 'R10: a restart while item 2 is still queued…'
+- ✓ **AC10**: renderProgress and the artifacts 'tasks.md' entry; milestones at item start, 'item N of M done' and 'stopped at…'. Tests: item-flow.test.ts 'AC10: tasks.md at the end has statuses, commits, checks and notes; an audit commit follows every item; an agent write asks' (writesAudit) and 'AC14 and AC10…'
+- ✓ **AC11**: commitItem returns null when nothing is staged; renderProgress shows 'no changes'. Tests: tasks.test.ts 'an item with no changes is done with no commit' and item-flow AC10 test ('| 2 | Step 2 | done | no changes | passed |')
+- ✓ **AC12**: checks/index.ts puts scope in the check item's meta; renderVerification has a Check column (scope or 'full check') next to Round. Test: tasks.test.ts 'four items…' asserts '| item 2 |' and '| full check |'
+- ✓ **AC13**: ship.ts decisions() collects distinct 'Decided without you' bodies from every assistant item. Test: ship.test.ts 'decisions() collects the lines of several item summaries (items 1 and 3)'
+- ✓ **AC14**: tasks fields.taskProgress; board.js taskText added to needsRow, workingRow and chip. Test: item-flow.test.ts 'AC14 and AC10: item 3 of 7 is running…'
+- ✓ **AC15**: ship.ts commits only when something is staged (diff --cached check); item commits are kept. Test: tasks/ship-items.test.ts 'AC15: a three-item build ships with nothing uncommitted…'
+- ✓ **AC16**: The runner's cost accounting with fresh sessions per item. Test: item-flow.test.ts 'AC16: the cost is the sum of every run: a continuation and a fix round included' (0.9)
+
+### Planned tests
+
+- ✓ **gates: plan output stores the task list and plan.md shows it (AC1)**: test/features/gates/gates.test.ts:284
+- ✓ **gates: plan check prompt lists tasks and asks for AC coverage and item checks when ≥3 items**: Covered in the same gates.test.ts:284 test ('the check prompt lists tasks from three items')
+- ✓ **gates: plan check with an uncovered AC from the list sends the plan to you (AC3)**: test/features/gates/plan-check-tasks.test.ts 'AC3: …' (a separate file, not gates.test.ts)
+- ✓ **gates: an item with an empty check reported as a problem waits for you (AC4)**: test/features/gates/plan-check-tasks.test.ts 'AC4: …'
+- ✓ **tasks: two items build in one run as today (AC2)**: tasks.test.ts and item-flow.test.ts 'AC2: …'
+- ✓ **tasks: four items: four fresh sessions, item checks, four commits, full check once, review sees all (AC5)**: tasks.test.ts 'four items…' plus item-flow.test.ts 'AC5: …' (review diff, audit folder kept out of item commits)
+- ✓ **tasks: item 3 check fails: a fix in its session, then item 4 (AC6)**: tasks.test.ts
+- ✓ **tasks: fix rounds exhausted: checks_failed, stopped at item 3 of 5 (AC6)**: tasks.test.ts and restart-and-rounds.test.ts 'AC6: still failing after MAX_FIX_ROUNDS…'
+- ✓ **tasks: MAX_TURNS on item 4: one fresh continuation, then failed at item 4 (AC7)**: tasks.test.ts 'MAX_TURNS on item 4…'
+- ✓ **tasks: a message after failing at item 4 works on item 4 and doesn't touch items 1–3 (AC8)**: Combined into tasks.test.ts 'MAX_TURNS on item 4: … a message resumes at item 4'
+- ✓ **tasks: interrupted at item 2 resumes at item 2 (AC9)**: item-flow.test.ts 'AC9: …' and restart-and-rounds.test.ts 'R10: …'
+- ✓ **tasks: tasks.md shows statuses, commits, checks, notes; audit commit after each item; agent write asks (AC10)**: item-flow.test.ts 'AC10: tasks.md at the end…'
+- ✓ **tasks: an item with no changes is done with no commit (AC11)**: tasks.test.ts 'an item with no changes…'
+- ✓ **tasks: verification.md marks item checks and the full check (AC12)**: Asserted inside tasks.test.ts 'four items…' (renderVerification '| item 2 |', '| full check |')
+- ✓ **tasks: card text item 3 of 7 (AC14)**: item-flow.test.ts 'AC14 and AC10: …'
+- ✓ **tasks: ticket cost sums all runs (AC16)**: item-flow.test.ts 'AC16: …' (with a continuation and a fix round)
+- ✓ **tasks: unit tests for noteOf and renderProgress**: tasks.test.ts 'noteOf and renderProgress'
+- ✓ **ship: decisions() collects lines from several item summaries (AC13)**: test/features/ship/ship.test.ts:706
+- ✓ **ship: ship with nothing uncommitted adds no empty commit and keeps item commits (AC15)**: test/features/tasks/ship-items.test.ts 'AC15: …' (in the tasks folder, not ship.test.ts)
+
+### Suggestions
+
+- **Card says "stopped at item M of M" when the full check fails after every item is done** (`src/features/tasks/index.ts`): `fields` sets n = total when no item is left and marks the card stopped for any status in STOPPED. If the full check fails after the last item (checks_failed), the card reads "stopped at item 4 of 4" even though all four items are done and committed. It should say the full check stopped, for example by keeping the "full check and review" title or returning a separate flag when no item is current. Also, review_failed is not in STOPPED, so the card keeps showing "item 4 of 4: full check and review" as if it were still running.
+- **The audit folder path is copied here instead of using ARTIFACTS_ROOT** (`src/features/tasks/tasks.ts`): The plan said `commitItem` should use `ARTIFACTS_ROOT`. Instead it hard-codes `AUDIT_ROOT = "docs/agentic"`, with a comment saying features don't import each other. If the audit root ever moves, item commits would start including the audit trail and nothing would flag it. Getting the root from core, or through the artifacts feature's api, would keep a single source.
+- **tasks.md table cells escape `|` but not newlines** (`src/features/tasks/tasks.ts`): `renderProgress` only escapes `|` in item titles. A title from the model that contains a newline would break the table row. The repo now has `tableCell` in core/markdown.ts (renderDoc and renderApprovals use it), and it should be used here too.
+- **The diff contains a lot of work the plan doesn't cover**: Besides the task-list feature, the diff contains the drawer's Now/History redesign, MAX_TICKET_USD/MAX_BUILD_BUDGET_USD and the cost_cap status, `npm run link` and the no-key page, the `gh run view` branch lookup, a checks retry route, the `restarted` hook, ship hold/CI detail and README screenshot config. This looks like work from other tickets brought in from the base branch. If it is, nothing needs to change. If any of it was written in this ticket, it is unplanned scope and should be split out.
