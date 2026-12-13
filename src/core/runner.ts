@@ -347,7 +347,15 @@ export function createLab(deps: LabDeps) {
       return true;
     }
     const i = queue.findIndex((j) => j.ticketId === ticketId);
-    if (i < 0) return false;
+    if (i < 0) {
+      // Nothing queued or running: a feature may still have work of its own going (the checks' retry).
+      if (status !== "checking") return false;
+      hook("cancelling", ticketId, status);
+      setStatus(ticketId, "cancelled");
+      milestone(ticketId, "cancelled");
+      hook("settled", ticketId, "cancelled");
+      return true;
+    }
     queue.splice(i, 1);
     setStatus(ticketId, "cancelled");
     milestone(ticketId, "cancelled");
