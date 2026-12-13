@@ -14,7 +14,6 @@ function renderModels({ tiers, efforts, defaults }) {
     pick(`tier-${p}`, `${p} tier`, tiers, defaults[p].tier),
     pick(`effort-${p}`, `${p} effort`, efforts, defaults[p].effort),
   ]));
-  $("models").querySelector("summary").textContent = `Models: ${PHASES.map((p) => `${p} ${defaults[p].tier}`).join(", ")}`;
 }
 
 /** The new-ticket form's choices. Not loaded yet (no selects): none, the server uses its defaults. */

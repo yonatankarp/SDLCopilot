@@ -10,7 +10,9 @@ form#new { display: flex; flex-direction: column; gap: var(--space-3); padding: 
 form#new > input[name="title"] { font-size: var(--text-lg); padding: 8px 12px; }
 #repo-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 #repo-row select { min-width: 260px; }
-#github { display: flex; gap: 6px; }
+#repo-add { display: flex; gap: 6px; }
+#repo-add[hidden], #repo-row select[hidden] { display: none; }
+#models .muted { margin-top: 6px; }
 #models summary { cursor: pointer; color: var(--label-2); font-size: var(--text-sm); }
 #model-rows { display: grid; grid-template-columns: max-content 140px 140px; gap: 6px 8px; align-items: center; margin-top: 6px; }
 #pick { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
