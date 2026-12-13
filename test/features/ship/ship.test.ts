@@ -1,3 +1,4 @@
+import type { FeatureFactory } from "../../../src/core/feature.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -15,7 +16,7 @@ import { branchOf } from "../../../src/features/tickets/repos.ts";
 import { createTicket, makeLab, MODELS, result, type TestTicket } from "../../lab.ts";
 import { createWorktree, reviewDiff } from "../../../src/core/worktree.ts";
 import type { QueryFn } from "../../../src/core/runner.ts";
-import type { Check, Comment } from "../../../src/features/ship/watch.ts";
+import { ciCounts, type Check, type Comment } from "../../../src/features/ship/watch.ts";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { cwd, encoding: "utf8", stdio: "pipe" }).trim();
 const tmp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "lab-ship-")));
@@ -28,7 +29,7 @@ const write = (dir: string, file: string, text: string) => {
  * A repo whose origin reads as GitHub, while pushes land in a local bare repo (insteadOf rewrites the URL). A
  * hooks folder that the repo tracks, like .githooks: once the agent edits it, its files would be the hooks.
  */
-function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrRuns?: number } = {}) {
+function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrRuns?: number; more?: FeatureFactory[] } = {}) {
   const root = tmp();
   const bare = path.join(root, "github.git");
   git(root, "init", "-q", "--bare", "-b", "main", bare);
@@ -51,7 +52,7 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
     fs.chmodSync(path.join(worktree, ".githooks", hook), 0o755);
   }
   const store = openStore(":memory:");
-  const ticket: TestTicket = {
+  const ticket: TestTicket = { statusSince: 0,
     id: "t-1", repo, baseBranch: branchOf(repo, "HEAD"), prUrl: null, title: "Fix add", prompt: "add() subtracts.", models: MODELS,
     status: "done", phase: "build", branch, worktree, sessionId: "s", checkCommand: "", costUsd: 0, priorCostUsd: 0, createdAt: 0,
   };
@@ -86,6 +87,7 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
   const lab = makeLab({ store, events, query: opts.query, more: [
     shipping({ gh, diff: (t) => reviewDiff(t.repo, t.worktree, "HEAD", undefined, [ARTIFACTS_ROOT]), pollMin: 0, maxPrRuns: opts.maxPrRuns }),
     ...(opts.issue ? [issues({ gh, allowed: () => true })] : []),
+    ...(opts.more ?? []),
   ] });
   if (opts.issue) lab.created(store.getTicket("t-1")!, { baseBranch: ticket.baseBranch!, body: { issue: opts.issue } });
   type Shipper = { hold: (id: string, on: boolean) => Promise<void>; ciOf: (id: string) => { checks: unknown[]; readAt: number; draft: boolean } | null; afterDone: (id: string) => void; ship: (id: string) => Promise<void>; poll: () => Promise<void> };
@@ -356,6 +358,28 @@ test("a conflict with main: the agent resolves the files, the lab commits the me
   assert.equal(git(s.bare, "show", `${s.branch}:math.js`), "export const add = (a, b) => a + b; // both");
 });
 
+test("a resolved conflict is committed before the checks and review: they see the ticket's change, not main's (ticket #68)", async () => {
+  const a = agent((cwd) => write(cwd, "math.js", "export const add = (a, b) => a + b; // both\n"));
+  const seen: { merging: boolean; diff: string }[] = [];
+  // A step after the build, as checks and review are: what it finds in the worktree.
+  const probe: FeatureFactory = () => ({ name: "probe", afterBuild: ({ ticket, next }) => {
+    let merging = true;
+    try { git(ticket.worktree, "rev-parse", "-q", "--verify", "MERGE_HEAD"); } catch { merging = false; }
+    seen.push({ merging, diff: reviewDiff(ticket.repo, ticket.worktree, "HEAD", undefined, [ARTIFACTS_ROOT]) });
+    return next();
+  } });
+  const s = await opened({ query: a.query, more: [probe] });
+  s.mainMoves("math.js", "export const add = (a, b) => b - a; // main\n");
+  s.mainMoves("NEWS.md", "main's other change\n");
+  s.pr.mergeStateStatus = "DIRTY";
+  await s.shipper.poll();
+  assert.equal(await s.rested(), "pr_open");
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].merging, false, "the merge is committed");
+  assert.match(seen[0].diff, /\/\/ both/);
+  assert.doesNotMatch(seen[0].diff, /main's other change/, "main's commits aren't the ticket's");
+});
+
 test("conflict markers left in the files: nothing is committed, the ticket waits for you", async () => {
   const a = agent(); // changes nothing
   const s = await opened({ query: a.query });
@@ -531,4 +555,60 @@ test("a draft PR with green CI is not merged", async () => {
   s.pr.statusCheckRollup = [{ __typename: "CheckRun", name: "t", status: "COMPLETED", conclusion: "SUCCESS" }];
   await s.shipper.poll();
   assert.ok(!s.calls.some((c) => c[1] === "merge"));
+});
+
+test("ciCounts: passed checks out of all; skipped and neutral count as passed, running and failed don't", () => {
+  assert.deepEqual(ciCounts([]), { passed: 0, total: 0 });
+  const rollup: Check[] = [
+    PASSED,
+    { __typename: "CheckRun", status: "COMPLETED", conclusion: "SKIPPED" },
+    { __typename: "CheckRun", status: "IN_PROGRESS", conclusion: "" },
+    FAILED,
+    { __typename: "StatusContext", context: "lint", state: "SUCCESS" },
+    { __typename: "StatusContext", context: "slow", state: "PENDING" },
+  ];
+  assert.deepEqual(ciCounts(rollup), { passed: 3, total: 6 });
+});
+
+test("the PR line: review, CI count and merging, each left out when unknown", async () => {
+  const s = await opened();
+  const summary = () => (s.lab.view(s.store.getTicket("t-1")!).summary as { line: string }).line;
+  const pr = s.pr as Record<string, unknown>;
+  assert.equal(summary(), "PR open", "nothing is known before the first poll");
+  pr.reviewDecision = "APPROVED";
+  s.pr.statusCheckRollup = [PASSED, PASSED, PASSED, { ...PASSED, status: "IN_PROGRESS", conclusion: "" }];
+  await s.shipper.poll();
+  assert.equal(summary(), "Review passed · CI 3 of 4 · merges when green");
+  s.pr.statusCheckRollup = []; // no CI data: that part is left out, and the lab won't merge
+  await s.shipper.poll();
+  assert.equal(summary(), "Review passed");
+  pr.reviewDecision = "";
+  await s.shipper.poll();
+  assert.equal(summary(), "PR open", "nothing known: the status label");
+  pr.reviewDecision = "CHANGES_REQUESTED";
+  s.pr.statusCheckRollup = [PASSED, { ...PASSED, status: "IN_PROGRESS", conclusion: "" }];
+  await s.shipper.poll();
+  assert.equal(summary(), "Changes requested · CI 1 of 2 · merges when green");
+});
+
+test("each poll updates the ticket's one ship_pr row; the PR's opening time is kept", async () => {
+  const s = await opened();
+  const row = () => s.store.db.prepare("SELECT * FROM ship_pr WHERE ticket_id = 't-1'").all() as Record<string, unknown>[];
+  assert.equal(row().length, 1);
+  const openedAt = row()[0].opened_at as number;
+  assert.ok(openedAt > 0, "recorded when the PR was opened");
+  assert.equal(s.lab.view(s.store.getTicket("t-1")!).prOpenedAt, openedAt);
+  (s.pr as Record<string, unknown>).reviewDecision = "REVIEW_REQUIRED";
+  s.pr.isDraft = true;
+  s.pr.statusCheckRollup = [PASSED, { ...PASSED, status: "IN_PROGRESS", conclusion: "" }];
+  await s.shipper.poll();
+  s.pr.statusCheckRollup = [PASSED, PASSED];
+  await s.shipper.poll();
+  const [r] = row();
+  assert.equal(row().length, 1, "updated, not added");
+  assert.equal(r.review, "REVIEW_REQUIRED");
+  assert.equal(r.ci_passed, 2);
+  assert.equal(r.ci_total, 2);
+  assert.equal(r.auto_merge, 0, "a draft isn't merged by the lab");
+  assert.equal(r.opened_at, openedAt);
 });

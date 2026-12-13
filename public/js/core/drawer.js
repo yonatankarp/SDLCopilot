@@ -52,7 +52,8 @@ export function focusReply() {
   $("followup").prompt.focus();
 }
 
-export async function select(id) {
+/** Opens a ticket, always on Now. `decision`: the cursor goes to what waits for you (the home screen's action button). */
+export async function select(id, { decision = false } = {}) {
   state.selectedId = id;
   state.live = null;
   const data = await api("GET", `/api/tickets/${id}`);
@@ -65,6 +66,14 @@ export async function select(id) {
   renderBoard();
   show("now"); // a ticket always opens on Now
   renderHead();
+  // Opened from the home screen's action button: the decision is on Now, so put the cursor on it.
+  if (decision) {
+    requestAnimationFrame(() => {
+      const target = $("now-bar").querySelector("textarea, button, input") ?? $("now-body").querySelector("input, button, textarea");
+      target?.scrollIntoView({ block: "center" });
+      target?.focus();
+    });
+  }
 }
 
 const turnOf = (t) => (status(t).column === "Needs you" ? "you" : "lab");

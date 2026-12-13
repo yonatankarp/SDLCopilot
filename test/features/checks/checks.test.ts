@@ -6,7 +6,8 @@ import os from "node:os";
 import { execFileSync } from "node:child_process";
 import { treeOf } from "../../../src/features/checks/index.ts";
 import type { RunCheck } from "../../../src/features/checks/sandbox.ts";
-import { PASS, FAIL, setup, result } from "../../lab.ts";
+import { openStore } from "../../../src/core/store.ts";
+import { createTicket, makeLab, MODELS, PASS, FAIL, setup, result } from "../../lab.ts";
 
 test("no agreed command: the build finishes without checks", async () => {
   const { runner, checkCalls, statusIs } = setup(async function* () {
@@ -237,4 +238,18 @@ test("cancelling a retry ends the ticket as cancelled", async () => {
   await cancelled;
   await new Promise((r) => setTimeout(r, 30));
   assert.equal(store.getTicket("t-1")!.status, "cancelled");
+});
+
+test("checks_failed summary counts consecutive failures and detects the same error", () => {
+  const store = openStore(":memory:");
+  const lab = makeLab({ store });
+  createTicket(store, { id: "a", repo: "/r", title: "t", prompt: "p", models: MODELS, status: "checks_failed", phase: "build", branch: "b", worktree: "w", sessionId: null, checkCommand: "x", costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  const check = (id: string, text: string, passed: boolean) => store.saveItem({ id, ticketId: "a", kind: "check", text, meta: { passed }, ts: 1 });
+  check("1", "boom", false);
+  assert.equal((lab.view(store.getTicket("a")!).summary as { line: string }).line, "checks failed");
+  check("2", "boom", false);
+  check("3", "boom", false);
+  assert.deepEqual(lab.view(store.getTicket("a")!).summary, { line: "checks failed 3 times on the same error", action: "See what failed" });
+  check("4", "other", false);
+  assert.equal((lab.view(store.getTicket("a")!).summary as { line: string }).line, "checks failed 4 times");
 });

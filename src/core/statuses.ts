@@ -45,3 +45,23 @@ export const CORE_STATUSES: Record<string, StatusInfo> = {
   interrupted: status("Stopped", "Interrupted", "neutral", { followUp: true }),
   cancelled: status("Stopped", "Cancelled", "neutral", { followUp: true, recorded: true }),
 };
+
+/** The home screen's wording for a ticket in a status. The status's owner (core or feature) supplies it. */
+export interface Summary {
+  /** What's waiting (Needs you) or the pull request's state (On GitHub). */
+  line?: string;
+  /** The button's label. */
+  action?: string;
+  /** The drawer tab the button opens; default: the conversation. */
+  tab?: string;
+  /** The words shown in Working on it. */
+  phase?: string;
+}
+
+/** The core's own statuses' wording. */
+export function coreSummary(t: { status: string; phase: string }): Summary | undefined {
+  if (t.status === "needs_input") return { line: "a question is waiting for your answer", action: "Answer" };
+  if (t.status === "queued") return { phase: "Queued · waiting to start" };
+  if (t.status === "running") return { phase: t.phase === "build" ? "Building" : `Working on the ${t.phase}` };
+  return undefined;
+}

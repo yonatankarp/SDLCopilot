@@ -37,11 +37,13 @@ export interface PrView {
   headRefOid: string;
   baseRefName: string;
   statusCheckRollup: Check[];
+  /** GitHub's verdict: APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED, or empty (no review rules). */
+  reviewDecision?: string;
   comments: Comment[];
   reviews: Comment[];
 }
 
-export const PR_FIELDS = "state,isDraft,mergeable,mergeStateStatus,headRefOid,baseRefName,statusCheckRollup,comments,reviews";
+export const PR_FIELDS = "state,isDraft,mergeable,mergeStateStatus,headRefOid,baseRefName,statusCheckRollup,reviewDecision,comments,reviews";
 
 /** Comments the agent may act on: people with write access, like the issues feature's (anyone can comment). */
 const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
@@ -69,6 +71,12 @@ export function checksOf(rollup: Check[]): { state: "none" | "pending" | "failed
   // Skipped or neutral checks alone (a dependabot job, before the real CI registers) prove nothing: no merge on them.
   const ran = rollup.some((c) => (c.__typename === "StatusContext" ? c.state : c.conclusion) === "SUCCESS");
   return { state: ran ? "passed" : "none", failed };
+}
+
+/** How many of the PR's checks have passed, for the home screen's "CI 3 of 4". */
+export function ciCounts(rollup: Check[]): { passed: number; total: number } {
+  const ok = (c: Check) => (c.__typename === "StatusContext" ? c.state === "SUCCESS" : c.status === "COMPLETED" && PASSED.has(c.conclusion ?? ""));
+  return { passed: rollup.filter(ok).length, total: rollup.length };
 }
 
 /** A GitHub Actions job's id from its URL (…/actions/runs/1/job/2): its log is `gh run view --job 2 --log-failed`. */

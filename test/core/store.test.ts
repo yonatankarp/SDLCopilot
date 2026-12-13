@@ -39,7 +39,7 @@ test("a step-01 database is migrated in place: old tickets become build phase", 
   assert.deepEqual(store.listStatusLog("old").map((s) => s.status), ["running", "interrupted"], "logged from step 06 on, restarts included");
   openStore(file); // opening again runs nothing twice
   const v = new DatabaseSync(file).prepare("PRAGMA user_version").get() as { user_version: number };
-  assert.equal(v.user_version, 7);
+  assert.equal(v.user_version, 8);
 });
 
 test("a feature's own tables: its migrations run once each, in order, tracked per feature", () => {
@@ -55,4 +55,42 @@ test("a feature's own tables: its migrations run once each, in order, tracked pe
     { feature: "broken", version: 1 },
     { feature: "notes", version: 2 },
   ]);
+});
+
+const sample = (id: string, createdAt = 0) => ({
+  id, repo: "/r", title: "t", prompt: "p", models: {}, status: "queued", phase: "build", branch: "b", worktree: "w", sessionId: null, costUsd: 0, priorCostUsd: 0, createdAt,
+});
+
+test("statusSince is when the current status began, and survives reopening the store", () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "lab-since-")), "lab.db");
+  const store = openStore(file);
+  store.createTicket(sample("a", 1000));
+  assert.equal(store.getTicket("a")!.statusSince, 1000);
+  const before = Date.now();
+  store.updateTicket("a", { status: "running" });
+  const since = store.getTicket("a")!.statusSince;
+  assert.ok(since >= before);
+  store.updateTicket("a", { costUsd: 1 }); // not a status change
+  assert.equal(store.getTicket("a")!.statusSince, since);
+  assert.equal(openStore(file).listTickets()[0].statusSince, since);
+});
+
+test("statusSince falls back to createdAt when the status log has no rows", () => {
+  const store = openStore(":memory:");
+  store.createTicket(sample("a", 1234));
+  store.db.prepare("DELETE FROM status_log").run();
+  assert.equal(store.getTicket("a")!.statusSince, 1234);
+  assert.equal(store.listTickets()[0].statusSince, 1234);
+});
+
+test("spentSince sums only cost increases at or after ts", () => {
+  const store = openStore(":memory:");
+  store.createTicket(sample("a"));
+  store.updateTicket("a", { costUsd: 0.5 });
+  store.updateTicket("a", { costUsd: 0.5 }); // no increase
+  store.db.prepare("UPDATE cost_log SET ts = 10").run(); // yesterday's
+  store.updateTicket("a", { costUsd: 0.75 });
+  store.updateTicket("a", { costUsd: 0.2 }); // a decrease is not spend
+  assert.equal(store.spentSince(1000), 0.25);
+  assert.equal(store.spentSince(0), 0.75);
 });

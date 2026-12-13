@@ -5,8 +5,7 @@ import type { Core } from "../../core/feature.ts";
 import { HttpError } from "../../core/http.ts";
 import type { Ticket } from "../../core/store.ts";
 import { type Gh, githubOrigin, labGit } from "../../core/git.ts";
-import type { Check } from "./watch.ts";
-import { checksOf, ciRows, ciFixPrompt, commentsPrompt, conflictPrompt, jobId, newComments, PR_FIELDS, prRef, type Comment, type PrView } from "./watch.ts";
+import { checksOf, ciCounts, ciRows, ciFixPrompt, commentsPrompt, conflictPrompt, jobId, newComments, PR_FIELDS, prRef, type Check, type Comment, type PrView } from "./watch.ts";
 
 /**
  * Step 05: a finished ticket leaves the lab. A repo whose origin is on GitHub gets a pull request, opened on its own
@@ -68,6 +67,19 @@ export function fileStats(diff: string): { file: string; added: number; removed:
   return out;
 }
 
+/** What was last read of a ticket's PR (ship_pr, filled by the polling); nothing is known before the first poll. */
+export interface PrState {
+  openedAt: number | null;
+  review: string | null;
+  ciPassed: number | null;
+  ciTotal: number | null;
+  autoMerge: boolean;
+}
+export function prState(core: Core, id: string): PrState | undefined {
+  const r = core.store.db.prepare("SELECT * FROM ship_pr WHERE ticket_id = ?").get(id) as Record<string, any> | undefined;
+  return r && { openedAt: r.opened_at, review: r.review, ciPassed: r.ci_passed, ciTotal: r.ci_total, autoMerge: !!r.auto_merge };
+}
+
 export function createShipper(deps: ShipDeps) {
   const { core } = deps;
   let polling = false;
@@ -92,18 +104,23 @@ export function createShipper(deps: ShipDeps) {
 
   /** The agent's work goes into one commit on the ticket's branch (it may have committed some itself). */
   function commitWork(t: ShipTicket): void {
+    if (finishMerge(t)) return;
     const git = labGit(t.worktree);
     git("add", "-A");
-    if (merging(t)) {
-      // A merge of the base branch the agent resolved (09c): commit it, unless a conflict marker is left.
-      // An added line that is a marker (`+<<<<<<< HEAD`): the agent left one.
-      if (/^\+[<>=]{7}( |$)/m.test(git("diff", "--cached", "HEAD"))) throw new Error("Conflict markers are left in the merge: resolve them, then send a message");
-      git("commit", "--no-verify", "--no-edit");
-      return;
-    }
     if (!git("diff", "--cached", "--name-only").trim()) return;
     const dir = trail(t);
     git("commit", "--no-verify", "-m", `${t.title}\n\nWritten by agents in ${PRODUCT_NAME} (ticket ${t.id}).${dir ? ` Spec, plan, checks and review: ${dir}/` : ""}`);
+  }
+
+  /** A merge of the base branch the agent resolved (09c): commit it, unless a conflict marker is left. False: no merge. */
+  function finishMerge(t: ShipTicket): boolean {
+    if (!merging(t)) return false;
+    const git = labGit(t.worktree);
+    git("add", "-A");
+    // An added line that is a marker (`+<<<<<<< HEAD`): the agent left one.
+    if (/^\+[<>=]{7}( |$)/m.test(git("diff", "--cached", "HEAD"))) throw new Error("Conflict markers are left in the merge: resolve them, then send a message");
+    git("commit", "--no-verify", "--no-edit");
+    return true;
   }
 
   function prBody(t: ShipTicket): string {
@@ -130,6 +147,7 @@ export function createShipper(deps: ShipDeps) {
         addItem(t.id, { kind: "ship", text: "Opened a pull request.", meta: { url } });
         issues()?.prOpened(t, url);
       }
+      if (!t.prUrl) store.db.prepare("INSERT INTO ship_pr (ticket_id, opened_at) VALUES (?, ?) ON CONFLICT(ticket_id) DO UPDATE SET opened_at = excluded.opened_at").run(t.id, Date.now());
       setStatus(t.id, "pr_open", url);
     } catch (e) {
       addItem(t.id, { kind: "error", text: `Could not ship: ${message(e)}`, meta: {} });
@@ -209,6 +227,13 @@ export function createShipper(deps: ShipDeps) {
     const now = store.getTicket(t.id)?.status;
     // Waiting for you (09c), you may merge or close it on GitHub yourself: then it's cleaned up, nothing more.
     if (now === "pr_needs_you" && (view.state === "MERGED" || view.state === "CLOSED")) return closed(t, view.state === "MERGED");
+    // What the home screen shows of the PR: GitHub's review verdict and the checks' counts.
+    const { passed, total } = ciCounts(view.statusCheckRollup);
+    const state = checksOf(view.statusCheckRollup).state;
+    store.db.prepare(
+      `INSERT INTO ship_pr (ticket_id, review, ci_passed, ci_total, auto_merge) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(ticket_id) DO UPDATE SET review = excluded.review, ci_passed = excluded.ci_passed, ci_total = excluded.ci_total, auto_merge = excluded.auto_merge`,
+    ).run(t.id, view.reviewDecision || null, passed, total, !view.isDraft && (state === "pending" || state === "passed") ? 1 : 0);
     const still = () => store.getTicket(t.id)?.status === "pr_open";
     if (!still()) return; // a follow-up started while gh answered: its worktree is in use
     if (view.state === "MERGED" || view.state === "CLOSED") return closed(t, view.state === "MERGED");
@@ -305,6 +330,18 @@ export function createShipper(deps: ShipDeps) {
   }
 
   return {
+    /**
+     * A run ended well: if it resolved a conflict, commit the merge before the checks and review start. Left open,
+     * the review's diff counts the base branch's new commits as the ticket's, and the audit commit fails (ticket #68).
+     * Markers left: nothing is committed here; shipping says so later.
+     */
+    commitResolvedMerge(id: string): void {
+      const t = ticket(id);
+      try {
+        if (t?.worktree) finishMerge(t);
+      } catch {}
+    },
+
     /** When a ticket starts: the branch it started from, which its PR targets. */
     started(id: string, baseBranch: string | null): void {
       store.db.prepare("UPDATE tickets SET base_branch = ? WHERE id = ?").run(baseBranch, id);

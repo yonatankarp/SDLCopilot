@@ -27,7 +27,7 @@ async function noPrivate(page: Page) {
   await expect(body).not.toContainText("#token=");
 }
 
-const card = (page: Page, title: string) => page.locator(".card", { hasText: title });
+const card = (page: Page, title: string) => page.locator("#board .row, #board .chip", { hasText: title });
 
 async function blankTicket(page: Page, dialog: Locator, title: string, intent: string, specFirst = true) {
   await dialog.getByRole("button", { name: "Blank" }).click();
@@ -102,8 +102,15 @@ test("Now screens", async ({ page }) => {
     ["Seed merged", "merged", "#now-body"],
     ["Long ticket", "long-ticket", "#now-bar"],
   ];
+  // Stopped and finished tickets are chips that show on request.
+  const stopped = page.getByRole("button", { name: /^\d+ stopped$/ });
+  if ((await stopped.count()) && (await stopped.getAttribute("aria-expanded")) === "false") await stopped.click();
+  const all = page.getByRole("button", { name: "Show all" });
+  if (await all.count()) await all.click();
   for (const [title, name, ready] of shots) {
-    await card(page, title).click();
+    const c = card(page, title).first();
+    const t = c.locator(".row-title");
+    await ((await t.count()) ? t : c).click();
     await expect(page.locator(ready).first()).toBeVisible();
     await noPrivate(page);
     await page.screenshot({ path: out(`now-${name}.png`) });
