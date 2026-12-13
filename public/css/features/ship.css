@@ -1,6 +1,10 @@
 .item.ship { box-shadow: var(--shadow), inset 3px 0 0 var(--tone-merged); }
-#d-actions a { white-space: nowrap; font-weight: 500; }
-#d-diff { padding: var(--space-2) var(--space-5); border-bottom: .5px solid var(--separator); }
-#d-diff summary { cursor: pointer; color: var(--label-2); font-size: var(--text-sm); font-weight: 500; }
-#d-diff pre { max-height: 50vh; overflow: auto; font-size: var(--text-sm); margin: var(--space-2) 0 0; padding: var(--space-3); border-radius: var(--r-sm); background: var(--fill); }
-#d-diff .add { color: var(--tone-success); } #d-diff .del { color: var(--tone-danger); } #d-diff .hunk { color: var(--label-2); }
+
+#diff-dialog { width: min(900px, 90vw); max-height: 85vh; }
+#diff-dialog pre { max-height: 70vh; overflow: auto; font-size: var(--text-sm); margin: 0 0 var(--space-3); padding: var(--space-3); border-radius: var(--r-sm); background: var(--fill); }
+#diff-dialog .add, .changes .add { color: var(--tone-success); } #diff-dialog .del, .changes .del { color: var(--tone-danger); } #diff-dialog .hunk { color: var(--label-2); }
+ul.changes-list { list-style: none; padding: 0; margin: 0 0 var(--space-2); font-size: var(--text-sm); }
+dl.pr-rows { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-2) var(--space-4); margin: 0 0 var(--space-3); }
+dl.pr-rows dt { color: var(--label-2); } dl.pr-rows dd { margin: 0; }
+dl.pr-rows ul { list-style: none; margin: 0; padding: 0; }
+.reason { padding: var(--space-2) var(--space-3); border-radius: var(--r-md); background: color-mix(in srgb, var(--tone-danger) 10%, transparent); }
