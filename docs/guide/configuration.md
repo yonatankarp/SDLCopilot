@@ -20,6 +20,7 @@ Settings are environment variables, read when the server starts. Set them in fro
 | `TIER_SPEC`, `TIER_PLAN`, `TIER_BUILD`, `TIER_REVIEW` | `strong:high`, `strong:high`, `balanced:medium`, `strong:high` | Default `tier:effort` per phase (tiers: strong, balanced, fast; effort: low, medium, high, xhigh, max). A ticket can override them in the form |
 | `PR_POLL_MIN` | `3` | Minutes between looks at open pull requests: CI, conflicts, review comments, merge |
 | `MAX_PR_RUNS` | `3` | Agent runs the lab starts for one open pull request (CI fixes, comments, conflicts) since your last message; then it waits for you |
+| `RETRO` | `on` | `off` turns off the retro after a merge, which proposes changes to the repo's instructions ([Instruction proposals](instruction-proposals.md)); applies to all repositories. `TIER_RETRO` sets its model (`balanced:medium`) |
 | `MAX_REVIEW_ROUNDS` | `2` | Fix runs after a review with blocking findings, before the ticket waits for you |
 | `TEST_PATTERNS` | (built in) | Comma-separated regular expressions for test files, matched against the path in the repo; a fix run that changes one asks you (its sandboxed Bash can't write them) |
 | `MODEL_STRONG`, `MODEL_BALANCED`, `MODEL_FAST` | `opus`, `sonnet`, `haiku` | The model each tier runs on: an alias or a full model id |

@@ -22,11 +22,13 @@ import { debug } from "./features/debug/index.ts";
 import { context } from "./features/context/index.ts";
 import { gates } from "./features/gates/index.ts";
 import { issues } from "./features/issues/index.ts";
+import { readInstructions } from "./features/retro/instructions.ts";
+import { retro } from "./features/retro/index.ts";
 import { review } from "./features/review/index.ts";
 import { tasks } from "./features/tasks/index.ts";
 import { shipping } from "./features/ship/index.ts";
 import { ticketForms } from "./features/tickets/feature.ts";
-import { tickets } from "./features/tickets/index.ts";
+import { openTicket, tickets } from "./features/tickets/index.ts";
 import { repoPicker } from "./features/tickets/repo-routes.ts";
 import { baseRef, listRepos, repoRoots, resolveRepo, type RepoSettings } from "./features/tickets/repos.ts";
 import { hasApiToken, isAllowedRequest, loadOrCreateTokenHash, openInBrowser, tokenLink } from "./core/web/guard.ts";
@@ -112,6 +114,10 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
   /** A ticket's change since it started, without the audit trail: what the reviewer reads, ships and the diff view shows. */
   const changeOf = (t: Ticket) => reviewDiff(t.repo, t.worktree, baseRef(t.repo, repos), undefined, [ARTIFACTS_ROOT]);
 
+  const retroSetting = env.RETRO ?? "on";
+  if (retroSetting !== "on" && retroSetting !== "off") throw new Error("RETRO must be on or off");
+  // The retro opens its proposal tickets through the lab it is part of: set once the lab exists.
+  let open: (x: Parameters<typeof openTicket>[1]) => Ticket = () => { throw new Error("The lab is not ready"); };
   // The features, in order: hooks and the after-build steps run in this order (checks before review; the audit
   // commit before ship), and the first permission rule that answers wins.
   const budgets = budgetSettings(env); // a bad MAX_TICKET_USD or MAX_BUILD_BUDGET_USD stops the server here
@@ -144,6 +150,8 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
       review({ maxRounds: Number(env.MAX_REVIEW_ROUNDS ?? 2), diff: changeOf }),
       artifacts(),
       shipping({ gh, diff: changeOf, pollMin: Number(env.PR_POLL_MIN ?? 3), maxPrRuns: Number(env.MAX_PR_RUNS ?? 3) }),
+      // After a merge: propose changes to the repo's own instructions from the ticket's record (you approve them).
+      retro({ enabled: retroSetting === "on", query, open: (x) => open(x), readInstructions, baseRef: (repo) => baseRef(repo, repos) }),
       // The intent forms, for other features (issues fills one in from an issue form).
       ticketForms(repos),
       // Tickets from GitHub issues you pick; only for the repos the lab offers.
@@ -151,6 +159,7 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
       debug(),
     ],
   });
+  open = (x) => openTicket({ lab, repos, worktreeRoot }, x).ticket;
   const interrupted = store.markInterrupted(lab.statuses);
   lab.restarted(interrupted);
 

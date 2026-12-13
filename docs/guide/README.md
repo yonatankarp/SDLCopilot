@@ -11,6 +11,7 @@
 - [Checks](checks.md)
 - [Review](review.md)
 - [Shipping](shipping.md)
+- [Instruction proposals](instruction-proposals.md)
 - [The audit trail](audit-trail.md)
 - [Repo context](repo-context.md)
 - [Debug tab](debug.md)
