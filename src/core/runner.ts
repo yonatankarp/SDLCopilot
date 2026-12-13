@@ -380,6 +380,8 @@ export function createLab(deps: LabDeps) {
     addItem,
     view,
     begin,
+    /** After a restart's markInterrupted: tells the features which tickets it moved. */
+    restarted: (ids: string[]) => { for (const id of ids) { const t = store.getTicket(id); if (t) hook("restarted", t, t.status); } },
     created: (ticket: Ticket, ctx: Created) => hook("created", ticket, ctx),
     routes: (): Route[] => features.flatMap((f) => f.routes ?? []),
     detail: (ticket: Ticket) => Object.assign({}, ...features.map((f) => f.detail?.(ticket) ?? {})),
