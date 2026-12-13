@@ -84,11 +84,14 @@ export function renderReportMarkdown(report, when) {
 
   out.push("## Asks", "");
   const { tool, gates } = report.asks;
-  if (report.asks.total === 0) out.push("The ticket never needed you.", "");
+  const partialGates = report.partial.timing;
+  if (report.asks.total === 0 && !partialGates) out.push("The ticket never needed you.", "");
   else {
-    out.push(`Needed you ${report.asks.total} times: ${tool.total} tool asks, ${gates.total} gates.`, "");
+    // Gates are counted from the status log: where that is missing, the count is a minimum, never a confident zero.
+    if (partialGates) out.push("> Gate counts are incomplete: gates are counted from the status log, which is missing for part of this ticket (see above). Tool asks are counted from the run records.", "");
+    out.push(`Needed you ${partialGates ? "at least " : ""}${report.asks.total} times: ${tool.total} tool asks, ${gates.total}${partialGates ? " or more" : ""} gates.`, "");
     out.push("### Tool asks", "", ...(tool.total ? table(["Reason", "Count"], tool.groups.map((g) => [g.reason, g.count])) : ["No tool asks."]), "");
-    out.push("### Gates", "", ...(gates.total ? table(["Reason", "Count"], gates.groups.map((g) => [g.reason, g.count])) : ["No gates."]), "");
+    out.push("### Gates", "", ...(gates.total ? table(["Reason", "Count"], gates.groups.map((g) => [g.reason, g.count])) : [partialGates ? "No gates could be counted: the status history is missing." : "No gates."]), "");
   }
 
   out.push("## Runs and cost per phase", "");
