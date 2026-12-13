@@ -116,7 +116,11 @@ test("treeOf: changes with tracked and new files, not with ignored ones or the a
   fs.writeFileSync(path.join(dir, "node_modules", "x.js"), "");
   assert.equal(treeOf(dir), t0, "ignored files don't count");
   fs.writeFileSync(path.join(dir, "new.test.js"), "");
+  const realIndex = path.join(dir, ".git", "index");
+  const before = { bytes: fs.readFileSync(realIndex), mtimeMs: fs.statSync(realIndex).mtimeMs };
   const t1 = treeOf(dir)!;
+  assert.deepEqual(fs.readFileSync(realIndex), before.bytes, "the agent's index content is untouched");
+  assert.equal(fs.statSync(realIndex).mtimeMs, before.mtimeMs, "the agent's index time is untouched");
   assert.notEqual(t1, t0, "a new file counts");
   assert.equal(execFileSync("git", ["status", "--porcelain"], { cwd: dir, encoding: "utf8" }), "?? new.test.js\n", "the agent's index is untouched");
   fs.writeFileSync(path.join(dir, "math.js"), "export const add = (a, b) => a + b;\n");
@@ -224,6 +228,18 @@ test("a fix round that changes a file gets another round", async () => {
   runner.enqueue("t-1", "build", { resume: true });
   await waiting;
   assert.equal(checkCalls.length, 3, "all rounds ran");
+});
+
+test("an unknown fingerprint (not a repo) never stops the rounds", async () => {
+  const worktree = path.join(os.tmpdir(), "not-a-repo-" + Date.now());
+  const { store, checkCalls, runner, statusIs } = setup(async function* () {
+    yield result(0.01);
+  }, "build", { checkCommand: "npm test", checks: [FAIL], maxFixRounds: 2, worktree });
+  const waiting = statusIs("checks_failed");
+  runner.enqueue("t-1", "build", { resume: true });
+  await waiting;
+  assert.equal(checkCalls.length, 3, "all rounds ran");
+  assert.ok(!store.listItems("t-1").some((i) => i.kind === "error" && /No file changed/.test(i.text)));
 });
 
 test("after the rounds stop, your message gets a fix round even if nothing changed: you may have fixed the environment", async () => {
