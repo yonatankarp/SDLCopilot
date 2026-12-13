@@ -86,18 +86,23 @@ export function createShipper(deps: ShipDeps) {
 
   /** The agent's work goes into one commit on the ticket's branch (it may have committed some itself). */
   function commitWork(t: ShipTicket): void {
+    if (finishMerge(t)) return;
     const git = labGit(t.worktree);
     git("add", "-A");
-    if (merging(t)) {
-      // A merge of the base branch the agent resolved (09c): commit it, unless a conflict marker is left.
-      // An added line that is a marker (`+<<<<<<< HEAD`): the agent left one.
-      if (/^\+[<>=]{7}( |$)/m.test(git("diff", "--cached", "HEAD"))) throw new Error("Conflict markers are left in the merge: resolve them, then send a message");
-      git("commit", "--no-verify", "--no-edit");
-      return;
-    }
     if (!git("diff", "--cached", "--name-only").trim()) return;
     const dir = trail(t);
     git("commit", "--no-verify", "-m", `${t.title}\n\nWritten by agents in ${PRODUCT_NAME} (ticket ${t.id}).${dir ? ` Spec, plan, checks and review: ${dir}/` : ""}`);
+  }
+
+  /** A merge of the base branch the agent resolved (09c): commit it, unless a conflict marker is left. False: no merge. */
+  function finishMerge(t: ShipTicket): boolean {
+    if (!merging(t)) return false;
+    const git = labGit(t.worktree);
+    git("add", "-A");
+    // An added line that is a marker (`+<<<<<<< HEAD`): the agent left one.
+    if (/^\+[<>=]{7}( |$)/m.test(git("diff", "--cached", "HEAD"))) throw new Error("Conflict markers are left in the merge: resolve them, then send a message");
+    git("commit", "--no-verify", "--no-edit");
+    return true;
   }
 
   function prBody(t: ShipTicket): string {
@@ -306,6 +311,18 @@ export function createShipper(deps: ShipDeps) {
   }
 
   return {
+    /**
+     * A run ended well: if it resolved a conflict, commit the merge before the checks and review start. Left open,
+     * the review's diff counts the base branch's new commits as the ticket's, and the audit commit fails (ticket #68).
+     * Markers left: nothing is committed here; shipping says so later.
+     */
+    commitResolvedMerge(id: string): void {
+      const t = ticket(id);
+      try {
+        if (t?.worktree) finishMerge(t);
+      } catch {}
+    },
+
     /** When a ticket starts: the branch it started from, which its PR targets. */
     started(id: string, baseBranch: string | null): void {
       store.db.prepare("UPDATE tickets SET base_branch = ? WHERE id = ?").run(baseBranch, id);

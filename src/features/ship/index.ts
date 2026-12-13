@@ -64,6 +64,8 @@ export const shipping = ({ gh, diff, pollMin, maxPrRuns }: ShipSettings): Featur
       created: (t, { baseBranch }) => shipper.started(t.id, baseBranch),
       // After the audit commit, before the next job: shipping is set before anything else can start on the ticket.
       settled: (id, s) => s === "done" && shipper.afterDone(id),
+      // A run that ended well: its resolved merge is committed before the steps after it (checks, review) start.
+      message: (run, msg) => msg.type === "result" && msg.subtype === "success" && shipper.commitResolvedMerge(run.ticket.id),
     },
     routes: [
       {
