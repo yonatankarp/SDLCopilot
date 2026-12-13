@@ -13,11 +13,13 @@ import { startFakeModel } from "./fake-model.ts";
 // real sandbox. One repo whose origin reads as GitHub (pushes land in a local bare repo), so tickets ship as pull
 // requests. What gh was asked goes to gh-calls.jsonl, for the tests to read. Started by playwright.config.ts.
 
-const dir = process.env.E2E_DIR!;
 // Nothing here may reach your GitHub. The lab's gh is the fake below; this makes any real gh the agent might run
 // (its Bash) fail its login instead of acting as you. Pushes go to the local bare repo (insteadOf, below).
 Object.assign(process.env, { GH_TOKEN: "e2e-no-access", GITHUB_TOKEN: "e2e-no-access" });
-fs.rmSync(dir, { recursive: true, force: true });
+fs.rmSync(process.env.E2E_DIR!, { recursive: true, force: true });
+fs.mkdirSync(process.env.E2E_DIR!, { recursive: true });
+// The resolved path (macOS: /var is /private/var), as the lab stores a repo picked in the dialog: one repo, one path.
+const dir = fs.realpathSync.native(process.env.E2E_DIR!);
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=e2e", "-c", "user.email=e2e@example.invalid", ...args], { cwd, stdio: "pipe" });
 const repo = path.join(dir, "repos", "demo");
 fs.mkdirSync(repo, { recursive: true });
