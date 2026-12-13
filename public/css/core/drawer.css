@@ -32,7 +32,6 @@ ol.criteria li[hidden] { display: none; }
 .short { font-size: var(--text-sm); color: var(--label-2); }
 .activity { margin: 0; font-family: var(--mono); font-size: var(--text-sm); }
 .item.old-doc { padding: var(--space-2) var(--space-3); } .item.old-doc summary { cursor: pointer; }
-button.link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; }
 pre.tail { max-height: 40vh; overflow: auto; font-size: var(--text-sm); }
 form#followup[hidden] { display: none; }
 

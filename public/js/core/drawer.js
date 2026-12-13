@@ -61,6 +61,7 @@ export async function select(id, { decision = false } = {}) {
   state.detail = data;
   state.items = data.items;
   lastStatus = data.ticket.status;
+  nowSig = ""; // another ticket, or a reload: build the screen again
   $("drawer").hidden = false;
   $("drawer").dispatchEvent(new Event("select")); // features reset their parts
   renderBoard();
@@ -129,17 +130,28 @@ export const activityNow = (label) => () => ({
 
 const genericNow = (t) => ({ turn: turnOf(t), say: status(t).label ?? t.status, next: "", body: [] });
 
+// What the Now screen was last built from: a form you are filling in (a question, a note) is not rebuilt by an
+// event that changes nothing on this screen.
+let nowSig = "";
+const SCREEN_KINDS = ["spec", "plan", "plancheck", "request", "ship", "check", "review", "error", "run"];
+const signature = (t) => JSON.stringify([t, { ...state.detail, items: 0 }, state.items.length, state.items.filter((it) => SCREEN_KINDS.includes(it.kind)).map((it) => [it.id, it.meta.state, it.text.length, it.meta.turns ?? 0]), activity()]);
+
 function renderNow() {
   const t = state.tickets.get(state.selectedId);
   if (!t) return;
+  const sig = signature(t);
+  const same = sig === nowSig;
+  nowSig = sig;
   const now = (nows.get(t.status) ?? genericNow)(t);
   $("d-turn").replaceChildren(el("strong", { className: `turn ${now.turn}` }, `${now.turn === "you" ? "Your turn" : "Nothing for you"}: ${now.say}`));
   $("d-title").textContent = t.title;
   const parts = [el("span", { title: t.repo }, repoName(t.repo)), ...heads.flatMap((h) => h(t)), ...(now.next ? [el("span", {}, now.next)] : [])];
   $("d-sub").replaceChildren(...parts.flatMap((p, i) => (i ? [" · ", p] : [p])));
-  $("now-body").replaceChildren(...now.body);
-  $("now-bar").replaceChildren(...(now.bar ? [now.bar] : []));
-  $("now-bar").hidden = !now.bar;
+  if (!same) {
+    $("now-body").replaceChildren(...now.body);
+    $("now-bar").replaceChildren(...(now.bar ? [now.bar] : []));
+    $("now-bar").hidden = !now.bar;
+  }
   placeReply();
 }
 

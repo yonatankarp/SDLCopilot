@@ -76,7 +76,7 @@ test("Blank, spec first: approve the spec and the plan, the ticket ends as an op
   await expect(page.locator("#now-body")).toContainText("math.js");
   await page.getByRole("button", { name: "Open diff" }).click();
   await expect(page.locator("#diff-dialog pre")).toContainText("+export const add = (a, b) => a + b;");
-  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.locator("#diff-close").click(); // the diff's own Close (the drawer has one too)
   await page.getByRole("tab", { name: "Debug" }).click();
   await expect(page.getByRole("tabpanel")).toContainText("build");
   await page.getByRole("tab", { name: "History" }).click();
