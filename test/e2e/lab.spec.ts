@@ -44,9 +44,16 @@ async function open(page: Page, title: string) {
 }
 // The tests share one board: a title of its own per run finds this run's card.
 const unique = (title: string) => `${title} ${Math.random().toString(36).slice(2, 7)}`;
-// A redraw, as an item or delta event makes one: the page's own drawer module, re-rendered.
-const drawer = "/js/core/drawer.js"; // a variable, so tsc doesn't resolve it
-const redraw = (page: Page) => page.evaluate((u) => import(u).then((m) => m.renderItems()), drawer);
+// A redraw, as an item event makes one: a harmless item (a tool call, not shown on Now) arrives, so the screen's
+// signature changes and Now is built again, through the page's own modules.
+const drawer = "/js/core/drawer.js"; // variables, so tsc doesn't resolve them
+const stateModule = "/js/core/state.js";
+let tick = 0;
+const redraw = (page: Page) =>
+  page.evaluate(([d, s, n]) => Promise.all([import(d), import(s)]).then(([m, st]) => {
+    st.state.items.push({ id: `redraw-${n}`, ticketId: st.state.selectedId, kind: "tool", ts: Date.now(), text: "noop", meta: { input: {} } });
+    m.renderItems();
+  }), [drawer, stateModule, String(++tick)]);
 
 async function askedTicket(page: Page) {
   const title = unique("Asked, half-answered");
@@ -727,4 +734,15 @@ test("a tool request is denied on Now, and the build goes on", async ({ page }) 
   await page.getByRole("tab", { name: "History" }).click();
   await expect(page.locator("#items .request").first()).toContainText("denied");
   await expect(page.locator("#items .request")).toHaveCount(1);
+});
+
+test("a reply being typed keeps focus and cursor through a redraw that changes the screen", async ({ page }) => {
+  await open(page, "Seed checks failed");
+  const reply = page.getByLabel("Follow-up message");
+  await reply.fill("hello world");
+  await reply.evaluate((t: HTMLTextAreaElement) => { t.focus(); t.setSelectionRange(5, 5); });
+  await redraw(page);
+  await expect(reply).toBeFocused();
+  await page.keyboard.type("X");
+  await expect(reply).toHaveValue("helloX world");
 });

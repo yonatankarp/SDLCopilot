@@ -189,8 +189,9 @@ function placeReply() {
   const f = $("followup");
   f.hidden = !t || !status(t).followUp || (tab !== "now" && tab !== "history");
   if (f.hidden) return;
-  if (tab === "now") $("now-body").after(f);
-  else $("items").after(f);
+  // Only when it isn't already there: moving a node, even to its own place, takes the focus off it.
+  const before = tab === "now" ? $("now-body") : $("items");
+  if (before.nextElementSibling !== f) before.after(f);
 }
 
 /** The open tab, from state. Now is always current: it carries the head. */
