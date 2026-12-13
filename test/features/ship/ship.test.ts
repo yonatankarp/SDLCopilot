@@ -29,7 +29,7 @@ const write = (dir: string, file: string, text: string) => {
  * A repo whose origin reads as GitHub, while pushes land in a local bare repo (insteadOf rewrites the URL). A
  * hooks folder that the repo tracks, like .githooks: once the agent edits it, its files would be the hooks.
  */
-function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrRuns?: number; more?: FeatureFactory[] } = {}) {
+function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrRuns?: number; abortMerge?: (worktree: string) => void; more?: FeatureFactory[] } = {}) {
   const root = tmp();
   const bare = path.join(root, "github.git");
   git(root, "init", "-q", "--bare", "-b", "main", bare);
@@ -85,7 +85,7 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
   const events = new EventEmitter();
   events.on("item", (it: Item) => items.push(it));
   const lab = makeLab({ store, events, query: opts.query, more: [
-    shipping({ gh, diff: (t) => reviewDiff(t.repo, t.worktree, "HEAD", undefined, [ARTIFACTS_ROOT]), pollMin: 0, maxPrRuns: opts.maxPrRuns }),
+    shipping({ gh, diff: (t) => reviewDiff(t.repo, t.worktree, "HEAD", undefined, [ARTIFACTS_ROOT]), pollMin: 0, maxPrRuns: opts.maxPrRuns, abortMerge: opts.abortMerge }),
     ...(opts.issue ? [issues({ gh, allowed: () => true })] : []),
     ...(opts.more ?? []),
   ] });
@@ -313,6 +313,27 @@ async function opened(opts: Parameters<typeof setup>[0] = {}) {
 const runs = (s: ReturnType<typeof setup>) => s.items.filter((i) => i.kind === "ship" && i.meta.run).length;
 const merges = (s: ReturnType<typeof setup>) => s.calls.filter((c) => c[0] === "pr" && c[1] === "merge");
 const head = (s: ReturnType<typeof setup>) => git(s.bare, "rev-parse", `refs/heads/${s.branch}`);
+const merging = (s: ReturnType<typeof setup>) => {
+  try {
+    git(s.worktree, "rev-parse", "-q", "--verify", "MERGE_HEAD");
+    return true;
+  } catch {
+    return false;
+  }
+};
+/** A ticket whose one allowed PR run is used, and whose base branch now conflicts. */
+async function capped(opts: Parameters<typeof setup>[0] = {}) {
+  let n = 0;
+  const a = agent((cwd) => write(cwd, "math.js", `try ${++n}\n`));
+  const s = await opened({ ...opts, query: a.query, maxPrRuns: 1 });
+  s.lines.push({ id: 1, user: { login: "octo" }, author_association: "OWNER", body: "One" });
+  await s.shipper.poll();
+  assert.equal(await s.rested(), "pr_open");
+  s.mainMoves("math.js", "main\n");
+  s.pr.mergeStateStatus = "DIRTY";
+  s.pr.mergeable = "CONFLICTING";
+  return { s, a };
+}
 const FAILED: Check = { __typename: "CheckRun", name: "windows-latest", status: "COMPLETED", conclusion: "FAILURE", detailsUrl: "https://github.com/octo/repo/actions/runs/1/job/22" };
 const PASSED: Check = { __typename: "CheckRun", name: "ubuntu", status: "COMPLETED", conclusion: "SUCCESS" };
 
@@ -485,6 +506,64 @@ test("the lab starts at most maxPrRuns runs for a PR since your last message; th
   await s.shipper.poll();
   assert.equal(s.store.getTicket("t-1")!.status, "pr_needs_you");
   assert.equal(a.prompts.length, 1);
+});
+
+test("a conflict with no runs left: the lab undoes the merge, then waits for you", async () => {
+  const { s, a } = await capped();
+  const before = git(s.worktree, "rev-parse", "HEAD");
+  const file = fs.readFileSync(path.join(s.worktree, "math.js"), "utf8");
+  const prompts = a.prompts.length;
+  const ran = runs(s);
+  await s.shipper.poll();
+  assert.equal(s.store.getTicket("t-1")!.status, "pr_needs_you");
+  assert.equal(merging(s), false);
+  assert.equal(git(s.worktree, "status", "--porcelain"), "");
+  assert.equal(git(s.worktree, "rev-parse", "HEAD"), before);
+  const now = fs.readFileSync(path.join(s.worktree, "math.js"), "utf8");
+  assert.equal(now.replace(/\r\n/g, "\n"), file.replace(/\r\n/g, "\n")); // Windows' autocrlf rewrites the file's line endings when git restores it
+  assert.doesNotMatch(now, /^[<>=]{7}/m);
+  const card = s.items.findLast((i) => i.kind === "ship")!;
+  assert.match(card.text, /Merging main conflicted in 1 file \(`math.js`\); the lab undid the merge/);
+  assert.match(card.text, /1 runs for this pull request since your last message, so it waits for you/);
+  assert.ok(!card.meta.run);
+  assert.equal(runs(s), ran);
+  assert.equal(a.prompts.length, prompts);
+  await s.shipper.poll();
+  assert.equal(git(s.worktree, "rev-parse", "HEAD"), before);
+  assert.equal(merging(s), false);
+  assert.equal(s.store.getTicket("t-1")!.status, "pr_needs_you");
+  assert.equal(runs(s), ran);
+  assert.equal(a.prompts.length, prompts);
+});
+
+test("after the lab undid a conflicted merge, your reply runs on a clean branch; the next poll merges again and the agent resolves it", async () => {
+  const { s, a } = await capped();
+  await s.shipper.poll();
+  assert.equal(s.store.getTicket("t-1")!.status, "pr_needs_you");
+  s.lab.addItem("t-1", { kind: "user", text: "Carry on", meta: {} });
+  s.lab.enqueue("t-1", "Carry on", { resume: true });
+  for (let i = 0; i < 200 && s.store.getTicket("t-1")!.status === "pr_needs_you"; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(await s.rested(), "pr_open");
+  assert.ok(!s.items.some((i) => i.kind === "error" && /Conflict markers are left/.test(i.text)));
+  assert.match(a.prompts.at(-1)!, /Carry on/);
+  assert.doesNotMatch(a.prompts.at(-1)!, /merged `main` into your branch/);
+  await s.shipper.poll();
+  assert.equal(await s.rested(), "pr_open");
+  assert.match(a.prompts.at(-1)!, /merged `main` into your branch[\s\S]*- `math.js`/);
+  assert.match(s.items.findLast((i) => i.kind === "ship" && i.meta.run)!.text, /the agent resolves it/);
+  assert.equal(git(s.bare, "rev-list", "--parents", "-n", "1", s.branch).split(" ").length, 3);
+});
+
+test("a conflict with no runs left whose merge can't be undone says it is still in progress", async () => {
+  const { s, a } = await capped({ abortMerge: () => { throw new Error("index.lock exists"); } });
+  const prompts = a.prompts.length;
+  await s.shipper.poll();
+  assert.equal(s.store.getTicket("t-1")!.status, "pr_needs_you");
+  const text = s.items.findLast((i) => i.kind === "ship")!.text;
+  assert.match(text, /conflicted in 1 file \(`math.js`\) and the lab could not undo the merge \(index\.lock exists\): it is still in progress in the worktree/);
+  assert.match(text, /so it waits for you/);
+  assert.equal(merging(s), true);
+  assert.equal(a.prompts.length, prompts);
 });
 
 test("fileStats counts added and removed lines per file, ignoring +++ and ---", () => {
