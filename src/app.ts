@@ -63,6 +63,14 @@ export interface AppDeps {
  */
 export async function startServer({ env, query, gh, runCheck }: AppDeps) {
   const PORT = Number(env.PORT ?? DEFAULT_PORT);
+  // The port first, before the database: a second start must not mark the running lab's tickets interrupted.
+  let handle: http.RequestListener = (_req, res) => send(res, 503, { error: "Starting" });
+  const server = http.createServer((req, res) => handle(req, res));
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", (e: NodeJS.ErrnoException) =>
+      reject(e.code === "EADDRINUSE" ? new Error(`${PRODUCT_NAME} is already running on http://localhost:${PORT} (or something else uses that port): stop it first, or set PORT`) : e));
+    server.listen(PORT, "127.0.0.1", resolve);
+  });
 
   // TARGET_REPO is optional: it's added to the repos you can pick, and the form starts on it.
   let targetRepo: string | null = null;
@@ -144,7 +152,7 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
   const groups = [staticFiles(), eventStream(events), settings(lab.core.models, lab.statuses, lab.core.store), repoPicker(repos, targetRepo), tickets({ lab, repos, worktreeRoot }), requests(lab)];
   const route = router([...groups.flatMap((g) => g.routes), ...lab.routes()]);
 
-  const server = http.createServer(async (req, res) => {
+  handle = async (req, res) => {
     if (!isAllowedRequest(req.headers, PORT)) return send(res, 403, { error: "Forbidden" });
     const url = new URL(req.url ?? "/", "http://localhost");
     if (url.pathname.startsWith("/api/") && !tokenOk(req.headers, url)) {
@@ -157,9 +165,8 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
       if (status === 500) console.error(err);
       if (!res.headersSent) send(res, status, { error: err instanceof Error ? err.message : String(err) });
     }
-  });
+  };
 
-  await new Promise<void>((resolve) => server.listen(PORT, "127.0.0.1", resolve));
   lab.start();
   if (newToken) {
     const link = tokenLink(PORT, newToken); // printed once: only its hash is on disk

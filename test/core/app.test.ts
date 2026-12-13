@@ -63,6 +63,19 @@ test("first start prints the token link, a restart names SDLCopilot and keeps th
   }
 });
 
+test("a second start on a busy port says the lab is already running, before it opens the database", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sdlcopilot-app-"));
+  const busy = net.createServer().listen(0, "127.0.0.1");
+  await once(busy, "listening");
+  const env = { DATA_DIR: path.join(dir, "data"), REPO_ROOTS: dir, PORT: String((busy.address() as net.AddressInfo).port) };
+  try {
+    await assert.rejects(startServer({ env, query: (() => {}) as unknown as QueryFn, gh: async () => "" }), /already running on http:\/\/localhost:\d+/);
+    assert.equal(fs.existsSync(path.join(env.DATA_DIR, "lab.db")), false, "the running lab's tickets are left alone");
+  } finally {
+    busy.close();
+  }
+});
+
 test("the server refuses to run from a ticket's worktree, and runs from anywhere else", () => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), "lab-data-"));
   const worktrees = path.join(data, "worktrees");
