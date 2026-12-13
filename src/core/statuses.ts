@@ -38,6 +38,8 @@ export const CORE_STATUSES: Record<string, StatusInfo> = {
   queued: status("Queued", "Queued", "neutral", { cancellable: true, afterRestart: "interrupted" }),
   running: status("Running", "Running", "active", { cancellable: true, afterRestart: "interrupted" }),
   needs_input: status("Needs you", "Answer needed", "attention", { cancellable: true, afterRestart: "interrupted" }),
+  // A fix run that left something only you can settle (its "## Needs you" section): it waits, nothing runs.
+  needs_decision: status("Needs you", "Decision needed", "attention", { followUp: true, resting: true, cancellable: true, recorded: true }),
   done: status("Done", "Done", "success", { followUp: true, recorded: true }),
   failed: status("Stopped", "Failed", "danger", { followUp: true, recorded: true }),
   interrupted: status("Stopped", "Interrupted", "neutral", { followUp: true }),

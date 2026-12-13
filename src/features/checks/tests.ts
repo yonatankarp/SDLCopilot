@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { relativeInside } from "../../core/permissions.ts";
 
@@ -13,11 +14,15 @@ export const TEST_PATTERNS = [
   /(^|\/)test_[^/]*\.py$/,
 ];
 
-/** True when a fix run's Edit or Write would change a test: then it asks you, so a fix can't make a check pass by weakening it. */
+/**
+ * True when a fix run's Edit or Write would change a test: then it asks you, so a fix can't make a check pass by
+ * weakening it. A Write that creates a new test file changes no test: a fix may add the test a review says is missing.
+ */
 export function changesTest(tool: string, input: Record<string, unknown>, worktree: string, patterns: RegExp[]): boolean {
   if (tool !== "Edit" && tool !== "Write") return false;
   const p = input.file_path;
   if (typeof p !== "string") return false;
   const rel = relativeInside(p, worktree);
-  return rel !== null && patterns.some((re) => re.test(rel.split(path.sep).join("/")));
+  if (rel === null || !patterns.some((re) => re.test(rel.split(path.sep).join("/")))) return false;
+  return tool === "Edit" || fs.existsSync(p);
 }

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { openStore, type Ticket } from "../../src/core/store.ts";
 import { status } from "../../src/core/statuses.ts";
 import { createTicket, makeLab, MODELS, setup, msg, result } from "../lab.ts";
+import { leftForYou } from "../../src/core/runner.ts";
 
 test("Bash waits for approval, then the run completes and is stored", async () => {
   let bashDecision: unknown;
@@ -183,4 +184,12 @@ test("summary is null when the owner has none or it throws", () => {
   } finally {
     console.error = quiet;
   }
+});
+
+test("leftForYou: a fix run's \"Needs you\" section with something in it", () => {
+  assert.equal(leftForYou("Fixed 1.\n\n## Needs you\n\n- AC7 asks for CI state that ship doesn't poll: build it?"), true);
+  assert.equal(leftForYou("Fixed all.\n\n## Needs you\n\n- AC7?\n\n## Decided without you\n- x"), true, "a section after it");
+  assert.equal(leftForYou("Fixed all.\n\n## Needs you\n\nNone."), false);
+  assert.equal(leftForYou("Fixed all.\n\n## Needs you\n\n## Decided without you\n- x"), false, "empty");
+  assert.equal(leftForYou("I fixed finding 1 and left 2 to 7: they need you."), false, "prose isn't the section: the prompt asks for it");
 });
