@@ -147,6 +147,7 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
     ],
   });
   const interrupted = store.markInterrupted(lab.statuses);
+  lab.restarted(interrupted);
 
   // The routes: the core's, the lab's front door (tickets, repos), then the features'. The first match wins.
   const groups = [staticFiles(), eventStream(events), settings(lab.core.models, lab.statuses, lab.core.store), repoPicker(repos, targetRepo), tickets({ lab, repos, worktreeRoot }), requests(lab)];
@@ -177,7 +178,7 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
     console.log(`${PRODUCT_NAME} on http://localhost:${PORT} (a new browser, or one that lost its key: npm run link)`);
   }
   console.log(`Repos: ${listRepos(repos).length} to choose from (in ${repos.roots.join(", ") || "no REPO_ROOTS folder"}, and GitHub clones)`);
-  console.log(`Data: ${dataDir}${interrupted ? ` (${interrupted} unfinished ticket(s) marked interrupted)` : ""}`);
+  console.log(`Data: ${dataDir}${interrupted.length ? ` (${interrupted.length} unfinished ticket(s) marked interrupted)` : ""}`);
   return { server, lab, port: (server.address() as { port: number }).port, token: newToken };
 }
 
