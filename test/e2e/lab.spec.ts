@@ -475,10 +475,11 @@ test.describe("an issue that loads late", () => {
     const dialog = await openDialog(page);
     await pickFive(dialog);
     const alert = page.waitForEvent("dialog");
-    await release();
+    const released = release(); // the page's alert() blocks it until dismissed, so release() can't finish first
     const d = await alert;
     expect(d.message()).toBe("GitHub is down");
     await d.dismiss();
+    await released;
     await expect(dialog.getByRole("button", { name: "Start from an issue" })).toBeVisible();
     await expect(dialog.getByText("From #5")).toBeHidden();
     await expect(issueInput(dialog)).toHaveValue("");
