@@ -520,7 +520,7 @@ test("a conflict with no runs left: the lab undoes the merge, then waits for you
   assert.equal(git(s.worktree, "status", "--porcelain"), "");
   assert.equal(git(s.worktree, "rev-parse", "HEAD"), before);
   const now = fs.readFileSync(path.join(s.worktree, "math.js"), "utf8");
-  assert.equal(now, file);
+  assert.equal(now.replace(/\r\n/g, "\n"), file.replace(/\r\n/g, "\n")); // Windows' autocrlf rewrites the file's line endings when git restores it
   assert.doesNotMatch(now, /^[<>=]{7}/m);
   const card = s.items.findLast((i) => i.kind === "ship")!;
   assert.match(card.text, /Merging main conflicted in 1 file \(`math.js`\); the lab undid the merge/);
