@@ -80,8 +80,10 @@ export interface Hooks {
   decision?: (run: Run, toolUseId: string, how: string) => void;
   /** A moment worth recording: a status with `recorded`, or a step like "plan approved". */
   milestone?: (ticketId: string, name: string) => void;
-  /** Every status change, as it's stored (not a server restart's interrupted). */
+  /** Every status change, as it's stored (a server restart's: see restarted). */
   status?: (ticket: Ticket, status: string) => void;
+  /** A server restart moved the ticket to `status` (its old status's afterRestart), outside setStatus: no event, no milestone, and no `status` hook. */
+  restarted?: (ticket: Ticket, status: string) => void;
   /** The ticket came to rest (after its run, or a cancel), after its milestone. */
   settled?: (ticketId: string, status: string) => void;
   /** Cancel on a ticket that waits for you, before it becomes cancelled. */

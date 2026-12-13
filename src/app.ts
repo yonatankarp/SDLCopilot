@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { HttpError, router, send } from "./core/http.ts";
+import { router, send, sendError } from "./core/http.ts";
 import { createLab, type QueryFn } from "./core/runner.ts";
 import { openStore, type Ticket } from "./core/store.ts";
 import { eventStream } from "./core/web/events.ts";
@@ -114,6 +114,7 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
   // commit before ship), and the first permission rule that answers wins.
   const lab = createLab({
     store,
+    gh,
     events,
     query,
     maxTurns: Number(env.MAX_TURNS ?? 80),
@@ -147,6 +148,7 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
     ],
   });
   const interrupted = store.markInterrupted(lab.statuses);
+  lab.restarted(interrupted);
 
   // The routes: the core's, the lab's front door (tickets, repos), then the features'. The first match wins.
   const groups = [staticFiles(), eventStream(events), settings(lab.core.models, lab.statuses, lab.core.store), repoPicker(repos, targetRepo), tickets({ lab, repos, worktreeRoot }), requests(lab)];
@@ -161,9 +163,7 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
     try {
       await route(req, res);
     } catch (err) {
-      const status = err instanceof HttpError ? err.status : 500;
-      if (status === 500) console.error(err);
-      if (!res.headersSent) send(res, status, { error: err instanceof Error ? err.message : String(err) });
+      sendError(res, err);
     }
   };
 
@@ -177,7 +177,7 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
     console.log(`${PRODUCT_NAME} on http://localhost:${PORT} (a new browser, or one that lost its key: npm run link)`);
   }
   console.log(`Repos: ${listRepos(repos).length} to choose from (in ${repos.roots.join(", ") || "no REPO_ROOTS folder"}, and GitHub clones)`);
-  console.log(`Data: ${dataDir}${interrupted ? ` (${interrupted} unfinished ticket(s) marked interrupted)` : ""}`);
+  console.log(`Data: ${dataDir}${interrupted.length ? ` (${interrupted.length} unfinished ticket(s) marked interrupted)` : ""}`);
   return { server, lab, port: (server.address() as { port: number }).port, token: newToken };
 }
 
