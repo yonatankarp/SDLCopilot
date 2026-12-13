@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxlx7ap5-a7d7` |
-| Rounds | 1 |
+| Rounds | 3 |
 
 ## Round 1: passed
 
@@ -54,3 +54,112 @@ The change does what the spec asks. It adds `report.md` through the existing art
 - **The model lives somewhere other than where the plan put it** (`public/js/features/debug/report.js`): The plan put the pure model at `public/js/features/report/model.js`, with `duration` inside it. The change puts it at `public/js/features/debug/report.js`, moves `duration` to a new `public/js/core/format.js`, and imports from those paths in both the server feature and the tests. The file's header comment gives the reason (it sits next to the Debug tab's functions it is built on), and behaviour is unchanged. Still, a feature's model now lives in another feature's folder. Moving it to `features/report/model.js` would match the plan and the per-feature layout the rest of the code uses.
 - **With an empty status log, the time split still shows a table of zeros** (`public/js/features/debug/report.js`): When `timeline` is empty, "Time in each status" correctly says "No status history recorded." But "Where the time went" still renders the split table, with every row at 0s and "Total | 0s | —". The incompleteness note is above it, but R8 asks that missing data not be shown as zero. For an empty timeline, this section could print the note alone (or "No status history recorded.") instead of the table. The AC5 test only checks the non-empty partial case, so it doesn't catch this.
 - **The timing note reads oddly when the log is empty** (`public/js/features/debug/report.js`): With an empty timeline, `timingNote` says "time before now (or all of it, if the log is empty) is missing." Here the whole log is missing, so a plain "No status history was recorded for this ticket, so all of its time is missing" would read better.
+
+## Round 1: 3 blocking, sent back to the build
+
+2026-12-13 21:51:33 UTC · strong (high), opus
+
+The report feature is mostly built as the spec and plan describe. One shared pure module feeds report.md, GET /api/report and the Report screen, and it calls the Debug tab's own timeSplit, buildTree, askGroups and costByPhase. All the tests the plan named exist and check what the plan asked for. Two things block. First, for a ticket with no status log at all, "Where the time went" in report.md still prints a table of 0s with a 0s Total, which AC5 and R8 rule out. Second, the Report screen prints the literal text "null" whenever no ticket in the filter has partial data. The model also lives at a different path from the one the plan names.
+
+### Acceptance criteria
+
+- ✓ **AC1**: src/features/report/index.ts adds `artifacts` → "report.md" through the existing sections pipeline, and app.ts adds report(). The artifacts.test.ts "report.md is committed with the other artifacts: AC1" test checks report.md and intent.md are in the same HEAD commit and that the file starts with "# Report: … As of".
+- ✓ **AC2**: statusRows/timeSplit in debug/report.js and debug/model.js. The model.test.ts "statusRows and split: AC2" test checks Running 15m ×2, Approve spec 30m, Queued 1m, Done counted:false, and split total 46m.
+- ✓ **AC3**: gateAsks skips needs_input and groups the other Needs-you statuses by label. Tool asks use askGroups with the asksCard input. Covered by the model.test.ts "asks: AC3" test.
+- ✓ **AC4**: costByPhase gains `failed` and phases are ordered by first start. Covered by the model.test.ts "phases: AC4" test (order spec, plan, build; build failed 1; total 1.90). The markdown table has Phase | Runs | Failed | Models | Cost.
+- ≠ **AC5**: Partial timing is detected and the note is written. But with an empty status log, "Where the time went" still renders every row and the Total as 0s, so missing data is shown as zero. The test covers only the non-empty partial case.
+- ✓ **AC6**: renderReportMarkdown writes "The ticket never needed you." Covered by the model.test.ts "no asks: AC6" test.
+- ✓ **AC7**: A throw in the report section goes through the artifacts milestone try/catch. Covered by the recording.test.ts "a report section that throws becomes an error card: AC7" test (status done, error card shown).
+- ✓ **AC8**: ticketReport calls timeSplit, askGroups (with the asksCard input) and costByPhase directly, and rowOf reads from the report. Covered by the model.test.ts "same numbers as the Debug tab: AC8" test. The Debug tab's ask count is tool asks only; see suggestion.
+- ✓ **AC9**: matchesFilter (UTC day, inclusive) and the route's repo/from/to filter. Covered by the model.test.ts matchesFilter test and the route.test.ts "filters by repo and date: AC9" test, which only checks the runs total (see suggestion).
+- ✓ **AC10**: The route returns every ticket when unfiltered. report.js renders the 12 columns of R11 and a tfoot from summary.totals. The model.test.ts "aggregate: AC10" test checks each total equals the sum of the rows.
+- ✓ **AC11**: `now` is injected and asOf is shared across the reports. The route.test.ts "a running ticket grows and is active: AC11" test checks active is true and agent time grows by 60_000. The screen shows an "in progress" pill.
+- ✓ **AC12**: aggregate([]) returns {count:0}, and report.js renders only "No tickets match these filters." Covered by the model.test.ts "aggregate: empty: AC12" and route.test.ts "no match: AC12" tests.
+- ✓ **AC13**: In public/js/features/report.js, clicking a row (or pressing Enter on it) calls select(r.id) from core/drawer.js. The plan leaves this to a manual check.
+
+### Planned tests
+
+- ✓ **debug/model.test.ts: costByPhase: counts failed runs per phase**: test/features/debug/model.test.ts:129 (one error_max_turns run and one success run give failed 1)
+- ✓ **report/model.test.ts: statusRows and split: AC2**: test/features/report/model.test.ts:24
+- ✓ **report/model.test.ts: asks: AC3**: test/features/report/model.test.ts:36
+- ✓ **report/model.test.ts: phases: AC4**: test/features/report/model.test.ts:46 (cost within 1e-9)
+- ✓ **report/model.test.ts: partial timing: AC5**: test/features/report/model.test.ts:58 checks the note, no `Total | 0s` for a partial log, and "No status history recorded." for an empty log
+- ✓ **report/model.test.ts: partial runs**: test/features/report/model.test.ts:67
+- ✓ **report/model.test.ts: no asks: AC6**: test/features/report/model.test.ts:73
+- ✓ **report/model.test.ts: markdown sections: AC1 content**: test/features/report/model.test.ts:77 (As of, the four headings in order, in progress only when active)
+- ✓ **report/model.test.ts: same numbers as the Debug tab: AC8**: test/features/report/model.test.ts:87 (split deep-equal, tool asks, cost, runs, rowOf)
+- ✓ **report/model.test.ts: aggregate: AC10**: test/features/report/model.test.ts:102
+- ✓ **report/model.test.ts: aggregate: empty: AC12**: test/features/report/model.test.ts:115
+- ✓ **report/model.test.ts: matchesFilter: AC9**: test/features/report/model.test.ts:119 (both bounds inclusive at 23:59Z)
+- ✓ **report/route.test.ts: filters by repo and date: AC9**: test/features/report/route.test.ts:20. Only the runs total is compared with the rows, and it is 0 (see suggestion).
+- ✓ **report/route.test.ts: no match: AC12**: test/features/report/route.test.ts:31
+- ✓ **report/route.test.ts: bad date gives 400**: test/features/report/route.test.ts:39
+- ✓ **report/route.test.ts: a running ticket grows and is active: AC11**: test/features/report/route.test.ts:44
+- ✓ **report/route.test.ts: artifacts gives report.md**: test/features/report/route.test.ts:55
+- ✓ **recording.test.ts: a report section that throws becomes an error card: AC7**: test/features/artifacts/recording.test.ts:41
+- ✓ **artifacts.test.ts: report.md is committed with the other artifacts: AC1**: test/features/artifacts/artifacts.test.ts:117 (report.md and intent.md in HEAD)
+
+### Blocking
+
+- **Empty status log: "Where the time went" still shows every row and the Total as 0s** (`public/js/features/debug/report.js`): For a ticket created before the status log existed and with no entries at all (`timeline.length === 0`), renderReportMarkdown writes the incompleteness note. It then writes the split table anyway: `Agent working | 0s | —` … `Total | 0s | —`. R8 says the report must not present missing data as zero, and AC5 says the time sections say the data is incomplete "rather than showing zero". The plan's own AC5 test checks for no `Total | 0s` row, but only for a ticket whose log is partial, not empty. The empty-log markdown it also renders would contain that row if it were checked. Fix: when the timeline is empty, write a line such as "No status history recorded." in this section instead of the table, the same way "Time in each status" already does. Extend the AC5 test to assert `doesNotMatch(/Total \| 0s/)` for the empty-log case too.
+- **Report screen shows the literal text "null" when no ticket has partial data** (`public/js/features/report.js`): `const note = s.partial > 0 ? el(...) : null;` is passed to the browser's own `root.replaceChildren(bar, asOf, main, note, ...)`. Unlike the codebase's `el()`, which skips null children, `replaceChildren` turns `null` into the text node "null". So any filter with no partial tickets shows "null" between the table and the cards. Fix: spread it in (`...(note ? [note] : [])`), or wrap the screen in `el()`.
+- **AC5 is changed**: Partial timing is detected and the note is written. But with an empty status log, "Where the time went" still renders every row and the Total as 0s, so missing data is shown as zero. The test covers only the non-empty partial case.
+
+### Suggestions
+
+- **Shared model is at a different path from the plan's** (`public/js/features/debug/report.js`): The plan puts the model at `public/js/features/report/model.js`, with its own `duration()`. The change puts it at `public/js/features/debug/report.js` and moves `duration` to `public/js/core/format.js`. The file header gives the reason: it sits with the Debug functions it is built on. Behaviour is the same and the tests import the new path. Still, the plan should be updated (or the file moved) so the two agree.
+- **Table cells don't escape backslashes the way `tableCell` does** (`public/js/features/debug/report.js`): `cell()` escapes only `|` and newlines. In this same diff, `renderApprovals` and `renderDoc` switched to `tableCell` in src/core/markdown.ts, which escapes backslashes first, so a title ending in `\` can't swallow the pipe after it. The browser module can't import from src, but it could copy the same three replacements so report.md matches the other artifacts.
+- **AC9 route test checks only the `runs` total, and every row's runs is 0** (`test/features/report/route.test.ts`): The plan says "the summary totals equal the sum of the returned rows". The test checks `totals.runs` only, and since no ticket has items that is 0 = 0. Comparing every `totals` key (the time keys are non-zero here) against the summed rows would actually test the recomputation the spec asks for after filtering.
+- **`"aria-label"` passed through `el()` sets a JS property, not the attribute** (`public/js/features/report.js`): `el()` uses `Object.assign`, so `{ "aria-label": "Repository" }` sets no attribute. The controls are still labelled by their wrapping `<label>`, so nothing breaks. The rest of the codebase uses `ariaLabel` (for example in gates.js), so this is about consistency.
+- **Report "Asks" and the Debug tab's "Asked you N times" count different things**: The Debug tab counts tool asks only. The report and the screen row count tool asks plus gates, as R6 and R11 require. Following the plan, AC8 is tested on the tool-ask total, so the two views can show different numbers for the same ticket. Consider labelling the Debug card "Tool asks", or showing the tool and gate split on the screen, so users don't read it as a disagreement.
+- **Diff includes a lot of work unrelated to this ticket**: The diff also changes the cost cap (MAX_TICKET_USD), the Now/History drawer, `npm run link`, gh run-view permissions, checks retry, playwright configs and other docs. None of this is in the spec or plan. If the diff base is just stale, ignore this. If not, those changes should go through their own tickets.
+
+## Round 2: passed
+
+2026-12-13 21:54:22 UTC · strong (high), opus
+
+The report feature does what the spec and plan ask. There is one shared, DOM-free module (public/js/features/debug/report.js) built on the Debug tab's own timeSplit, buildTree, askGroups and costByPhase functions. It feeds both report.md, which goes through the existing artifacts pipeline, and GET /api/report, which takes repo and from/to filters and rejects badly formed dates with a 400. A Report screen in the header uses that route. Every acceptance criterion and every test the plan names is present and checks what the plan describes. The only departures are where files live and two small UI nits, so none of the findings block.
+
+### Acceptance criteria
+
+- ✓ **AC1**: `src/features/report/index.ts` adds `artifacts: (t) => ({ "report.md": … })`, which `core.sections()` collects, so the file is committed with the other artifacts. Test: `artifacts.test.ts` "report.md is committed with the other artifacts: AC1" checks `report.md` and `intent.md` are in HEAD and that the file starts with "As of".
+- ✓ **AC2**: `statusRows` and `ticketReport` (which uses `timeSplit`) in `debug/report.js`. Test: `model.test.ts` "statusRows and split: AC2" checks Running 15m with 2 entries, Approve spec 30m, Queued 1m, Done not counted, and a 46m total. The markdown shows "not counted (finished)" for Done.
+- ✓ **AC3**: `gateAsks` skips `needs_input` and counts only Needs-you statuses; tool asks come from `askGroups` with the same input `asksCard` uses. Test: `model.test.ts` "asks: AC3" checks tool 3, gates 3, total 6.
+- ✓ **AC4**: `costByPhase` now gives each row a `failed` count, and the markdown table has columns Phase | Runs | Failed | Models | Cost plus a Total line. Test: `model.test.ts` "phases: AC4" checks the order spec, plan, build; build failed 1; total 1.90.
+- ✓ **AC5**: `partial.timing` is true when the log is empty or starts after `createdAt` (`createTicket` logs the first status at `createdAt`, store.ts:193). When set, both time sections carry the incompleteness note, and an empty log shows "No status history recorded." instead of zero rows. Tests: `model.test.ts` "partial timing: AC5" and `empty-log.test.ts`.
+- ✓ **AC6**: `renderReportMarkdown` writes "The ticket never needed you." when there are no asks. Test: `model.test.ts` "no asks: AC6".
+- ✓ **AC7**: An error thrown while rendering artifacts is caught by the existing milestone try/catch in the artifacts feature. Test: `recording.test.ts` "a report section that throws becomes an error card: AC7" checks the status stays `done` and an error item appears.
+- ✓ **AC8**: `ticketReport` returns `timeSplit(...)` directly and builds asks and cost with `askGroups` and `costByPhase`; `rowOf` reads from the same report. Test: `model.test.ts` "same numbers as the Debug tab: AC8".
+- ✓ **AC9**: `matchesFilter` (exact repo match; inclusive UTC days) is used by the `/api/report` handler, and `aggregate` is computed only on the filtered set. Tests: `model.test.ts` "matchesFilter: AC9" and `route.test.ts` "filters by repo and date: AC9".
+- ✓ **AC10**: In `public/js/features/report.js` the table has all 12 columns from R11 and a `<tfoot>` filled from `summary.totals`. Test: `model.test.ts` "aggregate: AC10" checks each total equals the sum of the rows.
+- ✓ **AC11**: The route reads `now()` once per request (`asOf`), and `active` comes from the ticket's column. Test: `route.test.ts` "a running ticket grows and is active: AC11" checks active and a 60_000 ms increase. The screen shows an "in progress" pill.
+- ✓ **AC12**: `aggregate([])` returns `{ count: 0 }`, and `render()` then shows only "No tickets match these filters." with no totals. Tests: `model.test.ts` "aggregate: empty: AC12" and `route.test.ts` "no match: AC12".
+- ✓ **AC13**: In `report.js`, `tr.onclick = () => select(r.id)` (Enter on a row does the same). The plan checks this by hand.
+
+### Planned tests
+
+- ✓ **debug/model.test.ts: costByPhase: counts failed runs per phase**: `test/features/debug/model.test.ts:129`
+- ✓ **report/model.test.ts: statusRows and split: AC2**: `test/features/report/model.test.ts:24`
+- ✓ **report/model.test.ts: asks: AC3**: `test/features/report/model.test.ts:36`
+- ✓ **report/model.test.ts: phases: AC4**: `test/features/report/model.test.ts:46`
+- ✓ **report/model.test.ts: partial timing: AC5**: `test/features/report/model.test.ts:58`, plus `empty-log.test.ts`
+- ✓ **report/model.test.ts: partial runs**: `test/features/report/model.test.ts:67`
+- ✓ **report/model.test.ts: no asks: AC6**: `test/features/report/model.test.ts:73`
+- ✓ **report/model.test.ts: markdown sections: AC1 content**: `test/features/report/model.test.ts:77`: checks the heading order, "As of", and "(in progress)" only for an active ticket
+- ✓ **report/model.test.ts: same numbers as the Debug tab: AC8**: `test/features/report/model.test.ts:87`, which also checks `rowOf`
+- ✓ **report/model.test.ts: aggregate: AC10**: `test/features/report/model.test.ts:102`
+- ✓ **report/model.test.ts: aggregate: empty: AC12**: `test/features/report/model.test.ts:115`
+- ✓ **report/model.test.ts: matchesFilter: AC9**: `test/features/report/model.test.ts:119`: both ends inclusive, using the 23:59Z case
+- ✓ **report/route.test.ts: filters by repo and date: AC9**: `test/features/report/route.test.ts:20`
+- ✓ **report/route.test.ts: no match: AC12**: `test/features/report/route.test.ts:31`
+- ✓ **report/route.test.ts: bad date gives 400**: `test/features/report/route.test.ts:39`
+- ✓ **report/route.test.ts: a running ticket grows and is active: AC11**: `test/features/report/route.test.ts:44`
+- ✓ **report/route.test.ts: artifacts gives report.md**: `test/features/report/route.test.ts:55`
+- ✓ **artifacts/recording.test.ts: a report section that throws becomes an error card: AC7**: `test/features/artifacts/recording.test.ts:41`
+- ✓ **artifacts/artifacts.test.ts: report.md is committed with the other artifacts: AC1**: `test/features/artifacts/artifacts.test.ts:117`
+
+### Suggestions
+
+- **The report module is in a different place than the plan said** (`public/js/features/debug/report.js`): The plan named `public/js/features/report/model.js` and a `duration()` inside it. The builder put the module at `public/js/features/debug/report.js` and moved `duration` into a new `public/js/core/format.js`. The file's header comment explains the move: it sits next to the Debug tab's functions it is built on. It does not change what the code does, and the server, the UI and the tests all import from the new path. One side effect: there are now two files called `report.js` (`features/report.js` and `features/debug/report.js`), which is easy to mix up.
+- **`"aria-label"` is set as a JS property, so it never becomes an HTML attribute** (`public/js/features/report.js`): `el()` creates elements with `Object.assign(node, props)`. Passing `{ "aria-label": "Repository" }` therefore sets a property that does nothing, not the attribute. The controls still have accessible names because each one sits inside a `<label>`. To match the rest of the codebase, use `ariaLabel` (as gates.js does) or drop the prop.
+- **The diff includes many changes that aren't part of the report feature**: Besides the report work, the diff changes other areas: the drawer's Now/History redesign, cost caps and budgets (`budget.ts`, `cost_cap`), `npm run link` and key handling, `gh run view` branch checks, checks retry, the ship PR screen, the Playwright configs and several unrelated guide pages. The spec and plan cover none of these. If they come from a stale base rather than from this ticket, rebase so the review and the audit commit show only the report feature.
