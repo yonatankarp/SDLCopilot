@@ -125,6 +125,13 @@ test("Now screens", async ({ page }) => {
   await dialog.getByLabel("Title", { exact: true }).fill("Now screens live");
   await dialog.getByLabel("Intent").fill("[asks] add() subtracts.");
   await dialog.getByRole("button", { name: "Create ticket" }).click();
+  // The spec asks first (the build asks nothing).
+  await expect(page.locator("#now-body")).toContainText("Which operator?");
+  await noPrivate(page);
+  await page.screenshot({ path: out("now-question.png") });
+  await page.getByRole("radio", { name: "+" }).check();
+  await page.getByRole("checkbox", { name: "math.js" }).check();
+  await page.getByRole("button", { name: "Send answers" }).click();
   await expect(page.getByRole("button", { name: "Approve and plan" })).toBeVisible();
   await noPrivate(page);
   await page.screenshot({ path: out("now-spec-review.png") });
@@ -133,8 +140,4 @@ test("Now screens", async ({ page }) => {
   await expect(page.locator("#now-body .request")).toBeVisible({ timeout: 20_000 });
   await noPrivate(page);
   await page.screenshot({ path: out("now-tool-approval.png") });
-  await page.getByRole("button", { name: "Approve", exact: true }).click();
-  await expect(page.locator("#now-body")).toContainText("Which operator?");
-  await noPrivate(page);
-  await page.screenshot({ path: out("now-question.png") });
 });
