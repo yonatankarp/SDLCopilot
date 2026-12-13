@@ -48,3 +48,5 @@ progress.thin::-moz-progress-bar { background: var(--accent); }
 }
 .chip .cost { color: var(--label-2); font-variant-numeric: tabular-nums; }
 .chip.stopped { background: transparent; box-shadow: none; border: 1px dashed var(--label-3); color: var(--label-2); }
+.no-key { max-width: 32rem; margin: var(--space-5) auto; padding: var(--space-4); border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow); }
+.no-key h2 { margin: 0 0 var(--space-2); }
