@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { found, HttpError, or, readJson, reply, type Routes, text } from "../../core/http.ts";
-import { ticketModels } from "../../core/models.ts";
+import { ticketModels, type PhaseModels } from "../../core/models.ts";
 import type { Lab } from "../../core/runner.ts";
 import type { Ticket } from "../../core/store.ts";
 import { createWorktree } from "../../core/worktree.ts";
@@ -12,6 +12,47 @@ export interface TicketDeps {
   lab: Lab;
   repos: RepoSettings;
   worktreeRoot: string;
+}
+
+export interface OpenInput {
+  repo: string;
+  title: string;
+  prompt: string;
+  body: Record<string, unknown>;
+  models?: PhaseModels;
+  /** Opens the ticket resting in this status and phase (a feature's own ticket): no first run, nothing queued. */
+  status?: string;
+  phase?: string;
+}
+
+/**
+ * A new ticket: its branch and worktree, the record, the features told. Without `status` the ticket starts like
+ * one from the form (`first` is its first run, for the caller to enqueue); with it, it just waits there.
+ * Throws HttpError 502 when a GitHub clone can't be fetched.
+ */
+export function openTicket({ lab, repos, worktreeRoot }: TicketDeps, input: OpenInput): { ticket: Ticket; first: { phase: string; prompt: string } } {
+  const { store } = lab.core;
+  const { repo, title, prompt, body } = input;
+  const models = input.models ?? ticketModels(undefined, lab.core.models);
+  const id = `t-${Date.now().toString(36)}-${randomUUID().slice(0, 4)}`;
+  try {
+    fetchClone(repo, repos); // a GitHub clone: branch from what's on GitHub now
+  } catch (e) {
+    throw new HttpError(502, `Could not fetch ${repo} from GitHub: ${(e as Error).message}`);
+  }
+  const base = baseRef(repo, repos);
+  const { branch, worktree } = createWorktree(repo, worktreeRoot, id, title, base);
+  const now = Date.now();
+  const draft: Ticket = {
+    id, repo, title, prompt, models, status: input.status ?? "queued", phase: input.phase ?? "build", branch, worktree, sessionId: null, costUsd: 0, priorCostUsd: 0, createdAt: now, statusSince: now,
+  };
+  const first = input.status ? { phase: draft.phase, prompt } : lab.begin(draft, { prompt, body }); // a feature's first phase (the spec, the plan), or the build
+  const ticket = { ...draft, phase: first.phase };
+  store.createTicket(ticket);
+  lab.created(ticket, { baseBranch: branchOf(repo, base), body });
+  lab.addItem(id, { kind: "user", text: prompt, meta: {} });
+  lab.core.milestone(id, "ticket created");
+  return { ticket, first };
 }
 
 /**
@@ -52,25 +93,9 @@ export function tickets({ lab, repos, worktreeRoot }: TicketDeps): Routes {
           } else prompt = text(body.prompt, "prompt", 20_000);
           const firstLine = prompt.split("\n").find((l) => l.trim() && !/^(#{1,6} |`{3,})/.test(l)) ?? prompt;
           const title = text(body.title, "title", 200, false) || (titlePrefix + firstLine.trim()).slice(0, 80);
-          const chosen = await or(400, () => ticketModels(body.models, lab.core.models));
-          const id = `t-${Date.now().toString(36)}-${randomUUID().slice(0, 4)}`;
-          try {
-            fetchClone(repo, repos); // a GitHub clone: branch from what's on GitHub now
-          } catch (e) {
-            throw new HttpError(502, `Could not fetch ${repo} from GitHub: ${(e as Error).message}`);
-          }
-          const base = baseRef(repo, repos);
-          const { branch, worktree } = createWorktree(repo, worktreeRoot, id, title, base);
-          const now = Date.now();
-          const draft: Ticket = {
-            id, repo, title, prompt, models: chosen, status: "queued", phase: "build", branch, worktree, sessionId: null, costUsd: 0, priorCostUsd: 0, createdAt: now, statusSince: now,
-          };
-          const first = lab.begin(draft, { prompt, body }); // a feature's first phase (the spec, the plan), or the build
-          const ticket = { ...draft, phase: first.phase };
-          store.createTicket(ticket);
-          lab.created(ticket, { baseBranch: branchOf(repo, base), body });
-          lab.addItem(id, { kind: "user", text: prompt, meta: {} });
-          lab.core.milestone(id, "ticket created");
+          const models = await or(400, () => ticketModels(body.models, lab.core.models));
+          const { ticket: opened, first } = openTicket({ lab, repos, worktreeRoot }, { repo, title, prompt, body, models });
+          const { id, worktree } = opened;
           // A JavaScript repo's dependencies, so the agent's tests and the checks can run: then the first run.
           const install = installCommand(worktree);
           if (!install) lab.enqueue(id, first.prompt);
