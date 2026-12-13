@@ -131,7 +131,8 @@ export function createShipper(deps: ShipDeps) {
   function prBody(t: ShipTicket): string {
     // From an issue: the issue is the description. Quoting it would ping everyone it @mentions, and its #refs.
     const closes = issues()?.prNote(t);
-    const request = closes ?? (t.prompt.length > 4000 ? `${t.prompt.slice(0, 4000)}\n\n[cut]` : t.prompt);
+    const proposal = core.feature<{ prNote: (id: string) => string | undefined }>("retro")?.prNote(t.id);
+    const request = proposal ?? closes ?? (t.prompt.length > 4000 ? `${t.prompt.slice(0, 4000)}\n\n[cut]` : t.prompt);
     const dir = trail(t);
     const decided = decisions(store.listItems(t.id));
     return `${request}${decided ? `\n\n## Decided without you\n\n${decided}` : ""}\n\n---\nOpened by ${PRODUCT_NAME}, ticket \`${t.id}\`.${dir ? ` The spec, plan, checks and review are in \`${dir}/\` on this branch.` : ""}`;
@@ -212,6 +213,11 @@ export function createShipper(deps: ShipDeps) {
 
   /** An agent run for the PR: from pr_open, like your follow-up; it ends in done → checks, review, push. */
   function run(t: ShipTicket, prompt: string, label: string, text: string, watch: Record<string, unknown>): void {
+    // Over the cap the run is held, so it never ran: it counts toward no limit (no `run` mark).
+    if (core.capReached(t.id)) {
+      note(t, text, watch);
+      return void core.enqueue(t.id, prompt, { resume: true, label });
+    }
     if (!runsLeft(t)) {
       note(t, `${text} ${waitsForYou()}`, watch);
       return void setStatus(t.id, "pr_needs_you");

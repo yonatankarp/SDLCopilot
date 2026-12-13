@@ -46,6 +46,7 @@ progress.thin::-moz-progress-bar { background: var(--accent); }
   display: inline-flex; align-items: center; gap: var(--space-2); padding: 4px 10px; border-radius: var(--r-pill);
   background: var(--surface); box-shadow: var(--shadow); color: var(--label); font: inherit; font-size: var(--text-sm); cursor: pointer;
 }
+.chip .cost.over { color: var(--tone-attention); }
 .chip .cost { color: var(--label-2); font-variant-numeric: tabular-nums; }
 .chip.stopped { background: transparent; box-shadow: none; border: 1px dashed var(--label-3); color: var(--label-2); }
 .no-key { max-width: 32rem; margin: var(--space-5) auto; padding: var(--space-4); border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow); }

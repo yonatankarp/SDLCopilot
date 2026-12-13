@@ -29,7 +29,7 @@ const write = (dir: string, file: string, text: string) => {
  * A repo whose origin reads as GitHub, while pushes land in a local bare repo (insteadOf rewrites the URL). A
  * hooks folder that the repo tracks, like .githooks: once the agent edits it, its files would be the hooks.
  */
-function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrRuns?: number; abortMerge?: (worktree: string) => void; more?: FeatureFactory[] } = {}) {
+function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrRuns?: number; abortMerge?: (worktree: string) => void; more?: FeatureFactory[]; maxTicketUsd?: number; costUsd?: number } = {}) {
   const root = tmp();
   const bare = path.join(root, "github.git");
   git(root, "init", "-q", "--bare", "-b", "main", bare);
@@ -54,7 +54,7 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
   const store = openStore(":memory:");
   const ticket: TestTicket = { statusSince: 0,
     id: "t-1", repo, baseBranch: branchOf(repo, "HEAD"), prUrl: null, title: "Fix add", prompt: "add() subtracts.", models: MODELS,
-    status: "done", phase: "build", branch, worktree, sessionId: "s", checkCommand: "", costUsd: 0, priorCostUsd: 0, createdAt: 0,
+    status: "done", phase: "build", branch, worktree, sessionId: "s", checkCommand: "", costUsd: opts.costUsd ?? 0, priorCostUsd: 0, createdAt: 0,
   };
   createTicket(store, ticket);
   const items: Pick<Item, "kind" | "text" | "meta">[] = [];
@@ -84,7 +84,7 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
   };
   const events = new EventEmitter();
   events.on("item", (it: Item) => items.push(it));
-  const lab = makeLab({ store, events, query: opts.query, more: [
+  const lab = makeLab({ store, events, query: opts.query, maxTicketUsd: opts.maxTicketUsd, more: [
     shipping({ gh, diff: (t) => reviewDiff(t.repo, t.worktree, "HEAD", undefined, [ARTIFACTS_ROOT]), pollMin: 0, maxPrRuns: opts.maxPrRuns, abortMerge: opts.abortMerge }),
     ...(opts.issue ? [issues({ gh, allowed: () => true })] : []),
     ...(opts.more ?? []),
@@ -427,6 +427,17 @@ test("CI failed: a fix run with the failed job's log; once per commit, then it w
   assert.equal(merges(s).length, 0);
 });
 
+test("a PR run over the cap is held and doesn't count", async () => {
+  const a = agent();
+  const s = await opened({ query: a.query, maxTicketUsd: 10, costUsd: 10.2 });
+  s.pr.statusCheckRollup = [PASSED, FAILED];
+  await s.shipper.poll();
+  assert.equal(s.store.getTicket("t-1")!.status, "cost_cap");
+  assert.equal(a.prompts.length, 0, "no run started");
+  assert.equal(runs(s), 0, "the held run counts toward no limit");
+  assert.ok(s.items.some((i) => i.kind === "cap"));
+});
+
 test("CI still running, or no CI at all: the lab waits and never merges", async () => {
   const s = await opened();
   await s.shipper.poll();
@@ -690,4 +701,13 @@ test("each poll updates the ticket's one ship_pr row; the PR's opening time is k
   assert.equal(r.ci_total, 2);
   assert.equal(r.auto_merge, 0, "a draft isn't merged by the lab");
   assert.equal(r.opened_at, openedAt);
+});
+
+test("decisions() collects the lines of several item summaries (items 1 and 3)", () => {
+  const items = [
+    { kind: "assistant", text: "Item 1 done.\n\n## Decided without you\n- Chose A." },
+    { kind: "assistant", text: "Item 2 done.\n\n## Decided without you\n- none" },
+    { kind: "assistant", text: "Item 3 done.\n\n## Decided without you\n- Chose C." },
+  ];
+  assert.equal(decisions(items), "- Chose C.\n- Chose A.");
 });

@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
-import { PLAN_TOOLS } from "../../../src/features/gates/index.ts";
+import { planCheckPrompt } from "../../../src/features/gates/prompts.ts";
+import { PLAN_TOOLS, renderDoc } from "../../../src/features/gates/index.ts";
 import { openStore, type Ticket } from "../../../src/core/store.ts";
 import { createTicket, makeLab, MODELS, PASS, setup, msg, result, PLAN, planCheck, planResult, SPEC, specResult, verdict } from "../../lab.ts";
 
@@ -188,7 +189,7 @@ test("spec first: spec → changes → approved spec → plan (same session) →
   runner.reviewSpec("t-1", true, "Keep it small.");
   await done;
   assert.match(prompts[2], /PLANNING phase[\s\S]*approved spec[\s\S]*Keep it small\./);
-  assert.deepEqual(Object.keys((calls[2].outputFormat as any).schema.properties), ["plan", "checkCommand"]);
+  assert.deepEqual(Object.keys((calls[2].outputFormat as any).schema.properties), ["plan", "checkCommand", "tasks"]);
   assert.equal(calls[2].resume, "s-1", "the planner sees the spec conversation");
   // The plan check: a fresh, read-only reader of the approved spec and the plan.
   assert.deepEqual(calls[3].tools, ["Read", "Glob", "Grep"]);
@@ -278,4 +279,38 @@ test("spec_review summary counts the spec's acceptance criteria", () => {
   const spec = "## Acceptance criteria\n" + Array.from({ length: 9 }, (_, i) => `- AC${i + 1}. Given x, then y.`).join("\n");
   store.saveItem({ id: "s", ticketId: "a", kind: "spec", text: spec, meta: {}, ts: 1 });
   assert.deepEqual(lab.view(store.getTicket("a")!).summary, { line: "the spec is ready: 9 acceptance criteria", action: "Review spec" });
+});
+
+test("plan output stores the task list and plan.md shows it; the check prompt lists tasks from three items", async () => {
+  const tasks = [1, 2, 3].map((n) => ({ n, title: `Step ${n}`, does: "does it", criteria: n === 3 ? [] : [`AC${n}`], checkCommand: n === 2 ? "" : `check ${n}` }));
+  const { store, runner, prompts, statusIs } = setup(async function* () {
+    yield planResult("full", tasks);
+  }, "plan");
+  const review = statusIs("plan_review");
+  runner.enqueue("t-1", "plan it");
+  await review;
+  const plan = store.listItems("t-1").find((i) => i.kind === "plan")!;
+  assert.equal((plan.meta.tasks as unknown[]).length, 3);
+  const md = renderDoc(store.getTicket("t-1")!, store.listItems("t-1"), "plan")!;
+  assert.match(md, /## Task list\n\n1\. \*\*Step 1\*\*: does it \(AC1\) Check: `check 1`/);
+  assert.match(md, /Check: none/);
+  const p = planCheckPrompt("spec", "", "plan", "full", tasks);
+  assert.match(p, /<tasks>/);
+  assert.match(p, /no item lists/);
+  assert.ok(!planCheckPrompt("spec", "", "plan", "full", tasks.slice(0, 2)).includes("<tasks>"), "fewer than three items: no list checks");
+  assert.equal(prompts.length, 1);
+});
+
+test("approving over the cap runs the next phase", async () => {
+  let runs = 0;
+  const { runner, statusIs } = setup(async function* () {
+    runs++;
+    yield runs === 1 ? specResult(SPEC) : planResult("node --test");
+  }, "spec", { costUsd: 50, maxTicketUsd: 10 });
+  const review = statusIs("spec_review");
+  runner.enqueue("t-1", "spec it", { byYou: true });
+  await review;
+  assert.ok(runner.reviewSpec("t-1", true, ""));
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(runs, 2, "the plan ran");
 });
