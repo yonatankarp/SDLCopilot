@@ -124,6 +124,27 @@ test("treeOf: changes with tracked and new files, not with ignored ones or the a
   assert.equal(treeOf(path.join(os.tmpdir(), "not-a-repo-" + Date.now())), undefined);
 });
 
+test("treeOf: a same-size edit in the index's own second still counts (racy git)", () => {
+  const dir = repo();
+  const git = (...a: string[]) => execFileSync("git", a, { cwd: dir, stdio: "ignore" });
+  // Compare only whole-second mtime and size, so the racy check is the only thing that can catch the edit.
+  git("config", "core.trustctime", "false");
+  git("config", "core.checkStat", "minimal");
+  const X = Math.floor(Date.now() / 1000) - 10; // a whole second in the past: it can be set again exactly
+  const file = path.join(dir, "math.js");
+  fs.utimesSync(file, X, X);
+  git("update-index", "-q", "--refresh"); // the index records math.js at X
+  const index = path.join(dir, ".git", "index");
+  fs.utimesSync(index, X, X); // the index looks written in the same second as math.js: racy
+  const before = treeOf(dir)!;
+  const old = fs.statSync(file).size;
+  fs.writeFileSync(file, "export const add = (a, b) => a + b;\n");
+  fs.utimesSync(file, X, X);
+  assert.equal(fs.statSync(file).size, old, "same size");
+  assert.equal(fs.statSync(file).mtimeMs, X * 1000, "same mtime as the index entry");
+  assert.notEqual(treeOf(dir), before, "a same-size edit in the index's second counts");
+});
+
 test("a fix round that changes no files stops the rounds: it would fail the same way", async () => {
   const worktree = repo();
   const { store, runner, calls, checkCalls, statusIs } = setup(async function* () {
