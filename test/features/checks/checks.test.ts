@@ -116,12 +116,46 @@ test("treeOf: changes with tracked and new files, not with ignored ones or the a
   fs.writeFileSync(path.join(dir, "node_modules", "x.js"), "");
   assert.equal(treeOf(dir), t0, "ignored files don't count");
   fs.writeFileSync(path.join(dir, "new.test.js"), "");
+  const realIndex = path.join(dir, ".git", "index");
+  const before = { bytes: fs.readFileSync(realIndex), mtimeMs: fs.statSync(realIndex).mtimeMs };
   const t1 = treeOf(dir)!;
+  assert.deepEqual(fs.readFileSync(realIndex), before.bytes, "the agent's index content is untouched");
+  assert.equal(fs.statSync(realIndex).mtimeMs, before.mtimeMs, "the agent's index time is untouched");
   assert.notEqual(t1, t0, "a new file counts");
   assert.equal(execFileSync("git", ["status", "--porcelain"], { cwd: dir, encoding: "utf8" }), "?? new.test.js\n", "the agent's index is untouched");
   fs.writeFileSync(path.join(dir, "math.js"), "export const add = (a, b) => a + b;\n");
   assert.notEqual(treeOf(dir), t1, "an edit counts");
   assert.equal(treeOf(path.join(os.tmpdir(), "not-a-repo-" + Date.now())), undefined);
+});
+
+test("treeOf: a same-size edit in the index's second counts", () => {
+  const dir = repo();
+  const git = (...a: string[]) => execFileSync("git", a, { cwd: dir, stdio: "ignore" });
+  // Only size and whole-second mtime decide "unchanged": ctime, inode etc. can't be set from a test.
+  git("config", "core.trustctime", "false");
+  git("config", "core.checkStat", "minimal");
+  const file = path.join(dir, "math.js");
+  const realIndex = path.join(dir, ".git", "index");
+  const T = new Date("2020-01-01T00:00:00Z");
+  fs.utimesSync(file, T, T);
+  git("add", "-A"); // the index caches math.js at mtime T (not racy: the index is written now)
+  fs.utimesSync(realIndex, T, T); // now the index was "written" in the same second as math.js: racily clean
+  const t1 = treeOf(dir)!;
+  fs.writeFileSync(file, "export const add = (a, b) => a + b;\n"); // same size as `a - b`
+  fs.utimesSync(file, T, T); // same size, same mtime: only the racy check can see the edit
+  assert.notEqual(treeOf(dir), t1, "an edit in the index's second counts");
+});
+
+test("treeOf: a repo with no commits and no index", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-checks-"));
+  execFileSync("git", ["init", "-q"], { cwd: dir, stdio: "ignore" });
+  assert.ok(!fs.existsSync(path.join(dir, ".git", "index")));
+  fs.writeFileSync(path.join(dir, "a.js"), "aaa\n");
+  const t1 = treeOf(dir)!;
+  assert.match(t1, /^[0-9a-f]{40,64}$/);
+  fs.writeFileSync(path.join(dir, "a.js"), "bbb\n");
+  assert.notEqual(treeOf(dir), t1, "a same-size edit counts");
+  assert.ok(!fs.existsSync(path.join(dir, ".git", "index")), "no real index is created");
 });
 
 test("a fix round that changes no files stops the rounds: it would fail the same way", async () => {
@@ -148,6 +182,18 @@ test("a fix round that changes a file gets another round", async () => {
   runner.enqueue("t-1", "build", { resume: true });
   await waiting;
   assert.equal(checkCalls.length, 3, "all rounds ran");
+});
+
+test("an unknown fingerprint (not a repo) never stops the rounds", async () => {
+  const worktree = path.join(os.tmpdir(), "not-a-repo-" + Date.now());
+  const { store, checkCalls, runner, statusIs } = setup(async function* () {
+    yield result(0.01);
+  }, "build", { checkCommand: "npm test", checks: [FAIL], maxFixRounds: 2, worktree });
+  const waiting = statusIs("checks_failed");
+  runner.enqueue("t-1", "build", { resume: true });
+  await waiting;
+  assert.equal(checkCalls.length, 3, "all rounds ran");
+  assert.ok(!store.listItems("t-1").some((i) => i.kind === "error" && /No file changed/.test(i.text)));
 });
 
 test("after the rounds stop, your message gets a fix round even if nothing changed: you may have fixed the environment", async () => {
