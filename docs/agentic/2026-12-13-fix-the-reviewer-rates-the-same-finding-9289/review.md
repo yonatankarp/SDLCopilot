@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxlwt1wz-9289` |
-| Rounds | 6 |
+| Rounds | 7 |
 
 ## Round 1: 1 blocking, sent back to the build
 
@@ -267,3 +267,46 @@ The change does what the spec and plan ask. From round 2 on, the reviewer gets t
 ### Suggestions
 
 - **A test row dropped in round N isn't carried as a row into round N+1** (`src/features/review/index.ts`): `meta.tests` stores `result.tests`, which is only what the reviewer returned. Say round 2 drops the keyboard test row. Round 2 then adds a blocking "<id> wasn't checked" finding, but round 3's `prev.tests` no longer has that id. Round 3's prompt doesn't list it under <previous-tests>, and `rowFindings` doesn't check for it. If round 3 also leaves the row out and marks the "wasn't checked" finding "fixed", the test drops out with nothing to catch it. This follows the plan as written, and the spec's non-goal (no check of "fixed" except through the rows) arguably allows it. Still, it is the same kind of drift #67 showed. One fix: save the ids added by R3 as rows too (for example `{id, status: "missing", evidence: "not checked"}`) in `meta.tests`, so every later round has to give them a row again.
+
+## Round 1: 1 blocking, sent back to the build
+
+2026-12-13 21:52:22 UTC · strong (high), opus
+
+The change does what the spec and plan ask. `judge`, `followUp`, the extended `rowFindings`, the previous-round block in the prompt, the "Previous round" section in renderReview, and the round-to-round lookup in `index.ts` all match the plan. Every acceptance criterion and every planned test is there. I found nothing that blocks, only two small edge cases worth a suggestion.
+
+### Acceptance criteria
+
+- ✓ **AC1**: `rowFindings` adds the prevTests loop that builds "<id> wasn't checked" with `row` set. Tested in "rowFindings: a planned test the previous round had and this one left out blocks" and in the #67 replay (review 2's findings contain the blocking "…button wasn't checked", and prompts[4] matches /wasn't checked/).
+- ✓ **AC2**: The same prevTests loop runs for every previous id whatever its status. The "unit: x" (met) case in the rowFindings test covers it.
+- ✓ **AC3**: `judge` step 4 sets any finding whose title matches a row finding to blocking. The judge test covers both cases: reported as a suggestion, and followed up as still open with a suggestion and a reason. Both stay blocking.
+- ✓ **AC4**: `followUp` keeps `p.severity` and sets `kept` when no reason is given. renderReview prints the "(marked … without a reason: kept …)" line. Carried blocking findings go into `reviewFixPrompt(blocking)` in `index.ts`. The followUp test (A) and the renderReview test (K1) cover it.
+- ✓ **AC5**: In `followUp`, a still-open finding takes `u.severity` when there is a reason. renderReview prints "(was W): reason". The followUp test (B) and the renderReview test (S1) cover it.
+- ✓ **AC6**: The same branch in `followUp` handles an upgrade. The followUp test (C → blocking) covers it, and the reason is rendered by the "was" line.
+- ✓ **AC7**: In `followUp`, a finding with no entry is recorded "not followed up" and carried as `{...p}`. The followUp test (F with no rows) and the #67 replay (T1 carried as blocking, review 2 blocks) cover it.
+- ✓ **AC8**: `followUp(prev, undefined, …)` records every finding as not followed up. `reviewed` checks only summary and findings. The followUp "silent" case and the replay's review 2 (no followUps key, the run reaches done) cover it.
+- ✓ **AC9**: A "fixed" finding, or a row-based finding whose row is met, is recorded as fixed and not carried. renderReview prints "✓ fixed". The followUp test (D, and F with rows met) and the renderReview test (F1) cover it.
+- ✓ **AC10**: "no longer applies" with a non-blank reason is not carried and is rendered with its reason. The followUp test (E) and the renderReview test (N1) cover it.
+- ✓ **AC11**: `judge` step 3 removes the reviewer's new findings that share a title with a carried one. The judge test asserts exactly one "Q".
+- ✓ **AC12**: `previousReview` returns undefined for round 0, so the prompt is unchanged apart from the new sentence and `previous` is empty. Covered by the reviewPrompt test without `prev` and by the doesNotMatch added to the first existing test.
+- ✓ **AC13**: The phase stays `ownSession`, and the previous findings and rows go only into the prompt. In the replay, `calls[3].resume === undefined`, prompts[3] has both previous blocks, and it doesn't contain "s-review-1".
+- ✓ **AC14**: The "ticket #67 replayed" integration test checks every expectation the plan lists.
+- ✓ **AC15**: `followUp` only looks up `ups` by previous titles, so an unmatched entry is ignored. The followUp test checks that the "Z" entry is ignored.
+
+### Planned tests
+
+- ✓ **rowFindings: a planned test the previous round had and this one left out blocks**: review.test.ts asserts both "wasn't checked" findings with `row` set. The existing rowFindings test also now checks the `row` ids.
+- ✓ **followUp: severity keeps unless a reason is given; silence keeps it open**: review.test.ts covers A to F, Z, the met and no-rows cases for F, and the `undefined` follow-up list.
+- ✓ **judge: a planned test that is missing blocks even when reported or followed up as a suggestion, and a previous finding appears once**: review.test.ts has cases a, b and c as the plan describes.
+- ✓ **reviewPrompt: a later round gets the previous findings and test rows; round 1 doesn't**: review.test.ts checks the previous-findings and previous-tests regexes, their absence without `prev`, and the "never a suggestion" sentence.
+- ✓ **renderReview: the previous round's follow-ups are shown with reasons and kept severities**: review.test.ts checks all five line kinds and the "Previous round" section when there are no findings.
+- ✓ **ticket #67 replayed: a planned test dropped from the rows and turned into a suggestion still blocks the next round**: review.test.ts is an integration test with maxRounds 2. It asserts every item the plan lists: done, resume undefined, both previous blocks, no session id, blocking >= 2, both findings, the not-followed-up line, the fix prompt, and rounds [1,2,3].
+- ✓ **First existing test: assert.doesNotMatch(prompts[1], /previous-findings/)**: Added to the first test in review.test.ts.
+
+### Blocking
+
+- **AC16 wasn't checked**: The review has no row for AC16: check it against the spec.
+
+### Suggestions
+
+- **A row-based finding marked "fixed" is accepted even when its row has dropped out of two rounds in a row** (`src/features/review/prompts.ts`): Meta `tests` stores only the reviewer's own rows (`result.tests`). So when round 2 leaves out a planned-test row, round 3's `prev.tests` no longer has that id. The only thing that carries it forward is the finding "<id> wasn't checked". If round 3 also leaves the row out and marks that finding `fixed`, `followUp` drops it and nothing blocks. This fits the spec's wording (R3 looks only at the round just before, and checking "fixed" claims is a non-goal), but it is a gap in R1's intent. A fix could do either of two things: keep dropped ids in the meta `tests` that is carried forward, or treat a `fixed` follow-up on a finding with `row` set as not followed up unless that row is present and `met`. AC9 already describes "fixed" that way.
+- **A downgrade that the row rule overrules still shows its reason as if it counted** (`src/features/review/prompts.ts`): In AC3's second case, the reviewer follows up "T1 is missing" as still open and a suggestion, with a reason. `followUp` records the change, then `judge` step 5 resets `severity` to blocking. In the record, `was` equals `severity` and `kept` is false, so renderReview prints `● still open (blocking): **T1 is missing**: nice to have`. That shows a reason for a severity change that didn't happen and doesn't say why. A small fix: mark the record when the row rule overrides the requested severity, and render something like "marked suggestion: a planned test whose row isn't met stays blocking".
