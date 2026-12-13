@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { execFile, execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { HttpError, router, send } from "./core/http.ts";
+import { router, send, sendError } from "./core/http.ts";
 import { createLab, type QueryFn } from "./core/runner.ts";
 import { openStore, type Ticket } from "./core/store.ts";
 import { eventStream } from "./core/web/events.ts";
@@ -148,9 +148,7 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
     try {
       await route(req, res);
     } catch (err) {
-      const status = err instanceof HttpError ? err.status : 500;
-      if (status === 500) console.error(err);
-      if (!res.headersSent) send(res, status, { error: err instanceof Error ? err.message : String(err) });
+      sendError(res, err);
     }
   });
 
