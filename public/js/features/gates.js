@@ -12,11 +12,21 @@ $("new").querySelector(".dialog-foot").prepend(el("label", { title: "Agree on th
   el("input", { type: "checkbox", name: "specFirst", checked: true, defaultChecked: true }), " Spec first"));
 
 // The spec and the plan in History: always a record. Earlier versions are folded under a one-line summary.
+/** The plan's task list, with each item's check command: you approve the plan and the list together. */
+function taskList(it) {
+  const tasks = Array.isArray(it.meta.tasks) ? it.meta.tasks : [];
+  if (!tasks.length) return [];
+  const list = el("ol", { className: "task-list" }, ...tasks.map((t) => el("li", {},
+    el("strong", {}, t.title), `: ${t.does}`, t.criteria?.length ? ` (${t.criteria.join(", ")})` : "", " Check: ", t.checkCommand ? el("code", {}, t.checkCommand) : "none")));
+  return ["\n\n", el("strong", {}, `Task list (${tasks.length})`), list];
+}
+
 function renderDoc(it) {
   const isPlan = it.kind === "plan";
   const all = state.items.filter((i) => i.kind === it.kind);
   const box = el("div", { className: `item ${it.kind}` }, el("strong", {}, isPlan ? "Plan" : "Spec"), ` (${it.meta.state.replace("_", " ")})\n\n`, md(it.text));
   if (it.meta.feedback) box.append(`\n\nReviewer: ${it.meta.feedback}`);
+  if (isPlan) box.append(...taskList(it));
   if (isPlan) box.append("\n\n", el("strong", {}, "Checks: "), it.meta.checkCommand ? el("code", {}, it.meta.checkCommand) : "none");
   if (all.at(-1) === it) return box;
   return el("details", { className: "item old-doc" }, el("summary", {}, `${isPlan ? "Plan" : "Spec"} v${all.indexOf(it) + 1} · sent back: ${it.meta.feedback || "replaced"}`), box);
@@ -72,6 +82,8 @@ function docNow(kind) {
     }
     const run = state.items.slice(0, idx).findLast((i) => i.kind === "run");
     if (run) body.push(el("details", { className: "run-details" }, el("summary", {}, "Run details"), `${run.meta.model ?? "?"} · ${money(run.meta.costUsd)} · ${duration(run.meta.durationMs)}`));
+    // The task list goes with the plan: you approve both.
+    if (isPlan) body.push(el("section", {}, ...taskList(it).slice(1)));
     const docState = it.meta.state;
     const command = it.meta.checkCommand ?? "";
     const cmd = isPlan && el("input", { className: "cmd", value: command, placeholder: "No checks", ariaLabel: "Check command" });

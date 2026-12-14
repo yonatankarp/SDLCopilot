@@ -181,6 +181,10 @@ export function createLab(deps: LabDeps) {
     capReached,
     milestone,
     continueAfter: (from, ctx) => stepsFrom(features.filter((f) => f.afterBuild).findIndex((f) => f.name === from) + 1, ctx),
+    continueAt: (step, ctx) => {
+      const i = features.filter((f) => f.afterBuild).findIndex((f) => f.name === step);
+      return i < 0 ? Promise.resolve() : stepsFrom(i, ctx);
+    },
     sections: () => features.flatMap((f) => (f.artifacts ? [f.artifacts] : [])),
     feature: (name) => features.find((f) => f.name === name)?.api as never,
   };

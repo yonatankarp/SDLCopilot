@@ -1,0 +1,17 @@
+# Report
+
+## What it does
+
+Shows where a ticket's time and money went: time in each status, agent working time against time waiting for you or CI, how often it needed you (tool asks and gates), and runs and cost per phase. Each ticket's audit trail has it as `report.md`; the Report screen totals it across tickets.
+
+## When it happens
+
+`report.md` is re-rendered and committed at every milestone, with the other audit files. The Report screen is computed when you open or refresh it.
+
+## What you see and do
+
+Choose **Report** in the header. Filter by repository and by creation date (from/to, inclusive). Each row is a ticket; click it to open it. Tickets still in progress count up to the moment you loaded the screen. Tickets that started before the lab recorded everything are marked "partial data". The numbers are the Debug tab's, so they agree.
+
+## Settings
+
+None.

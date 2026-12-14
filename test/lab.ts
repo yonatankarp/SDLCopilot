@@ -8,6 +8,7 @@ import { checks } from "../src/features/checks/index.ts";
 import type { CheckResult, RunCheck } from "../src/features/checks/sandbox.ts";
 import { debug } from "../src/features/debug/index.ts";
 import { gates } from "../src/features/gates/index.ts";
+import { tasks } from "../src/features/tasks/index.ts";
 import { review, type ReviewSettings } from "../src/features/review/index.ts";
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 
@@ -46,6 +47,7 @@ export function makeLab(t: TestLab) {
     features: [
       gates(),
       checks({ runCheck: t.runCheck ?? (async () => ({ exitCode: 0, output: "", timedOut: false, durationMs: 1 })), maxFixRounds: t.maxFixRounds ?? 3, lastRoundModel: "plan", agentSandbox: t.agentSandbox }),
+      tasks(),
       ...(t.review ? [review(t.review)] : []),
       artifacts({ record: t.record ?? (() => false) }),
       ...(t.more ?? []),
@@ -120,8 +122,8 @@ export const result = (cost: number) => msg({ type: "result", subtype: "success"
 
 export const PLAN = "## Goal\nFix add.";
 
-export const planResult = (checkCommand: string) =>
-  msg({ type: "result", subtype: "success", result: "{json}", structured_output: { plan: PLAN, checkCommand }, total_cost_usd: 0.01, num_turns: 2, session_id: "s-1" });
+export const planResult = (checkCommand: string, tasks: unknown[] = []) =>
+  msg({ type: "result", subtype: "success", result: "{json}", structured_output: { plan: PLAN, checkCommand, tasks }, total_cost_usd: 0.01, num_turns: 2, session_id: "s-1" });
 
 export const SPEC = "## Problem\nadd() is wrong.\n\n## Acceptance criteria\nAC1: add(2, 3) is 5.";
 
