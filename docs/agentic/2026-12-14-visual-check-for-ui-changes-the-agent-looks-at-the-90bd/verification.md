@@ -7,6 +7,7 @@
 | 3 | 2026-12-14 10:38:47 UTC | item 3 | build | passed | 0 | 0.2s |
 | 4 | 2026-12-14 10:40:26 UTC | item 4 | build | passed | 0 | 0.3s |
 | 5 | 2026-12-14 10:44:16 UTC | item 5 | build | passed | 0 | 0.4s |
+| 6 | 2026-12-14 10:44:47 UTC | item 6 | build | passed | 0 | 0.5s |
 
 ## Run 1
 
@@ -195,4 +196,30 @@ End of the output:
 ℹ skipped 0
 ℹ todo 0
 ℹ duration_ms 291.00375
+```
+
+## Run 6
+
+Command: `node --test "test/features/review/*.test.ts"`
+
+End of the output:
+
+```
+✔ review.md: each round with its verdict and who reviewed (128.322375ms)
+✔ review.md lists captured screens (119.350875ms)
+✔ a passing build is reviewed in a new session, read-only, on the review tier; no blocking findings: done (7.985375ms)
+✔ blocking findings go back to the build's session; a fix may change a test only with your approval; then it waits (47.99775ms)
+✔ a build that changed nothing isn't reviewed; a reviewer without a findings list stops the ticket for you (3.181459ms)
+✔ rowFindings: a criterion or planned test missing or changed blocks, and so does a criterion the review skipped (1.800916ms)
+✔ a review that says 'nothing blocking' in prose still blocks on a missing criterion, and the build gets it to fix (2.439042ms)
+✔ a fix run that leaves something for you stops at Needs you, instead of going round the checks and review again (ticket #67) (4.521583ms)
+✔ visual text and blocking rule in prompt (0.123292ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 412.949333
 ```
