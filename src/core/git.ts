@@ -19,7 +19,8 @@ export const GIT = [
  * a tracked folder, and then the agent's files are the hooks.
  */
 export function labGit(cwd: string): (...args: string[]) => string {
-  const run = (args: string[]) => execFileSync("git", [...GIT, ...args], { cwd, encoding: "utf8", stdio: "pipe" });
+  // Node's default 1 MB output cap fails a merge of a long-lived branch: finishing it diffs everything it brought in (ENOBUFS).
+  const run = (args: string[]) => execFileSync("git", [...GIT, ...args], { cwd, encoding: "utf8", stdio: "pipe", maxBuffer: 64 * 1024 * 1024 });
   const noHooks = path.resolve(cwd, run(["rev-parse", "--git-common-dir"]).trim(), "lab-no-hooks");
   return (...args) => run(["-c", `core.hooksPath=${noHooks}`, ...args]);
 }
