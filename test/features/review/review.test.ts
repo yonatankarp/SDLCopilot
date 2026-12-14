@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { REVIEW_TOOLS } from "../../../src/features/review/index.ts";
-import { rowFindings } from "../../../src/features/review/prompts.ts";
+import { reviewPrompt, rowFindings } from "../../../src/features/review/prompts.ts";
 import { PASS, setup, msg, result, isReview, verdict, BLOCKING, SUGGESTION } from "../../lab.ts";
 
 test("a passing build is reviewed in a new session, read-only, on the review tier; no blocking findings: done", async () => {
@@ -130,4 +130,12 @@ test("a fix run that leaves something for you stops at Needs you, instead of goi
   assert.equal(prompts.length, 3, "no second review");
   assert.equal(checkCalls.length, 1, "no second check");
   assert.match(store.listItems("t-1").findLast((i) => i.kind === "error")!.text, /left something for you/);
+});
+
+test("visual text and blocking rule in prompt", () => {
+  const h = { request: "r", plan: "p" };
+  const p = reviewPrompt(h, "diff", "npm test", "- web · Inbox · dark: before and after");
+  assert.match(p, /Inbox · dark/);
+  assert.match(p, /broken layout, a change that doesn't show, or a mismatch with the spec is a blocking finding naming the view, the scheme and the image/);
+  assert.doesNotMatch(reviewPrompt(h, "diff", "npm test"), /screenshots/i);
 });

@@ -46,3 +46,10 @@ test("review.md: each round with its verdict and who reviewed", () => {
   assert.match(md, /## Round 1: 1 blocking, sent back to the build\n\n.* · strong \(high\), opus\n\nMisses AC2\./);
   assert.match(md, /## Round 2: passed/);
 });
+
+test("review.md lists captured screens", () => {
+  const { store, ticket, add } = fixture();
+  add("review", "Layout broken.", { round: 1, blocking: 1, tier: "strong", effort: "high", model: "opus", visual: "- web · Inbox · dark: before and after" });
+  const md = renderReviews(ticket, store.listItems(ticket.id))!;
+  assert.match(md, /### Screens captured\n\n- web · Inbox · dark: before and after/);
+});
