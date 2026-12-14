@@ -1,6 +1,6 @@
 # Report: Visual check for UI changes: the agent looks at the page, and the PR shows before/after screenshots
 
-As of 2026-12-14 10:34:44 UTC (in progress)
+As of 2026-12-14 10:34:45 UTC (in progress)
 
 ## Time in each status
 
@@ -12,14 +12,14 @@ As of 2026-12-14 10:34:44 UTC (in progress)
 | Approve spec | 7m | 3 |
 | Checking the plan | 3m | 1 |
 | Approve plan | 1h 55m | 1 |
-| Running checks | 0s | 1 |
+| Running checks | 1s | 1 |
 
 ## Where the time went
 
 |  | Time | Share |
 |---|---|---|
 | Agent working | 12m | 9% |
-| Lab working | 0s | 0% |
+| Lab working | 1s | 0% |
 | Waiting for you | 2h 06m | 91% |
 | Waiting for CI | 0s | 0% |
 | Queued | 11s | 0% |

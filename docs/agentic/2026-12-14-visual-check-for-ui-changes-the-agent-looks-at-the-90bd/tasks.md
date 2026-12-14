@@ -5,7 +5,7 @@ Progress: 1 of 8 done
 | # | Item | Status | Commit | Check |
 |---|---|---|---|---|
 | 1 | Core hooks for plan outputs and sessions | done | 40ca1db | passed |
-| 2 | Visual config and terminal renderer | pending | - | - |
+| 2 | Visual config and terminal renderer | in progress | - | - |
 | 3 | Capture driver backends | pending | - | - |
 | 4 | Prerequisites and sandboxed capture runner | pending | - | - |
 | 5 | Visual feature: approval, after-build capture, tools, route | pending | - | - |
