@@ -117,11 +117,18 @@ test("android uses uimode, screencap, emu kill", async () => {
   const res = await runJob(job(s), r.deps);
   assert.equal(res.shots.length, 2);
   assert.deepEqual(r.spawned[0].args.slice(0, 2), ["-avd", "Pixel_8"]);
-  assert.ok(r.spawned[0].args.includes("-no-window"));
-  const adb = r.execs.filter((e) => e.cmd === "adb").map((e) => e.args.join(" "));
+  assert.ok(r.spawned[0].args.includes("-no-window") && r.spawned[0].args.includes("-read-only"));
+  const port = r.spawned[0].args[r.spawned[0].args.indexOf("-port") + 1];
+  assert.match(port, /^5[56]\d\d$/);
+  const serial = `emulator-${port}`;
+  const all = r.execs.filter((e) => e.cmd === "adb");
+  // every adb call but the device list names the lab's emulator
+  for (const e of all.filter((e) => e.args[0] !== "devices")) assert.deepEqual(e.args.slice(0, 2), ["-s", serial], e.args.join(" "));
+  const adb = all.map((e) => e.args.slice(2).join(" "));
   assert.ok(adb.includes("shell cmd uimode night yes") && adb.includes("shell cmd uimode night no"));
   assert.ok(adb.includes("exec-out screencap -p"));
-  assert.ok(adb.indexOf("emu kill") >= 0 && adb.indexOf("kill-server") > adb.indexOf("emu kill"));
+  assert.ok(adb.includes("emu kill"));
+  assert.ok(!all.some((e) => e.args.includes("kill-server")), "the machine's adb server stays");
   allStopped(r);
 });
 

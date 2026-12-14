@@ -353,14 +353,25 @@ function androidBackend(c: Ctx): Backend {
   const home = c.d.env.ANDROID_HOME || c.d.env.ANDROID_SDK_ROOT;
   const emulator = home ? path.join(home, "emulator", "emulator") : "emulator";
   const adb = home ? path.join(home, "platform-tools", "adb") : "adb";
-  const a = (args: string[], o?: { timeoutMs?: number }) => c.run(adb, args, o);
+  // The lab's own emulator on its own port: every adb call names it, so no other device or emulator is touched.
+  let serial = "";
+  const a = (args: string[], o?: { timeoutMs?: number }) => c.run(adb, ["-s", serial, ...args], o);
   return {
     schemes: () => schemeList(s),
     async start() {
-      const emu = c.track(c.d.spawn(emulator, ["-avd", s.device, "-no-window", "-no-audio", "-no-boot-anim", "-no-snapshot-save"], { env: c.d.env, cwd: c.job.cwd }));
+      const taken = (await c.d.exec(adb, ["devices"], { env: c.d.env, timeoutMs: 15_000 }).catch(() => ({ stdout: "" }))).stdout.toString();
+      let port = 0;
+      for (let i = 0; i < 50 && !port; i++) {
+        const n = 5554 + 2 * Math.floor(Math.random() * 60);
+        if (!taken.includes(`emulator-${n}`)) port = n;
+      }
+      if (!port) throw new Error("no free emulator port");
+      serial = `emulator-${port}`;
+      // -read-only: two tickets can run the same AVD at once.
+      const emu = c.track(c.d.spawn(emulator, ["-avd", s.device, "-port", String(port), "-read-only", "-no-window", "-no-audio", "-no-boot-anim", "-no-snapshot-save"], { env: c.d.env, cwd: c.job.cwd }));
       await a(["wait-for-device"], { timeoutMs: c.job.readyTimeoutMs ?? 120_000 });
       await c.until("the emulator booted", async () => (await a(["shell", "getprop", "sys.boot_completed"])).stdout.toString().trim() === "1", emu, 600_000);
-      await c.sh(s.start);
+      await c.sh(s.start, { ANDROID_SERIAL: serial });
       if (s.ready) {
         await a(["shell", "monkey", "-p", s.ready, "-c", "android.intent.category.LAUNCHER", "1"]);
         await c.until("the app was in the foreground", async () => {
@@ -385,8 +396,8 @@ function androidBackend(c: Ctx): Backend {
       return r.stdout;
     },
     async stop() {
-      await c.d.exec(adb, ["emu", "kill"], { env: c.d.env, timeoutMs: 15_000 }).catch(() => {});
-      await c.d.exec(adb, ["kill-server"], { env: c.d.env, timeoutMs: 15_000 }).catch(() => {});
+      // Only the lab's emulator; the adb server is the machine's and stays.
+      if (serial) await c.d.exec(adb, ["-s", serial, "emu", "kill"], { env: c.d.env, timeoutMs: 15_000 }).catch(() => {});
     },
   };
 }

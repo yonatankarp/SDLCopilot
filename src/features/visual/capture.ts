@@ -6,7 +6,9 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { labGit } from "../../core/git.ts";
 import type { Ticket } from "../../core/store.ts";
 import type { Surface, UiKind, View } from "./config.ts";
 import type { Job, Result, Shot } from "./driver.ts";
@@ -96,6 +98,8 @@ export interface CaptureDeps {
   git: (args: string[], cwd: string) => void;
   /** The folder holding driver.ts. */
   codeDir: string;
+  /** The folder playwright-core loads from (the driver imports it); the lab's own install by default. */
+  playwrightDir: string | undefined;
   /** The environment variables the sandbox lets through, and the folders a toolchain needs (the checks' own). */
   envKeep: string[];
   toolchainDirs: (env: NodeJS.ProcessEnv, home: string) => string[];
@@ -107,6 +111,15 @@ export function onMacScreen<T>(job: () => Promise<T>): Promise<T> {
   const result = macScreenQueue.then(job, job);
   macScreenQueue = result.catch(() => {});
   return result;
+}
+
+/** The folder `import("playwright-core")` resolves to from the lab's code (the sandbox must be able to read it). */
+export function playwrightCoreDir(): string | undefined {
+  try {
+    return path.dirname(realpathOr(createRequire(import.meta.url).resolve("playwright-core/package.json")));
+  } catch {
+    return undefined;
+  }
 }
 
 const MAX_LOG = 4000;
@@ -158,8 +171,10 @@ export function createCaptureRunner(opts: { dataDir: string; allowedDomains: str
   const run = deps.run ?? (async () => { throw new Error("No sandbox to capture in."); });
   const envKeep = deps.envKeep ?? [];
   const toolchainDirs = deps.toolchainDirs ?? (() => []);
-  const git = deps.git ?? ((args, cwd) => void execFileSync("git", args, { cwd, stdio: "pipe" }));
+  // The lab's git: hooks off (a checkout runs post-checkout, and a repo can point core.hooksPath at tracked files).
+  const git = deps.git ?? ((args, cwd) => void labGit(cwd)(...args));
   const codeDir = deps.codeDir ?? path.dirname(fileURLToPath(import.meta.url));
+  const playwrightDir = "playwrightDir" in deps ? deps.playwrightDir : playwrightCoreDir();
   const checkHome = path.join(dataDir, "check-home");
   const worktreeLocks = new Map<string, Promise<unknown>>();
 
@@ -215,7 +230,7 @@ export function createCaptureRunner(opts: { dataDir: string; allowedDomains: str
       worktree: cwd,
       checkHome,
       gitDir: path.join(t.repo, ".git"),
-      readable: [...toolchainDirs(process.env, home), codeDir, browsersDir(home, platform), androidHome, ...(sdk ? [sdk] : [])],
+      readable: [...toolchainDirs(process.env, home), codeDir, ...(playwrightDir ? [playwrightDir] : []), browsersDir(home, platform), androidHome, ...(sdk ? [sdk] : [])],
       tmp: [...new Set([realpathOr(os.tmpdir()), ...(fs.existsSync("/tmp") ? [realpathOr("/tmp")] : [])])],
       writable: [outDir, ...(surface.kind === "android" ? [path.join(androidHome, "avd")] : [])],
     };

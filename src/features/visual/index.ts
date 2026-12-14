@@ -322,10 +322,12 @@ export const visual = ({ runCapture, platform = process.platform, baseOf, change
           return "";
         }
         if (!touchesUi(changed, config.uiPatterns)) return "";
-        let item = latest(t.id);
+        // The latest round, even one with no images (every surface skipped): its notes are what the PR shows.
+        const lastRound = (): Item | undefined => store.listItems(t.id).findLast((i) => i.kind === "visual" && Array.isArray(i.meta.shots));
+        let item = lastRound();
         if (item && treeOf(t.worktree) !== (item.meta as unknown as VisualMeta).tree) {
           await capture({ ticket: t, signal: new AbortController().signal, next: () => {} } as unknown as StepContext);
-          item = latest(t.id);
+          item = lastRound();
         }
         if (!item) return "";
         const m = item.meta as unknown as VisualMeta;
