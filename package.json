@@ -2,6 +2,7 @@
   "name": "sdlcopilot",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "description": "A local kanban board that takes a ticket from intent to pull request with Claude agents, with your approval at each gate",
   "type": "module",
   "engines": {
