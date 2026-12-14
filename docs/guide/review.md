@@ -19,3 +19,5 @@ A fix run can't ask you questions. When it hits something only you can settle (a
 ## Settings
 
 `MAX_REVIEW_ROUNDS`, `TEST_PATTERNS`, `TIER_REVIEW`.
+
+For a UI ticket the reviewer also looks at before/after images; see [Visual check](visual-check.md).

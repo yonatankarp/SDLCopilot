@@ -8,7 +8,7 @@ import type { Item, Ticket } from "../../core/store.ts";
 import { parseVisual, renderVisual, touchesUi, VISUAL_INSTRUCTIONS, VISUAL_SCHEMA, type Surface, type VisualOutput } from "./config.ts";
 import type { CaptureOutcome, RunCapture } from "./capture.ts";
 import type { Shot } from "./driver.ts";
-import { deleteImageBranch, publishImages, section } from "./publish.ts";
+import { deleteImageBranch, publishImages, replaceSection, section } from "./publish.ts";
 import { githubOrigin } from "../../core/git.ts";
 
 export interface VisualSettings {
@@ -331,6 +331,10 @@ export const visual = ({ runCapture, platform = process.platform, baseOf, change
         const m = item.meta as unknown as VisualMeta;
         if (!m.shots.some((s) => s.before || s.after)) return section(m, origin.owner, origin.name, "");
         return section(m, origin.owner, origin.name, publishImages(t, m));
+      },
+      /** The PR body with its Screenshots section replaced (removed with ""). */
+      replaceSection(body: string, sec: string): string {
+        return replaceSection(body, sec);
       },
       /** The ticket's image branch goes (merged, closed or cleaned up). */
       cleanup(t: Ticket): void {

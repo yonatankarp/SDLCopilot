@@ -10,7 +10,7 @@ import { openStore, type Item } from "../../../src/core/store.ts";
 import { ARTIFACTS_ROOT } from "../../../src/features/artifacts/artifacts.ts";
 import { issues } from "../../../src/features/issues/index.ts";
 import { shipping } from "../../../src/features/ship/index.ts";
-import { deleteImageBranch, publishImages, section } from "../../../src/features/visual/publish.ts";
+import { deleteImageBranch, publishImages, replaceSection, section } from "../../../src/features/visual/publish.ts";
 import { decisions } from "../../../src/features/ship/ship.ts";
 import { type Gh, githubOrigin } from "../../../src/core/git.ts";
 import { branchOf } from "../../../src/features/tickets/repos.ts";
@@ -560,6 +560,7 @@ function shotsFeature(opts: { ui?: () => boolean } = {}) {
         const meta = { base: "b", notes: ["a note"], shots: [{ surface: "web", view: "Home", scheme: "light", status: "new" as const, after: file }] };
         return section(meta, "octo", "repo", publishImages(t, meta));
       },
+      replaceSection,
       cleanup: (t: { id: string; repo: string }) => (deleted.push(t.id), deleteImageBranch(t)),
     },
   });

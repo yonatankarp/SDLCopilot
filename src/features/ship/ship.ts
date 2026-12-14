@@ -4,7 +4,6 @@ import path from "node:path";
 import type { Core } from "../../core/feature.ts";
 import type { Ticket } from "../../core/store.ts";
 import { type Gh, githubOrigin, labGit } from "../../core/git.ts";
-import { replaceSection } from "../visual/publish.ts";
 import { checksOf, ciCounts, ciFixPrompt, commentsPrompt, conflictPrompt, jobId, newComments, PR_FIELDS, prRef, type Comment, type PrView } from "./watch.ts";
 
 /**
@@ -147,7 +146,7 @@ export function createShipper(deps: ShipDeps) {
           try {
             // Only the Screenshots section changes; the rest of the description stays as it is.
             const body = (JSON.parse(await deps.gh(["pr", "view", url, "--json", "body"], t.worktree)) as { body?: string }).body ?? "";
-            const next = replaceSection(body, shots);
+            const next = core.feature<{ replaceSection: (b: string, s: string) => string }>("visual")!.replaceSection(body, shots);
             if (next !== body) await deps.gh(["pr", "edit", url, "--body", next], t.worktree);
           } catch (e) {
             addItem(t.id, { kind: "ship", text: `Could not update the screenshots in the pull request: ${message(e)}`, meta: {} });

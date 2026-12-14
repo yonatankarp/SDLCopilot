@@ -10,6 +10,7 @@
 - [Models and effort](models.md)
 - [Checks](checks.md)
 - [Review](review.md)
+- [Visual check](visual-check.md)
 - [Shipping](shipping.md)
 - [The audit trail](audit-trail.md)
 - [Repo context](repo-context.md)
