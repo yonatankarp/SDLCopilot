@@ -34,6 +34,8 @@ export interface Feature {
   fields?: (ticket: Ticket) => object;
   /** Fields it adds to one ticket's detail view only. */
   detail?: (ticket: Ticket) => object;
+  /** An extra field of the plan's structured output (the visual check): the planner returns it, the plan text shows it. */
+  planOutput?: PlanOutputDef;
   routes?: Route[];
   /** Its tables: SQL statements, in order, never edited once shipped (tracked per feature). */
   migrations?: string[];
@@ -44,6 +46,17 @@ export interface Feature {
   start?: () => void;
   /** What other features (and tests) may call. */
   api?: Record<string, (...args: any[]) => any>;
+}
+
+/** A feature's part of the plan: `key` in the plan's output, shown in the plan text through `render`. */
+export interface PlanOutputDef {
+  key: string;
+  /** JSON schema of the value. */
+  schema: Record<string, unknown>;
+  /** What the planner is told about it. */
+  instructions: string;
+  /** Markdown appended to the plan text ("" for none). */
+  render: (value: unknown) => string;
 }
 
 /** Additions to one agent session. Several features' additions are joined in feature order. */
@@ -60,6 +73,10 @@ export interface SessionAdds {
   sandbox?: Options["sandbox"];
   /** Tools added to the phase's own (Skill). */
   tools?: string[];
+  /** MCP servers for this session, by name (the session otherwise has none). */
+  mcpServers?: NonNullable<Options["mcpServers"]>;
+  /** Tools that run without asking (an added MCP server's tools); the core's rule still covers everything else. */
+  allowedTools?: string[];
 }
 
 /** What a new ticket's creation tells the features: its base branch, and the request as sent (a feature's own fields). */
@@ -104,6 +121,8 @@ export interface Core {
   continueAfter: (from: string, ctx: Omit<StepContext, "next">) => Promise<void>;
   /** Every feature's files of the audit trail (Feature.artifacts), in feature order. */
   sections: () => NonNullable<Feature["artifacts"]>[];
+  /** Every feature's plan output (Feature.planOutput), in feature order. */
+  planOutputs: () => PlanOutputDef[];
   /** Another feature's api (undefined when it isn't installed). */
   feature: <T = Record<string, (...args: any[]) => any>>(name: string) => T | undefined;
 }
@@ -140,7 +159,7 @@ export interface PhaseDef {
   /** For tickets from before the phase existed: use this phase's model. */
   modelFallback?: string;
   /** Ends in structured output (a document, findings). */
-  schema?: Record<string, unknown>;
+  schema?: Record<string, unknown> | (() => Record<string, unknown>);
   /** A session of its own on the side: the ticket's session (which fix runs resume) stays the build's. */
   ownSession?: boolean;
   /** Its status while it runs (default running) and when it fails (default failed). */

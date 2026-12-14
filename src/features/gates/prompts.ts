@@ -53,20 +53,24 @@ export interface PlanOutput {
   plan: string;
   checkCommand: string;
 }
-export const PLAN_SCHEMA = {
-  type: "object",
-  properties: {
-    plan: { type: "string", description: "The plan, in Markdown" },
-    checkCommand: { type: "string", description: "One shell command that proves the work, or an empty string" },
-  },
-  required: ["plan", "checkCommand"],
-  additionalProperties: false,
-};
+/** The plan's output schema: the plan and check command, plus each feature's own part (its key, required). */
+export function planSchema(extra: { key: string; schema: Record<string, unknown> }[] = []) {
+  return {
+    type: "object",
+    properties: {
+      plan: { type: "string", description: "The plan, in Markdown" },
+      checkCommand: { type: "string", description: "One shell command that proves the work, or an empty string" },
+      ...Object.fromEntries(extra.map((e) => [e.key, e.schema])),
+    },
+    required: ["plan", "checkCommand", ...extra.map((e) => e.key)],
+    additionalProperties: false,
+  };
+}
 
 /** What the check sandbox runs commands with on this OS. */
 const CHECK_SHELL = process.platform === "win32" ? "cmd.exe" : "bash";
 
-export function planPrompt(task: string): string {
+export function planPrompt(task: string, extra: { instructions: string }[] = []): string {
   return `You are in the PLANNING phase. You can read the code but not change it, and a human reviews your plan before any code is written.
 
 Investigate what the task needs, then return two things as structured output: \`plan\` and \`checkCommand\`.
@@ -90,7 +94,7 @@ Anything the reviewer should decide or watch out for. Write "None" if there are 
 \`checkCommand\` is one ${CHECK_SHELL} command, run from the repository root, that proves the work: this repo's own tests, lint or build, including tests your plan adds. Find it in the build files, README or CI config; the repo may use any language or build tool. After the build, the server runs it automatically, in a sandbox that reaches only the internet hosts the user allowed (often none), with an empty private HOME: assume it can't install or download anything that isn't already there. Use an empty string if there is nothing meaningful to run, and say so in the plan. Don't write one-off inline scripts as the check.
 
 If the task is ambiguous, ask with AskUserQuestion before planning. Be concrete (names, not ideas) and short where the code makes the change obvious.
-
+${extra.map((e) => `\n${e.instructions}\n`).join("")}
 Task:
 ${task}`;
 }
@@ -105,9 +109,9 @@ You are still in the ${phase} phase (read-only). Return the full revised ${what}
 }
 
 /** After the spec is approved, the same session plans its implementation. */
-export function planFromSpecPrompt(note: string): string {
+export function planFromSpecPrompt(note: string, extra: { instructions: string }[] = []): string {
   const task = "Plan the implementation of the approved spec above. The requirements are settled; the plan says how. Cover every acceptance criterion.";
-  return planPrompt(note ? `${task}\n\nNote from the reviewer:\n${note}` : task);
+  return planPrompt(note ? `${task}\n\nNote from the reviewer:\n${note}` : task, extra);
 }
 
 /** What the build starts from: it runs in a new session, so these are all it knows. No spec: the request instead. */

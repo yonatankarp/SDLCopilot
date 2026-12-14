@@ -131,6 +131,7 @@ export function createLab(deps: LabDeps) {
     milestone,
     continueAfter: (from, ctx) => stepsFrom(features.filter((f) => f.afterBuild).findIndex((f) => f.name === from) + 1, ctx),
     sections: () => features.flatMap((f) => (f.artifacts ? [f.artifacts] : [])),
+    planOutputs: () => features.flatMap((f) => (f.planOutput ? [f.planOutput] : [])),
     feature: (name) => features.find((f) => f.name === name)?.api as never,
   };
 
@@ -190,6 +191,9 @@ export function createLab(deps: LabDeps) {
       const instructions = adds.map((a) => a.instructions).filter(Boolean).join("\n\n");
       const skills = adds.flatMap((a) => a.skills ?? []);
       const sandbox = adds.find((a) => a.sandbox)?.sandbox;
+      const addedMcp = Object.assign({}, ...adds.map((a) => a.mcpServers ?? {}));
+      const allowedTools = adds.flatMap((a) => a.allowedTools ?? []);
+      const schema = typeof phase.schema === "function" ? phase.schema() : phase.schema;
       const messages = query({
         prompt: job.prompt,
         options: {
@@ -208,9 +212,10 @@ export function createLab(deps: LabDeps) {
           // Only the MCP servers we pass (none). Without this the session also gets the account's claude.ai
           // connectors (mail, drive...): more tools to approve by mistake, and ~60k extra tokens of context.
           strictMcpConfig: true,
-          mcpServers: {},
+          mcpServers: addedMcp,
+          ...(allowedTools.length && { allowedTools }),
           // A phase that ends in a document or findings: structured output.
-          outputFormat: phase.schema && { type: "json_schema", schema: phase.schema },
+          outputFormat: schema && { type: "json_schema", schema },
           // The features' rules first: they can only make a call ask you (a fix changing a test), never skip the
           // core's rule. Then the core's rule, then you.
           canUseTool: (tool, input, { signal, toolUseID, decisionReason }) => {
