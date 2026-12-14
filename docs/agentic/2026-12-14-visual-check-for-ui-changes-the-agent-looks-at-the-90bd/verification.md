@@ -1,0 +1,50 @@
+# Verification: Visual check for UI changes: the agent looks at the page, and the PR shows before/after screenshots
+
+| # | Time | Check | Round | Result | Exit | Duration |
+|---|---|---|---|---|---|---|
+| 1 | 2026-12-14 10:34:44 UTC | item 1 | build | passed | 0 | 0.3s |
+
+## Run 1
+
+Command: `node --test test/core/runner.test.ts test/features/gates/gates.test.ts`
+
+End of the output:
+
+```
+✔ Bash waits for approval, then the run completes and is stored (3.699333ms)
+✔ AskUserQuestion answers are keyed by the question text (1.572125ms)
+✔ cancel settles a pending request and marks the ticket cancelled (1.235375ms)
+✔ a run that throws is marked failed with the error (0.865041ms)
+✔ an error result followed by the SDK's throw shows one error, not two (2.895208ms)
+✔ resume passes the stored session id (1.222791ms)
+✔ restart marks unfinished tickets and open requests as interrupted (1.01425ms)
+✔ a resumed session's run cost is its own, not the session's running total (1.684125ms)
+✔ view adds the owning feature's summary (0.961875ms)
+✔ view uses coreSummary for core statuses (0.82325ms)
+✔ summary is null when the owner has none or it throws (0.753792ms)
+✔ leftForYou: a fix run's "Needs you" section with something in it (0.361583ms)
+✔ session mcpServers and allowedTools reach query options (1.21325ms)
+✔ function schema resolved per run (1.072209ms)
+✔ plan phase: read-only tools, and the final message becomes a plan waiting for review (3.227333ms)
+✔ approving the plan starts the build in a new session, from the plan, on the build model (2.239917ms)
+✔ requesting changes re-runs planning with the feedback, still read-only (1.647625ms)
+✔ cancelling while a plan waits closes the plan (1.159416ms)
+✔ planning returns structured output: the plan and a proposed check command (1.109208ms)
+✔ approving saves the command as edited; the build is checked and passes (6.48625ms)
+✔ approving without a command field keeps the proposed one; an empty one turns checks off (6.551416ms)
+✔ spec first: spec → changes → approved spec → plan (same session) → plan check passes → build (new session), without you (8.586ms)
+✔ a plan check that finds a gap, or returns no verdict, hands the plan to you (12.543792ms)
+✔ cancelling a spec waiting for review (1.28475ms)
+✔ a plan you sent back comes back to you, not to the plan check (2.258084ms)
+✔ spec_review summary counts the spec's acceptance criteria (0.688042ms)
+✔ plan schema and prompt include feature outputs (1.063125ms)
+✔ the plan text includes the rendered visual check (0.8965ms)
+ℹ tests 28
+ℹ suites 0
+ℹ pass 28
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 192.462083
+```

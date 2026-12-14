@@ -1,38 +1,40 @@
 # Report: Visual check for UI changes: the agent looks at the page, and the PR shows before/after screenshots
 
-As of 2026-12-14 10:33:43 UTC (in progress)
+As of 2026-12-14 10:34:44 UTC (in progress)
 
 ## Time in each status
 
 | Status | Time | Entries |
 |---|---|---|
-| Queued | 11s | 5 |
-| Running | 8m | 8 |
+| Queued | 11s | 6 |
+| Running | 9m | 9 |
 | Answer needed | 4m | 4 |
 | Approve spec | 7m | 3 |
 | Checking the plan | 3m | 1 |
 | Approve plan | 1h 55m | 1 |
+| Running checks | 0s | 1 |
 
 ## Where the time went
 
 |  | Time | Share |
 |---|---|---|
-| Agent working | 11m | 8% |
+| Agent working | 12m | 9% |
 | Lab working | 0s | 0% |
-| Waiting for you | 2h 06m | 92% |
+| Waiting for you | 2h 06m | 91% |
 | Waiting for CI | 0s | 0% |
 | Queued | 11s | 0% |
-| Total | 2h 17m | 100% |
+| Total | 2h 18m | 100% |
 
 ## Asks
 
-Needed you 8 times: 4 tool asks, 4 gates.
+Needed you 9 times: 5 tool asks, 4 gates.
 
 ### Tool asks
 
 | Reason | Count |
 |---|---|
 | The agent asked a question | 4 |
+| Sandboxed Bash the SDK flagged | 1 |
 
 ### Gates
 
@@ -48,5 +50,6 @@ Needed you 8 times: 4 tool asks, 4 gates.
 | spec | 3 | 0 | strong (high), opus | $0.77 |
 | plan | 1 | 0 | strong (high), opus | $1.77 |
 | plancheck | 1 | 0 | strong (high), opus | $1.06 |
+| build | 1 | 0 | balanced (medium), sonnet | $0.36 |
 
-Total: 5 runs, $3.59
+Total: 6 runs, $3.95
