@@ -4,6 +4,7 @@
 |---|---|---|---|---|---|---|
 | 1 | 2026-12-14 10:34:44 UTC | item 1 | build | passed | 0 | 0.3s |
 | 2 | 2026-12-14 10:36:10 UTC | item 2 | build | passed | 0 | 0.2s |
+| 3 | 2026-12-14 10:38:47 UTC | item 3 | build | passed | 0 | 0.2s |
 
 ## Run 1
 
@@ -74,4 +75,29 @@ End of the output:
 ℹ skipped 0
 ℹ todo 0
 ℹ duration_ms 90.767125
+```
+
+## Run 3
+
+Command: `node --test test/features/visual/driver.test.ts`
+
+End of the output:
+
+```
+✔ web: 2 views × 2 schemes = 4 shots (8.30375ms)
+✔ linux desktop uses Xvfb DISPLAY, nothing on the real display (3.609792ms)
+✔ mac desktop captures only the window (0.97175ms)
+✔ android uses uimode, screencap, emu kill (1.438333ms)
+✔ terminal renders at size (1.76025ms)
+✔ empty schemeEnv: one shot plus a note, no appearance commands (1.599417ms)
+✔ stop runs on success, failure and timeout (1.063666ms)
+✔ windows and iOS on Linux fail every shot without starting anything (0.565333ms)
+ℹ tests 8
+ℹ suites 0
+ℹ pass 8
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 110.518167
 ```

@@ -1,12 +1,12 @@
 # Tasks: Visual check for UI changes: the agent looks at the page, and the PR shows before/after screenshots
 
-Progress: 2 of 8 done
+Progress: 3 of 8 done
 
 | # | Item | Status | Commit | Check |
 |---|---|---|---|---|
 | 1 | Core hooks for plan outputs and sessions | done | 40ca1db | passed |
 | 2 | Visual config and terminal renderer | done | 7f1356e | passed |
-| 3 | Capture driver backends | in progress | - | - |
+| 3 | Capture driver backends | done | 40613f4 | passed |
 | 4 | Prerequisites and sandboxed capture runner | pending | - | - |
 | 5 | Visual feature: approval, after-build capture, tools, route | pending | - | - |
 | 6 | Reviewer sees screenshots | pending | - | - |
@@ -36,3 +36,19 @@ I added the visual check's config module and the terminal renderer, plus tests f
 - `toHtml` renders bold as a bold weight only, with no bright-colour shift.
 - Erased cells take the current background colour.
 - `touchesUi` strips a leading `./` from both the file and the pattern before matching.
+
+### Item 3: Capture driver backends
+
+I added the capture driver in `src/features/visual/driver.ts`, with tests in `test/features/visual/driver.test.ts`. The 8 driver tests pass. I didn't run `tsc` or `npm run check`, so the new code isn't type-checked. I didn't commit.
+
+**Decided without you**
+- Shot file names are `<view-slug>-<scheme>.png`. Where a scheme can't be set, the scheme is `"shown"` (for example `main-shown.png`).
+- The driver adds `notes: string[]` to `result.json`, which the plan doesn't list. It holds the "only the shown scheme" note.
+- Desktop apps are started once per view and scheme, not once per scheme. This lets a view's launch arguments differ. Xvfb is the only shared process on Linux.
+- On Linux desktop the window is found by title (`Surface.ready`) when one is given, otherwise by `--pid`. Window-targeted `xdotool` clicks need `"x,y"` coordinates.
+- macOS desktop steps support only `wait`; any other step fails that view with a note. Driving a window by keystroke needs Accessibility permission, so the lab doesn't do it.
+- iOS steps are limited to `openUrl` and `wait`.
+- On Android, `start` runs to completion as the build-and-install command. The app is then launched with `monkey -p <ready>`.
+- The web browser gets the sandbox's `HTTPS_PROXY`/`HTTP_PROXY` with loopback bypassed. It captures the full page.
+- Terminal views run under `script` with `stty cols C rows R` first. Ready means the `ready` text is on screen, or, if `ready` is empty, the screen has stopped changing.
+- Terminal screenshots use a page of `cols*9+20` by `rows*19+20` pixels.
