@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxn00lru-90bd` |
-| Rounds | 3 |
+| Rounds | 4 |
 
 ## Round 1: 2 blocking, sent back to the build
 
@@ -214,3 +214,68 @@ The change follows the spec and plan closely, and every test the plan names is t
 - **`publish` captures again on every ship because the audit trail changes the worktree tree** (`src/features/visual/index.ts`): `capture()` stores `meta.tree = treeOf(worktree)` before review. `treeOf` hashes the whole worktree, including `docs/agentic/`. The artifacts feature writes review.md and the other trail files there at each milestone after that. So at ship, `treeOf(t.worktree) !== item.meta.tree` is nearly always true, and `publish` runs a new head capture, which can take up to `CHECK_TIMEOUT_MIN` before the PR opens. The PR then shows images the reviewer never saw. The plan meant this path only for a pushed base-branch merge. Compare a tree that leaves out `ARTIFACTS_ROOT`, as `changedFiles` already does, or compare only the files that match the UI patterns.
 - **Failure notes repeat the app's log for every view and scheme** (`src/features/visual/index.ts`): `failureNote` adds up to 1500 characters of log to each note, one per view × scheme. When the app doesn't start, every note carries the same log, and all of them go into the item text, review.md and the PR section. With many views this inflates the PR body toward GitHub's 65,536-character limit. If the body goes over, `gh pr create` fails and the ticket goes to "Ship failed". Show the log once per surface and tree.
 - **Linux desktop picks a random Xvfb display number** (`src/features/visual/driver.ts`): `desktopBackend.start` picks a display between :90 and :989 at random. If two tickets pick the same number, the second Xvfb exits. Its ready probe (`xdotool getdisplaygeometry`) can still succeed against the first ticket's display, because the probe runs before the exit check in `until`. The app then runs on the other ticket's display. `Xvfb -displayfd` lets Xvfb choose a free display and avoids the collision.
+
+## Round 1: passed
+
+2026-12-14 11:19:06 UTC · strong (high), opus
+
+The change does what the spec and plan say. It adds the visual feature: the planner proposes the check, it's approved and stored with the plan, before/after images are captured in the check sandbox after the checks pass, the build and fix runs get a capture tool and the reviewer a screenshots tool, and the PR gets a Screenshots section from a lab-owned branch that is deleted on merge or close. All 27 acceptance criteria are met and every test the plan names exists and checks what it should. I have no blocking findings: the first ship captures the views again because the audit trail changes the worktree tree, Xvfb display numbers can collide, and the planned adb kill-server was dropped on purpose.
+
+### Acceptance criteria
+
+- ✓ **AC1**: index.ts on.milestone('plan approved') saves the skip and adds a 'Visual check skipped' item; capture() calls next() when there is no config. Test: visual.test.ts 'AC1: a skip in the plan is noted, and no image is ever taken'.
+- ✓ **AC2**: config.ts VISUAL_SCHEMA and VISUAL_INSTRUCTIONS (kind, start, ready, uiPatterns, schemes, views) and renderVisual; gates planSchema, planPrompt and documentReady render it into the plan text. Tests: gates.test.ts 'plan schema and prompt include feature outputs' and 'the plan text includes the rendered visual check'; config.test.ts.
+- ✓ **AC3**: driver.ts desktopBackend runs Xvfb with -nolisten tcp and gives the app DISPLAY=:N; xdotool and import use the same display; stopAll stops every process. Test: driver.test.ts 'linux desktop uses Xvfb DISPLAY, nothing on the real display'.
+- ✓ **AC4**: driver.ts macShot finds the window id through CGWindowListCopyWindowInfo, filtered to the app's process group, captures it with `screencapture -l<id> -o -x`, and stopProc closes the app. Test: driver.test.ts 'mac desktop captures only the window'.
+- ✓ **AC5**: capture.ts prerequisites: a macOS desktop without Screen Recording permission returns a note pointing to System Settings › Privacy & Security › Screen Recording; the runner returns skipped, which becomes a note. Test: capture.test.ts AC5.
+- ✓ **AC6**: capture.ts onMacScreen: a module-level queue for macOS desktop captures. Test: capture.test.ts 'two darwin desktop captures run one after the other (AC6)'.
+- ✓ **AC7**: driver.ts androidBackend: emulator -no-window -read-only, uimode night, exec-out screencap -p, and emu kill in stop. Test: driver.test.ts 'android uses uimode, screencap, emu kill'.
+- ✓ **AC8**: capture.ts prerequisites('android'): the note names the Android SDK, the missing emulator and adb, and ANDROID_HOME. Test: capture.test.ts AC8.
+- ✓ **AC9**: capture.ts prerequisites: iOS on Linux returns 'iOS needs macOS'; the driver refuses it too. Tests: capture.test.ts AC9; driver.test.ts 'windows and iOS on Linux...'.
+- ✓ **AC10**: driver.ts terminalBackend runs the app under script with stty cols/rows, renders the output with vt.Screen and screenshots toHtml. Tests: driver.test.ts 'terminal renders at size'; vt.test.ts.
+- ✓ **AC11**: driver.ts desktop schemes(): with an empty schemeEnv it captures once as 'shown' with a note, and nothing changes the system appearance. Test: driver.test.ts 'empty schemeEnv: one shot plus a note, no appearance commands' checks there are no appearance, defaults or gsettings commands.
+- ✓ **AC12**: index.ts milestone stores the config with an upsert on each 'plan approved'. Test: visual.test.ts 'AC12, AC26: captures use the command approved with the plan, the latest approval'.
+- ✓ **AC13**: index.ts capture() returns next() without adding an item when touchesUi is false; publish() returns '' so the PR gets no section. Test: visual.test.ts 'AC13'; config.test.ts touchesUi.
+- ✓ **AC14**: index.ts combine() makes one row per view and scheme with before and after files; reviewTools' screenshots tool returns them. Test: visual.test.ts 'AC14: 2 views × 2 schemes × before/after = 8 images'.
+- ✓ **AC15**: index.ts combine(): a base without the view and a branch with it give status 'new' with no failure note; publish.ts section shows 'new view'. Test: visual.test.ts 'AC15'; ship.test.ts checks 'new view' in the PR body.
+- ✓ **AC16**: review/prompts.ts reviewPrompt adds the screenshots block and the blocking rule; a blocking finding goes back to the build through review's existing flow. Test: review.test.ts 'visual text and blocking rule in prompt'.
+- ✓ **AC17**: index.ts failureNote includes the error and the end of the app's output; the notes reach forReview (and from there the review item's meta and review.md) and the PR section; next() is always called. Test: visual.test.ts 'AC17'.
+- ✓ **AC18**: capture.ts passes allowedDomains to the sandbox and appends the sandbox output to the log on failure. Test: capture.test.ts 'allowed domains and denied-host output reach the note (AC18)'.
+- ✓ **AC19**: driver.ts runJob calls backend.stop() and c.stopAll() in a finally block; processes are spawned detached and killed by process group; SIGTERM and the deadline abort the job. Test: driver.test.ts 'stop runs on success, failure and timeout'.
+- ✓ **AC20**: publish.ts publishImages commits to refs/heads/lab-screenshots/<id> without force; section() builds the labelled table; ship.ts prBody includes it. Test: ship.test.ts 'a UI PR's description has a Screenshots section...' checks the image branch and that the PR branch has no .png files.
+- ✓ **AC21**: ship.ts pushToGitHub on an existing PR: gh pr view --json body, replaceSection, gh pr edit. Test: ship.test.ts 'a push to an open PR updates only the Screenshots section'.
+- ✓ **AC22**: ship.ts closed() and mergeLocally call dropImages, which runs deleteImageBranch (push --delete and branch -D). Test: ship.test.ts 'a merged PR deletes the ticket's image branch, here and on GitHub'.
+- ✓ **AC23**: index.ts route GET /api/tickets/:id/visual returns data URLs; public/js/features/visual.js draws the before/after grid in the ticket. Test: visual.test.ts 'AC23'.
+- ✓ **AC24**: ship.ts screenshots() catches the failure, adds 'Could not add the screenshots: …' and returns ''; the status stays pr_open. Test: ship.test.ts 'images that can't be pushed...' uses a pre-receive hook that rejects the push.
+- ✓ **AC25**: index.ts capture() on win32 adds a skipped item with a note and calls next(); prerequisites and the driver also refuse win32. Tests: visual.test.ts 'AC25'; capture.test.ts AC25.
+- ✓ **AC26**: The config is stored in the visual_check table at approval and the repo is never read again for it. Test: visual.test.ts 'AC12, AC26'.
+- ✓ **AC27**: docs/guide/visual-check.md covers every topic in R25 and is linked from README.md and review.md. Test: docs.test.ts 'visual-check guide covers R25'.
+
+### Planned tests
+
+- ✓ **runner.test: session mcpServers and allowedTools reach query options**: test/core/runner.test.ts
+- ✓ **runner.test: function schema resolved per run**: test/core/runner.test.ts
+- ✓ **gates.test: plan schema and prompt include feature outputs**: test/features/gates/gates.test.ts
+- ✓ **gates.test: the plan text includes the rendered visual check**: test/features/gates/gates.test.ts
+- ✓ **vt.test: colours, cursor moves, erasing, the alternate screen**: test/features/visual/vt.test.ts: one test each for colours, cursor moves, erasing and the alternate screen, plus one for ignored sequences
+- ✓ **driver.test: web: 2 views × 2 schemes = 4 shots**: test/features/visual/driver.test.ts
+- ✓ **driver.test: linux desktop uses Xvfb DISPLAY, nothing on the real display**: test/features/visual/driver.test.ts
+- ✓ **driver.test: mac desktop captures only the window**: test/features/visual/driver.test.ts
+- ✓ **driver.test: android uses uimode, screencap, emu kill**: test/features/visual/driver.test.ts; it also checks that kill-server is not called, which goes with the deliberate change from the plan
+- ✓ **driver.test: terminal renders at size**: test/features/visual/driver.test.ts
+- ✓ **driver.test: empty schemeEnv: one shot plus a note, no appearance commands**: test/features/visual/driver.test.ts
+- ✓ **driver.test: stop runs on success, failure and timeout**: test/features/visual/driver.test.ts
+- ✓ **capture.test: prerequisites, one test per note (AC5, AC8, AC9, AC25)**: test/features/visual/capture.test.ts: Windows, iOS on Linux, Android, Linux desktop, macOS Screen Recording and chromium tests
+- ✓ **capture.test: two darwin desktop captures run one after the other**: test/features/visual/capture.test.ts
+- ✓ **capture.test: allowed domains and denied-host output reach the note**: test/features/visual/capture.test.ts
+- ✓ **visual.test: AC1, AC12, AC13, AC14, AC15, AC17, AC23, AC25, AC26**: test/features/visual/visual.test.ts has one test each, with AC12 and AC26 combined in one test
+- ✓ **ship.test: AC20, AC21, AC22, AC24**: test/features/ship/ship.test.ts: four new tests using the real publishImages and section
+- ✓ **review.test: visual text and blocking rule in prompt**: test/features/review/review.test.ts
+- ✓ **review-md.test: review.md lists captured screens**: test/features/review/review-md.test.ts
+- ✓ **docs.test: visual-check guide covers R25**: test/docs/docs.test.ts
+
+### Suggestions
+
+- **The first ship captures the views again, and cancelling can't stop that capture** (`src/features/visual/index.ts`): publish() captures the views again when treeOf(worktree) differs from the tree saved with the last capture. treeOf covers every file, including the audit trail under docs/agentic/<id>/, which the artifacts feature rewrites and commits at every milestone ('done', 'pr open'). The views are captured before the review, and review.md is written after it, so the first ship always captures the branch again even though no code changed. On Android or iOS that can mean another emulator boot before the PR opens. This capture runs with `new AbortController().signal`, so cancelling the ticket can't stop it before the CHECK_TIMEOUT_MIN limit. Fix: compare trees without ARTIFACTS_ROOT (or compare against the captured commit), and pass a signal that cancelling the ticket can abort. Capturing again on later PR pushes is what R21 asks for, so this is not blocking.
+- **Two Linux desktop captures can pick the same Xvfb display** (`src/features/visual/driver.ts`): desktopBackend.start picks a random display from :90 to :989 and waits until `xdotool getdisplaygeometry` succeeds there. If another capture already runs an Xvfb on that number, ours fails to start. The check still passes on the other display, because Ctx.until runs the probe before it looks at whether our Xvfb has exited. The app then opens on the other ticket's display, and the image could show the wrong window. Check that our Xvfb is still running after the check passes, or let Xvfb pick a free display with `-displayfd`.
+- **Android stop no longer runs adb kill-server, unlike the plan** (`src/features/visual/driver.ts`): The plan says stop runs `adb emu kill` and `adb kill-server`. The code kills only the lab's own emulator (`-s emulator-<port>`) and leaves the adb server running. The code comment gives the reason (the adb server belongs to the machine), and the test checks that kill-server is never called. Every process the lab started is still stopped (AC19), so this is a reasoned change. Note it in the plan or PR so the reviewer knows it was deliberate.
