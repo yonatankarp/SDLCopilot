@@ -8,6 +8,7 @@ import { checks } from "../src/features/checks/index.ts";
 import type { CheckResult, RunCheck } from "../src/features/checks/sandbox.ts";
 import { debug } from "../src/features/debug/index.ts";
 import { gates } from "../src/features/gates/index.ts";
+import { tasks } from "../src/features/tasks/index.ts";
 import { review, type ReviewSettings } from "../src/features/review/index.ts";
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 
@@ -25,6 +26,8 @@ export interface TestLab {
   /** Features after these (ship, debug, a test's own). */
   more?: FeatureFactory[];
   maxParallel?: number;
+  maxBuildBudgetUsd?: number;
+  maxTicketUsd?: number;
   /** The checks feature's agent sandbox. */
   agentSandbox?: { allowedDomains: string[]; env: NodeJS.ProcessEnv; home: string };
 }
@@ -38,10 +41,13 @@ export function makeLab(t: TestLab) {
     query: t.query ?? noQuery,
     maxTurns: 5,
     maxBudgetUsd: 0.1,
+    maxBuildBudgetUsd: t.maxBuildBudgetUsd,
+    maxTicketUsd: t.maxTicketUsd,
     maxParallel: t.maxParallel,
     features: [
       gates(),
       checks({ runCheck: t.runCheck ?? (async () => ({ exitCode: 0, output: "", timedOut: false, durationMs: 1 })), maxFixRounds: t.maxFixRounds ?? 3, lastRoundModel: "plan", agentSandbox: t.agentSandbox }),
+      tasks(),
       ...(t.review ? [review(t.review)] : []),
       artifacts({ record: t.record ?? (() => false) }),
       ...(t.more ?? []),
@@ -76,6 +82,7 @@ export function setup(
   {
     checkCommand = null as string | null, checks = [] as CheckResult[], runCheck = undefined as RunCheck | undefined, maxFixRounds = 3,
     review = undefined as ReviewSettings | undefined, worktree = "/tmp/wt-t-1",
+    maxBuildBudgetUsd = undefined as number | undefined, maxTicketUsd = undefined as number | undefined, costUsd = 0,
   } = {},
 ) {
   const store = openStore(":memory:");
@@ -95,10 +102,10 @@ export function setup(
   };
   const recorded: string[] = [];
   const record = (_s: unknown, _id: string, milestone: string) => void recorded.push(milestone);
-  const runner = makeLab({ store, events, query, runCheck: runCheck ?? fakeCheck, maxFixRounds, record, review });
+  const runner = makeLab({ store, events, query, runCheck: runCheck ?? fakeCheck, maxFixRounds, record, review, maxBuildBudgetUsd, maxTicketUsd });
   const ticket: TestTicket = { statusSince: 0,
     id: "t-1", repo: "/tmp/repo", baseBranch: "main", prUrl: null, title: "t", prompt: "p", models: MODELS, status: "queued", phase, branch: "agent/t-1",
-    worktree, sessionId: null, checkCommand, costUsd: 0, priorCostUsd: 0, createdAt: 0,
+    worktree, sessionId: null, checkCommand, costUsd, priorCostUsd: 0, createdAt: 0,
   };
   createTicket(store, ticket);
   const deltas: unknown[] = [];
@@ -115,8 +122,8 @@ export const result = (cost: number) => msg({ type: "result", subtype: "success"
 
 export const PLAN = "## Goal\nFix add.";
 
-export const planResult = (checkCommand: string) =>
-  msg({ type: "result", subtype: "success", result: "{json}", structured_output: { plan: PLAN, checkCommand }, total_cost_usd: 0.01, num_turns: 2, session_id: "s-1" });
+export const planResult = (checkCommand: string, tasks: unknown[] = []) =>
+  msg({ type: "result", subtype: "success", result: "{json}", structured_output: { plan: PLAN, checkCommand, tasks }, total_cost_usd: 0.01, num_turns: 2, session_id: "s-1" });
 
 export const SPEC = "## Problem\nadd() is wrong.\n\n## Acceptance criteria\nAC1: add(2, 3) is 5.";
 

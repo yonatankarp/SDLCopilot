@@ -1,4 +1,5 @@
 import type { FeatureFactory, StepContext } from "../../core/feature.ts";
+import { found, HttpError } from "../../core/http.ts";
 import { status } from "../../core/statuses.ts";
 import type { Item, Ticket } from "../../core/store.ts";
 import { fenced, when } from "../../core/markdown.ts";
@@ -31,7 +32,9 @@ export const checks = ({ runCheck, maxFixRounds, testPatterns = TEST_PATTERNS, l
   const { addItem, setStatus, enqueue } = core;
 
   async function verify({ ticket, job, signal, next }: StepContext): Promise<void> {
-    const command = core.view(ticket).checkCommand; // agreed with the plan (gates); none: nothing to run
+    // An item-by-item build (tasks) checks one item at a time, then the full command; otherwise the plan's, as you approved it.
+    const scoped = core.feature<{ checkFor: (t: Ticket) => { command: string; label: string } | null }>("tasks")?.checkFor(ticket);
+    const command = scoped ? scoped.command : core.view(ticket).checkCommand; // agreed with the plan (gates); none: nothing to run
     if (typeof command !== "string" || !command) return next();
     const fixRound = job.counters.fixRound ?? 0;
     setStatus(ticket.id, "checking");
@@ -40,7 +43,7 @@ export const checks = ({ runCheck, maxFixRounds, testPatterns = TEST_PATTERNS, l
     const passed = r.exitCode === 0 && !r.timedOut;
     const tree = treeOf(ticket.worktree);
     const last = core.store.listItems(ticket.id).findLast((i) => i.kind === "check");
-    const meta = { command, passed, exitCode: r.exitCode, timedOut: r.timedOut, durationMs: r.durationMs, fixRound, tree };
+    const meta = { command, passed, exitCode: r.exitCode, timedOut: r.timedOut, durationMs: r.durationMs, fixRound, tree, scope: scoped?.label ?? null };
     addItem(ticket.id, { kind: "check", text: r.output.slice(-16_000), meta });
     if (passed) return next();
     if (fixRound >= maxFixRounds) return void setStatus(ticket.id, "checks_failed");
@@ -56,8 +59,31 @@ export const checks = ({ runCheck, maxFixRounds, testPatterns = TEST_PATTERNS, l
     });
   }
 
+  const retries = new Map<string, AbortController>();
+
   return {
     name: "checks",
+    on: { cancelling: (id: string) => retries.get(id)?.abort() },
+    routes: [{
+      method: "POST",
+      path: /^\/api\/tickets\/([\w-]+)\/checks\/retry$/,
+      handle: ({ params: [id] }: { params: string[] }) => {
+        const ticket = found(core.store.getTicket(id), "No such ticket");
+        if (ticket.status !== "checks_failed") throw new HttpError(409, "Only failed checks can be retried");
+        const ac = new AbortController();
+        retries.set(id, ac);
+        // At the last fix round a failure goes straight back to checks_failed: no agent run.
+        const ctx = { ticket, job: { ticketId: id, prompt: "", counters: { fixRound: maxFixRounds } }, signal: ac.signal };
+        void verify({ ...ctx, next: () => core.continueAfter("checks", ctx) })
+          .catch((e) => {
+            if (ac.signal.aborted) return; // cancelled: the cancel already ended the ticket
+            addItem(id, { kind: "error", text: `Checks could not run: ${e instanceof Error ? e.message : e}`, meta: {} });
+            setStatus(id, "checks_failed");
+          })
+          .finally(() => retries.delete(id));
+        return core.view(core.store.getTicket(id)!);
+      },
+    }],
     statuses: {
       checking: status("Running", "Running checks", "active", { cancellable: true, afterRestart: "interrupted" }),
       checks_failed: status("Needs you", "Checks failed", "danger", { cancellable: true, resting: true, followUp: true, recorded: true }),
@@ -110,10 +136,12 @@ export function treeOf(worktree: string): string | undefined {
     const real = path.resolve(worktree, execFileSync("git", ["rev-parse", "--git-path", "index"], { cwd: worktree, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim());
     if (fs.existsSync(real)) {
       fs.copyFileSync(real, index); // a head start: git rehashes only what changed
-      // Keep the index's own time: git rehashes a file edited at the index's time (same size, same second: "racily clean"),
-      // and a fresh copy would look newer than every edit and hide them.
-      const { atime, mtime } = fs.statSync(real);
-      fs.utimesSync(index, atime, mtime);
+      // Keep the real index's time (rounded down to the second, never later): git rehashes an entry whose cached time is at
+      // or after the index's (same size, same second: "racily clean"). A fresh copy would look newer than every edit and hide
+      // them; the copy is never newer than the real index, so at worst git rehashes more.
+      // Tested by "treeOf: a same-size edit in the index's own second counts (racily clean)".
+      const { atimeMs, mtimeMs } = fs.statSync(real);
+      fs.utimesSync(index, Math.floor(atimeMs / 1000), Math.floor(mtimeMs / 1000));
     }
     git("add", "-A");
     return git("write-tree");
@@ -134,11 +162,11 @@ function testFiles(worktree: string, patterns: RegExp[]): string[] {
 export function renderVerification(t: Ticket, items: Item[]): string | null {
   const checks = items.filter((i) => i.kind === "check");
   if (!checks.length) return null;
-  const out = [`# Verification: ${t.title}`, "", "| # | Time | Round | Result | Exit | Duration |", "|---|---|---|---|---|---|"];
+  const out = [`# Verification: ${t.title}`, "", "| # | Time | Check | Round | Result | Exit | Duration |", "|---|---|---|---|---|---|---|"];
   checks.forEach((c, i) => {
     const m = c.meta;
     const result = m.passed ? "passed" : m.timedOut ? "timed out" : "failed";
-    out.push(`| ${i + 1} | ${when(c.ts)} | ${m.fixRound ? `after fix ${m.fixRound}` : "build"} | ${result} | ${m.exitCode ?? "-"} | ${(Number(m.durationMs) / 1000).toFixed(1)}s |`);
+    out.push(`| ${i + 1} | ${when(c.ts)} | ${m.scope ?? "full check"} | ${m.fixRound ? `after fix ${m.fixRound}` : "build"} | ${result} | ${m.exitCode ?? "-"} | ${(Number(m.durationMs) / 1000).toFixed(1)}s |`);
   });
   checks.forEach((c, i) => {
     out.push("", `## Run ${i + 1}`, "", `Command: \`${c.meta.command}\``, "", "End of the output:", "", fenced(c.text || "(no output)"));

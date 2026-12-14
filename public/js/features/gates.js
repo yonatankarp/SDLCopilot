@@ -1,5 +1,6 @@
-import { $, api, el, report, stylesheet } from "../core/dom.js";
-import { registerItem } from "../core/drawer.js";
+import { $, api, duration, el, money, report, stylesheet } from "../core/dom.js";
+import { activityNow, registerItem, registerNow } from "../core/drawer.js";
+import { blocks, sections } from "../core/doc.js";
 import { md } from "../core/markdown.js";
 import { state } from "../core/state.js";
 
@@ -10,39 +11,104 @@ stylesheet("/css/features/gates.css");
 $("new").querySelector(".dialog-foot").prepend(el("label", { title: "Agree on the requirements (what and why) before the implementation plan (how). Untick for small fixes." },
   el("input", { type: "checkbox", name: "specFirst", checked: true, defaultChecked: true }), " Spec first"));
 
-// The spec (what and why) and the plan (how) get the same review card; only the plan carries the checks.
+// The spec and the plan in History: always a record. Earlier versions are folded under a one-line summary.
+/** The plan's task list, with each item's check command: you approve the plan and the list together. */
+function taskList(it) {
+  const tasks = Array.isArray(it.meta.tasks) ? it.meta.tasks : [];
+  if (!tasks.length) return [];
+  const list = el("ol", { className: "task-list" }, ...tasks.map((t) => el("li", {},
+    el("strong", {}, t.title), `: ${t.does}`, t.criteria?.length ? ` (${t.criteria.join(", ")})` : "", " Check: ", t.checkCommand ? el("code", {}, t.checkCommand) : "none")));
+  return ["\n\n", el("strong", {}, `Task list (${tasks.length})`), list];
+}
+
 function renderDoc(it) {
   const isPlan = it.kind === "plan";
-  const { state: docState, feedback } = it.meta;
-  const box = el("div", { className: `item ${it.kind}` }, el("strong", {}, isPlan ? "Plan" : "Spec"), ` (${docState.replace("_", " ")})\n\n`, md(it.text));
-  if (feedback) box.append(`\n\nReviewer: ${feedback}`);
-  const command = it.meta.checkCommand ?? "";
-  // "checking": the plan check had it, then handed it to you (it flagged something or failed).
-  if (!["pending", "checking"].includes(docState) || state.tickets.get(it.ticketId)?.status !== `${it.kind}_review`) {
-    if (isPlan) box.append("\n\n", el("strong", {}, "Checks: "), command ? el("code", {}, command) : "none");
-    return box;
-  }
-  // The agent proposed it; you approve it, as is or edited. It runs without asking, in the sandbox.
-  box.classList.add("decision");
-  const cmd = isPlan && el("input", { className: "cmd", value: command, placeholder: "No checks", ariaLabel: "Check command" });
-  const note = el("textarea", { placeholder: "Feedback (required to request changes, optional note when approving)", ariaLabel: `${isPlan ? "Plan" : "Spec"} feedback` });
-  const approve = el("button", { className: "primary", type: "button" }, isPlan ? "Approve and build" : "Approve and plan");
-  const revise = el("button", { type: "button" }, "Request changes");
-  const send = (approve) =>
-    api("POST", `/api/tickets/${it.ticketId}/${it.kind}`, { approve, feedback: note.value, ...(cmd && { checkCommand: cmd.value }) }).catch(report);
-  approve.onclick = () => send(true);
-  // Sending it back needs a reason: say so at the box, instead of the server's error.
-  revise.onclick = () => {
-    if (note.value.trim()) return send(false);
-    note.setCustomValidity("Say what to change");
-    note.reportValidity();
-  };
-  note.oninput = () => note.setCustomValidity("");
-  if (cmd) box.append(el("label", { className: "cmd-label" }, el("strong", {}, "Checks"), " run after every build, sandboxed (empty: none)", cmd));
-  // The feedback sits with the buttons, in the bar that stays in view: after a long spec it was out of sight.
-  box.append(el("div", { className: "actions" }, note, approve, revise));
-  return box;
+  const all = state.items.filter((i) => i.kind === it.kind);
+  const box = el("div", { className: `item ${it.kind}` }, el("strong", {}, isPlan ? "Plan" : "Spec"), ` (${it.meta.state.replace("_", " ")})\n\n`, md(it.text));
+  if (it.meta.feedback) box.append(`\n\nReviewer: ${it.meta.feedback}`);
+  if (isPlan) box.append(...taskList(it));
+  if (isPlan) box.append("\n\n", el("strong", {}, "Checks: "), it.meta.checkCommand ? el("code", {}, it.meta.checkCommand) : "none");
+  if (all.at(-1) === it) return box;
+  return el("details", { className: "item old-doc" }, el("summary", {}, `${isPlan ? "Plan" : "Spec"} v${all.indexOf(it) + 1} · sent back: ${it.meta.feedback || "replaced"}`), box);
 }
+
+/** The Now screen of a document waiting for review: a readable page, the actions pinned below. */
+function docNow(kind) {
+  return (t) => {
+    const isPlan = kind === "plan";
+    const idx = state.items.findLastIndex((i) => i.kind === kind);
+    const it = state.items[idx];
+    const say = isPlan ? "approve the plan" : "approve the spec";
+    const next = isPlan ? "then the build starts" : "then the plan is written";
+    if (!it) return { turn: "you", say, next, body: [] };
+    const body = [];
+    const parts = sections(it.text);
+    for (const sec of parts) {
+      if (/acceptance criteria/i.test(sec.title)) {
+        const parts = blocks(sec.text);
+        const total = parts.filter((c) => c.id).length;
+        body.push(el("h3", {}, sec.title));
+        if (!total) {
+          body.push(md(sec.text)); // no ids found: the section as written
+          continue;
+        }
+        const hideFrom = total > 8 ? 5 : Infinity;
+        let ol = null;
+        let n = 0;
+        let hidden = 0;
+        for (const part of parts) {
+          if (!part.id) {
+            ol = null;
+            body.push(md(part.other)); // whatever isn't a criterion stays, in its place
+            continue;
+          }
+          if (!ol) body.push((ol = el("ol", { className: "criteria", start: n + 1 })));
+          const hide = n++ >= hideFrom;
+          if (hide) hidden++;
+          ol.append(el("li", { hidden: hide }, el("code", {}, part.id), " ", md(part.text)));
+        }
+        if (hidden) {
+          const btn = el("button", { type: "button", className: "link" }, `Show ${hidden} more`);
+          btn.onclick = () => {
+            $("now-body").querySelectorAll("ol.criteria li[hidden]").forEach((li) => (li.hidden = false));
+            btn.remove();
+          };
+          body.push(btn);
+        }
+        continue;
+      }
+      const short = /^problem$|non-goals|out of scope/i.test(sec.title);
+      body.push(el("section", { className: short ? "short" : "" }, ...(sec.title ? [el("h3", {}, sec.title)] : []), md(sec.text)));
+    }
+    const run = state.items.slice(0, idx).findLast((i) => i.kind === "run");
+    if (run) body.push(el("details", { className: "run-details" }, el("summary", {}, "Run details"), `${run.meta.model ?? "?"} · ${money(run.meta.costUsd)} · ${duration(run.meta.durationMs)}`));
+    // The task list goes with the plan: you approve both.
+    if (isPlan) body.push(el("section", {}, ...taskList(it).slice(1)));
+    const docState = it.meta.state;
+    const command = it.meta.checkCommand ?? "";
+    const cmd = isPlan && el("input", { className: "cmd", value: command, placeholder: "No checks", ariaLabel: "Check command" });
+    if (cmd) {
+      body.push(el("label", { className: "cmd-label" }, el("strong", {}, "Checks"), " run after every build, sandboxed (empty: none)", cmd));
+      const check = state.items.findLast((i) => i.kind === "plancheck");
+      if (check && !check.meta.approved && !check.meta.passed) body.push(el("div", { className: "plancheck-findings" }, el("strong", {}, "Plan check: needs you"), md(check.text)));
+    }
+    if (!["pending", "checking"].includes(docState)) return { turn: "you", say, next, body: [...body, el("p", { className: "muted" }, "Waiting for the plan check")] };
+    const note = el("textarea", { placeholder: "Feedback (required to send back, optional note when approving)", ariaLabel: `${isPlan ? "Plan" : "Spec"} feedback` });
+    const approve = el("button", { className: "primary", type: "button" }, isPlan ? "Approve and build" : "Approve and plan");
+    const revise = el("button", { type: "button" }, "Send back");
+    const send = (yes) => api("POST", `/api/tickets/${it.ticketId}/${kind}`, { approve: yes, feedback: note.value, ...(cmd && { checkCommand: cmd.value }) }).catch(report);
+    approve.onclick = () => send(true);
+    // Sending it back needs a reason: say so at the box, instead of the server's error.
+    revise.onclick = () => {
+      if (note.value.trim()) return send(false);
+      note.setCustomValidity("Say what to change");
+      note.reportValidity();
+    };
+    note.oninput = () => note.setCustomValidity("");
+    return { turn: "you", say, next, body, bar: el("div", { className: "actions" }, note, approve, revise) };
+  };
+}
+registerNow(["spec_review", "plan_review"], (t) => docNow(t.status === "spec_review" ? "spec" : "plan")(t));
 
 // The document repeats the agent's last message: the conversation shows it once, as the document.
 registerItem("spec", renderDoc, { repeatsAssistant: true });
@@ -54,3 +120,5 @@ registerItem("plancheck", (it) => {
   const verdict = it.meta.passed ? "Plan check: passed" : "Plan check: needs you";
   return el("div", { className: `item plancheck ${it.meta.passed ? "pass" : "fail"}` }, el("strong", {}, verdict), md(it.text));
 });
+
+registerNow("plan_checking", activityNow("The plan check"));

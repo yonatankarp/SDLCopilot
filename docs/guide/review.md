@@ -19,3 +19,14 @@ A fix run can't ask you questions. When it hits something only you can settle (a
 ## Settings
 
 `MAX_REVIEW_ROUNDS`, `TEST_PATTERNS`, `TIER_REVIEW`.
+
+## From round to round
+
+From round 2 on, the reviewer still starts a fresh session, but it is given the previous round's findings and planned-test rows. It follows up each finding as fixed, still open, or no longer applies (with a reason), and gives each planned test a row again under the same id.
+
+- A still-open finding keeps its severity. It changes only if the reviewer gives a reason; otherwise the old severity stands.
+- A finding with no follow-up stays open and blocks as before. One that came from a criterion or test row counts as fixed once its row is met.
+- A planned test row from the previous round that is missing from this one blocks ("<id> wasn't checked").
+- A planned test is never a suggestion: while its row is not met, it blocks.
+- The review shows each previous finding with its follow-up and any reason.
+- A new cycle (after you follow up on a failed review) starts clean, with no previous findings.
