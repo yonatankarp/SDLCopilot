@@ -3,6 +3,7 @@
 | # | Time | Check | Round | Result | Exit | Duration |
 |---|---|---|---|---|---|---|
 | 1 | 2026-12-14 10:34:44 UTC | item 1 | build | passed | 0 | 0.3s |
+| 2 | 2026-12-14 10:36:10 UTC | item 2 | build | passed | 0 | 0.2s |
 
 ## Run 1
 
@@ -47,4 +48,30 @@ End of the output:
 ℹ skipped 0
 ℹ todo 0
 ℹ duration_ms 192.462083
+```
+
+## Run 2
+
+Command: `node --test "test/features/visual/*.test.ts"`
+
+End of the output:
+
+```
+✔ a valid visual check parses unchanged and renders for approval (0.871625ms)
+✔ skip, malformed and view-less checks are skips with a reason (0.131875ms)
+✔ touchesUi matches globs against changed files (1.678625ms)
+✔ the schema requires skip, uiPatterns and surfaces (0.064834ms)
+✔ colours: 16, 256, true colour, bold and inverse, per theme (0.909667ms)
+✔ cursor moves place text (0.193333ms)
+✔ erasing line and display (0.179667ms)
+✔ the alternate screen shows its own content and restores the main one (0.24575ms)
+✔ other sequences are ignored, escapes in text are HTML-safe, lines scroll (0.694583ms)
+ℹ tests 9
+ℹ suites 0
+ℹ pass 9
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 90.767125
 ```
