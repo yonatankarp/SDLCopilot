@@ -10,7 +10,7 @@ At each milestone of the ticket (for example spec approved, plan approved, done)
 
 ## What you see and do
 
-`docs/agentic/<date>-<slug>-<id>/` holds the intent, spec, plan, checks, review and approvals. The server commits them as `sdlcopilot <sdlcopilot@localhost>` with the message `sdlcopilot: <milestone> (<ticket id>)`. Agents must ask before writing there.
+`docs/agentic/<date>-<slug>-<id>/` holds the intent, spec, plan, checks, review, approvals and report (`report.md`: time per status, asks, runs and cost). The server commits them as `sdlcopilot <sdlcopilot@localhost>` with the message `sdlcopilot: <milestone> (<ticket id>)`. Agents must ask before writing there.
 
 ## Settings
 

@@ -717,3 +717,12 @@ test("each poll updates the ticket's one ship_pr row; the PR's opening time is k
   assert.equal(r.auto_merge, 0, "a draft isn't merged by the lab");
   assert.equal(r.opened_at, openedAt);
 });
+
+test("decisions() collects the lines of several item summaries (items 1 and 3)", () => {
+  const items = [
+    { kind: "assistant", text: "Item 1 done.\n\n## Decided without you\n- Chose A." },
+    { kind: "assistant", text: "Item 2 done.\n\n## Decided without you\n- none" },
+    { kind: "assistant", text: "Item 3 done.\n\n## Decided without you\n- Chose C." },
+  ];
+  assert.equal(decisions(items), "- Chose C.\n- Chose A.");
+});

@@ -1,5 +1,6 @@
 import { renderBoard } from "./board.js";
 import { $, api, duration, el, money, report } from "./dom.js";
+import { keepDecisions } from "./keep.js";
 import { md } from "./markdown.js";
 import { repoName, state, status } from "./state.js";
 
@@ -13,6 +14,10 @@ const heads = []; // (ticket) → nodes, shown in the muted line of Now
 const nows = new Map(); // status → render(ticket) → { turn, say, next, body, bar }
 let tab = "now";
 let lastStatus = null;
+let kept = new Map(); // the screen's card waiting for you, kept across redraws (keep.js)
+function forgetDrafts() {
+  kept = new Map();
+}
 
 const repeats = new Set(); // item kinds that repeat the agent's last message (a document): it is shown once
 /** render(item) → node; null: recorded, not shown. `repeatsAssistant`: the item's text is the message before it. */
@@ -58,6 +63,7 @@ export function focusReply() {
 
 /** Opens a ticket, always on Now. `decision`: the cursor goes to what waits for you (the home screen's action button). */
 export async function select(id, { decision = false } = {}) {
+  if (id !== state.selectedId) forgetDrafts();
   state.selectedId = id;
   state.live = null;
   const data = await api("GET", `/api/tickets/${id}`);
@@ -152,9 +158,31 @@ function renderNow() {
   const parts = [el("span", { title: t.repo }, repoName(t.repo)), ...heads.flatMap((h) => h(t)), ...(now.next ? [el("span", {}, now.next)] : [])];
   $("d-sub").replaceChildren(...parts.flatMap((p, i) => (i ? [" · ", p] : [p])));
   if (!same) {
-    $("now-body").replaceChildren(...now.body);
-    $("now-bar").replaceChildren(...(now.bar ? [now.bar] : []));
-    $("now-bar").hidden = !now.bar;
+    // A screen that waits for you (a question, a spec or plan, an approval) keeps its nodes while its item is unchanged:
+    // its step, what you chose or typed, and the focus survive the redraw.
+    const it = state.items.findLast((i) => ["request", "spec", "plan"].includes(i.kind) && ["pending", "checking"].includes(i.meta.state));
+    const waiting = !!it && now.turn === "you" && (!!now.bar || now.body.some((n) => n.classList?.contains("request")));
+    const unit = { classList: { contains: (c) => waiting && c === "decision" }, body: now.body, bar: now.bar };
+    const swapped = keepDecisions(kept, [{ id: "now", status: t.status, item: it }], [unit]);
+    kept = swapped.kept;
+    const screen = swapped.nodes[0];
+    const box = $("now-body").contains(document.activeElement) ? $("now-body") : $("now-bar").contains(document.activeElement) ? $("now-bar") : null;
+    const active = box ? document.activeElement : null;
+    let start, end, dir;
+    if (active) {
+      try {
+        start = active.selectionStart;
+        end = active.selectionEnd;
+        dir = active.selectionDirection;
+      } catch {}
+    }
+    $("now-body").replaceChildren(...screen.body);
+    $("now-bar").replaceChildren(...(screen.bar ? [screen.bar] : []));
+    $("now-bar").hidden = !screen.bar;
+    if (active && active.isConnected && document.activeElement !== active) {
+      active.focus({ preventScroll: true });
+      if (typeof start === "number") try { active.setSelectionRange(start, end, dir ?? "none"); } catch {}
+    }
   }
   placeReply();
 }
@@ -165,8 +193,9 @@ function placeReply() {
   const f = $("followup");
   f.hidden = !t || !status(t).followUp || (tab !== "now" && tab !== "history");
   if (f.hidden) return;
-  if (tab === "now") $("now-body").after(f);
-  else $("items").after(f);
+  // Only when it isn't already there: moving a node, even to its own place, takes the focus off it.
+  const before = tab === "now" ? $("now-body") : $("items");
+  if (before.nextElementSibling !== f) before.after(f);
 }
 
 /** The open tab, from state. Now is always current: it carries the head. */
@@ -225,6 +254,7 @@ $("d-cancel").onclick = () => {
   api("POST", `/api/tickets/${state.selectedId}/cancel`).catch(report);
 };
 $("d-close").onclick = () => {
+  forgetDrafts();
   state.selectedId = null;
   $("drawer").hidden = true;
   renderBoard();

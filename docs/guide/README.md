@@ -15,6 +15,7 @@
 - [The audit trail](audit-trail.md)
 - [Repo context](repo-context.md)
 - [Debug tab](debug.md)
+- [Report](report.md)
 - [Security model](security.md)
 - [Evals](evals.md)
 - [Troubleshooting](troubleshooting.md)
