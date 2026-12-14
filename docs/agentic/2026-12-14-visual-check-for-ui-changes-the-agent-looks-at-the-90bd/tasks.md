@@ -9,7 +9,7 @@ Progress: 5 of 8 done
 | 3 | Capture driver backends | done | 40613f4 | passed |
 | 4 | Prerequisites and sandboxed capture runner | done | eade76c | passed |
 | 5 | Visual feature: approval, after-build capture, tools, route | done | 8fbbc38 | passed |
-| 6 | Reviewer sees screenshots | pending | - | - |
+| 6 | Reviewer sees screenshots | in progress | - | - |
 | 7 | PR screenshots on a lab-owned branch | pending | - | - |
 | 8 | Guide page and full check | pending | - | - |
 
