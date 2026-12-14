@@ -6,6 +6,7 @@
 | 2 | 2026-12-14 10:36:10 UTC | item 2 | build | passed | 0 | 0.2s |
 | 3 | 2026-12-14 10:38:47 UTC | item 3 | build | passed | 0 | 0.2s |
 | 4 | 2026-12-14 10:40:26 UTC | item 4 | build | passed | 0 | 0.3s |
+| 5 | 2026-12-14 10:44:16 UTC | item 5 | build | passed | 0 | 0.4s |
 
 ## Run 1
 
@@ -166,4 +167,32 @@ End of the output:
 ℹ skipped 10
 ℹ todo 0
 ℹ duration_ms 235.473042
+```
+
+## Run 5
+
+Command: `node --test test/features/visual/visual.test.ts`
+
+End of the output:
+
+```
+✔ AC1: a skip in the plan is noted, and no image is ever taken (4.33025ms)
+✔ AC12, AC26: captures use the command approved with the plan, the latest approval (8.311917ms)
+✔ AC13: a change that touches no UI file takes no images and adds no item (1.958917ms)
+✔ AC14: 2 views × 2 schemes × before/after = 8 images (6.563459ms)
+✔ the base is captured once for the same commit and config (8.229667ms)
+✔ AC15: a view that only exists on the branch is 'new', and isn't a failure (4.57025ms)
+✔ a view that is gone from the branch is 'removed' with its before image (4.905375ms)
+✔ AC17: an app that won't start is a note with the end of its output, and the ticket goes on (3.70075ms)
+✔ AC23: the route serves the latest images as data URLs (5.803334ms)
+✔ AC25: on Windows the visual check is skipped with a note, and the ticket goes on (1.547458ms)
+✔ the reviewer is told which views were captured, and how to look at them (6.241417ms)
+ℹ tests 11
+ℹ suites 0
+ℹ pass 11
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 291.00375
 ```

@@ -1,6 +1,6 @@
 # Tasks: Visual check for UI changes: the agent looks at the page, and the PR shows before/after screenshots
 
-Progress: 4 of 8 done
+Progress: 5 of 8 done
 
 | # | Item | Status | Commit | Check |
 |---|---|---|---|---|
@@ -8,7 +8,7 @@ Progress: 4 of 8 done
 | 2 | Visual config and terminal renderer | done | 7f1356e | passed |
 | 3 | Capture driver backends | done | 40613f4 | passed |
 | 4 | Prerequisites and sandboxed capture runner | done | eade76c | passed |
-| 5 | Visual feature: approval, after-build capture, tools, route | in progress | - | - |
+| 5 | Visual feature: approval, after-build capture, tools, route | done | 8fbbc38 | passed |
 | 6 | Reviewer sees screenshots | pending | - | - |
 | 7 | PR screenshots on a lab-owned branch | pending | - | - |
 | 8 | Guide page and full check | pending | - | - |
@@ -65,3 +65,19 @@ Item 4 is done. I added `src/features/visual/capture.ts`, and `SandboxPaths` now
 - For Android the sandbox env sets `ANDROID_AVD_HOME` to the real `~/.android/avd`, while `HOME` stays the lab's check home.
 - Concurrent base captures of the same sha for one ticket are serialised per folder.
 - The sandbox's output is added to the log only when the capture failed or the driver exited non-zero.
+
+### Item 5: Visual feature: approval, after-build capture, tools, route
+
+Item 5 is done. `node --test test/features/visual/visual.test.ts` passes (11 tests) and `tsc --noEmit` is clean. I didn't commit.
+
+## Decided without you
+- `publish` and `cleanup` are not in `api`; item 7 adds them with `publish.ts`.
+- `treeOf` is passed in through `VisualSettings` (from `app.ts`), because a feature can't import `checks`. Without it the item's `tree` is undefined.
+- `changedFiles` is injected as `(ticket) => string[]`. `app.ts` builds it from git, leaving out the audit trail.
+- If `changedFiles` throws, the capture is skipped silently. The UI-file check runs before the Windows check, so a Windows ticket that changes no UI file gets no note item.
+- If the base's app fails to start but the branch captures fine, the view is `new` and a note about the base is added. A view only missing on the base adds no note.
+- When the app can't be started on the branch, the shots are `failed`, and each one carries the error and the end of the app's output.
+- A cancel during capture sets the status to `cancelled`.
+- The build tool is registered only in the `build` phase (fix runs included) and the review tool only in the `review` phase. Both appear only when an approved, non-skipped config exists.
+- Image names are `<surface #>-<kind>-<view slug>-<scheme>-<before|after>.png`.
+- Base images are copied into `dataDir/visual/<id>/base/` so the cache survives between rounds.
