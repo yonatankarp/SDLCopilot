@@ -4,6 +4,7 @@ import path from "node:path";
 import type { Core } from "../../core/feature.ts";
 import type { Ticket } from "../../core/store.ts";
 import { type Gh, githubOrigin, labGit } from "../../core/git.ts";
+import { replaceSection } from "../visual/publish.ts";
 import { checksOf, ciCounts, ciFixPrompt, commentsPrompt, conflictPrompt, jobId, newComments, PR_FIELDS, prRef, type Comment, type PrView } from "./watch.ts";
 
 /**
@@ -105,13 +106,30 @@ export function createShipper(deps: ShipDeps) {
     return true;
   }
 
-  function prBody(t: ShipTicket): string {
+  /** The visual check's Screenshots section for the PR ("" for none). A failure is a ship note, never a failed ship. */
+  async function screenshots(t: ShipTicket): Promise<string> {
+    const v = core.feature<{ publish: (t: Ticket) => Promise<string>; cleanup: (t: Ticket) => void }>("visual");
+    if (!v) return "";
+    try {
+      return await v.publish(t);
+    } catch (e) {
+      addItem(t.id, { kind: "ship", text: `Could not add the screenshots: ${message(e)}`, meta: {} });
+      return "";
+    }
+  }
+  const dropImages = (t: Ticket): void => {
+    try {
+      core.feature<{ cleanup: (t: Ticket) => void }>("visual")?.cleanup(t);
+    } catch {}
+  };
+
+  function prBody(t: ShipTicket, shots = ""): string {
     // From an issue: the issue is the description. Quoting it would ping everyone it @mentions, and its #refs.
     const closes = issues()?.prNote(t);
     const request = closes ?? (t.prompt.length > 4000 ? `${t.prompt.slice(0, 4000)}\n\n[cut]` : t.prompt);
     const dir = trail(t);
     const decided = decisions(store.listItems(t.id));
-    return `${request}${decided ? `\n\n## Decided without you\n\n${decided}` : ""}\n\n---\nOpened by ${PRODUCT_NAME}, ticket \`${t.id}\`.${dir ? ` The spec, plan, checks and review are in \`${dir}/\` on this branch.` : ""}`;
+    return `${request}${decided ? `\n\n## Decided without you\n\n${decided}` : ""}${shots ? `\n\n${shots}` : ""}\n\n---\nOpened by ${PRODUCT_NAME}, ticket \`${t.id}\`.${dir ? ` The spec, plan, checks and review are in \`${dir}/\` on this branch.` : ""}`;
   }
 
   /** Commit, push (never forced), open the PR the first time. Fails into ship_failed with git's or gh's message. */
@@ -121,10 +139,24 @@ export function createShipper(deps: ShipDeps) {
       // A non-fast-forward (someone changed the PR branch on GitHub) fails here and says so: nothing is overwritten.
       labGit(t.worktree)("push", "--no-verify", "--set-upstream", "origin", `${t.branch}:${t.branch}`);
       let url = t.prUrl;
-      if (url) addItem(t.id, { kind: "ship", text: "Pushed the new commits to the pull request.", meta: { url } });
+      // Without the visual feature there is nothing to wait for: no extra tick before the PR is opened.
+      const shots = core.feature("visual") ? await screenshots(t) : "";
+      if (url) {
+        addItem(t.id, { kind: "ship", text: "Pushed the new commits to the pull request.", meta: { url } });
+        if (core.feature("visual")) {
+          try {
+            // Only the Screenshots section changes; the rest of the description stays as it is.
+            const body = (JSON.parse(await deps.gh(["pr", "view", url, "--json", "body"], t.worktree)) as { body?: string }).body ?? "";
+            const next = replaceSection(body, shots);
+            if (next !== body) await deps.gh(["pr", "edit", url, "--body", next], t.worktree);
+          } catch (e) {
+            addItem(t.id, { kind: "ship", text: `Could not update the screenshots in the pull request: ${message(e)}`, meta: {} });
+          }
+        }
+      }
       else {
         const base = t.baseBranch ? ["--base", t.baseBranch] : []; // none known: GitHub's default branch
-        const out = await deps.gh(["pr", "create", "--head", t.branch, ...base, "--title", t.title, "--body", prBody(t)], t.worktree);
+        const out = await deps.gh(["pr", "create", "--head", t.branch, ...base, "--title", t.title, "--body", prBody(t, shots)], t.worktree);
         url = out.trim().split("\n").pop()!;
         addItem(t.id, { kind: "ship", text: "Opened a pull request.", meta: { url } });
         issues()?.prOpened(t, url);
@@ -162,6 +194,7 @@ export function createShipper(deps: ShipDeps) {
       throw new Error(`The merge stopped (${message(e).split("\n")[0]}); your checkout is as it was. Merge ${t.branch} yourself.`);
     }
     removeWorktree(t);
+    dropImages(t);
     addItem(t.id, { kind: "ship", text: `Merged into ${current}.`, meta: { into: current } });
     setStatus(t.id, "merged");
   }
@@ -289,6 +322,7 @@ export function createShipper(deps: ShipDeps) {
 
   /** Merged or closed on GitHub: the worktree goes; once merged, the branch too (its work is in the base branch). */
   function closed(t: ShipTicket, merged: boolean): void {
+    dropImages(t);
     try {
       removeWorktree(t);
     } catch (e) {

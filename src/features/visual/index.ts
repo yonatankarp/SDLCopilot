@@ -8,6 +8,8 @@ import type { Item, Ticket } from "../../core/store.ts";
 import { parseVisual, renderVisual, touchesUi, VISUAL_INSTRUCTIONS, VISUAL_SCHEMA, type Surface, type VisualOutput } from "./config.ts";
 import type { CaptureOutcome, RunCapture } from "./capture.ts";
 import type { Shot } from "./driver.ts";
+import { deleteImageBranch, publishImages, section } from "./publish.ts";
+import { githubOrigin } from "../../core/git.ts";
 
 export interface VisualSettings {
   runCapture: RunCapture;
@@ -305,6 +307,35 @@ export const visual = ({ runCapture, platform = process.platform, baseOf, change
       },
     ],
     api: {
+      /**
+       * The PR's "Screenshots" section ("" when the change touches no UI file, or nothing was captured). Images of an
+       * older tree (a merge of the base branch was pushed since) are captured again first. Throws when pushing fails.
+       */
+      async publish(t: Ticket): Promise<string> {
+        const config = configOf(t.id);
+        const origin = githubOrigin(t.repo);
+        if (!config || !origin || platform === "win32") return "";
+        let changed: string[];
+        try {
+          changed = changedFiles(t);
+        } catch {
+          return "";
+        }
+        if (!touchesUi(changed, config.uiPatterns)) return "";
+        let item = latest(t.id);
+        if (item && treeOf(t.worktree) !== (item.meta as unknown as VisualMeta).tree) {
+          await capture({ ticket: t, signal: new AbortController().signal, next: () => {} } as unknown as StepContext);
+          item = latest(t.id);
+        }
+        if (!item) return "";
+        const m = item.meta as unknown as VisualMeta;
+        if (!m.shots.some((s) => s.before || s.after)) return section(m, origin.owner, origin.name, "");
+        return section(m, origin.owner, origin.name, publishImages(t, m));
+      },
+      /** The ticket's image branch goes (merged, closed or cleaned up). */
+      cleanup(t: Ticket): void {
+        deleteImageBranch(t);
+      },
       /** What the reviewer is told: the views captured, the notes, and how to look at the images ("" for none). */
       forReview(ticketId: string): string {
         const item = store.listItems(ticketId).findLast((i) => i.kind === "visual" && !i.meta.skipped);
