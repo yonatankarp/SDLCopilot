@@ -1,6 +1,6 @@
 # Tasks: Visual check for UI changes: the agent looks at the page, and the PR shows before/after screenshots
 
-Progress: 6 of 8 done
+Progress: 7 of 8 done
 
 | # | Item | Status | Commit | Check |
 |---|---|---|---|---|
@@ -10,7 +10,7 @@ Progress: 6 of 8 done
 | 4 | Prerequisites and sandboxed capture runner | done | eade76c | passed |
 | 5 | Visual feature: approval, after-build capture, tools, route | done | 8fbbc38 | passed |
 | 6 | Reviewer sees screenshots | done | b58e010 | passed |
-| 7 | PR screenshots on a lab-owned branch | in progress | - | - |
+| 7 | PR screenshots on a lab-owned branch | done | b43623a | passed |
 | 8 | Guide page and full check | pending | - | - |
 
 ## Notes
@@ -89,3 +89,16 @@ Item 6 is implemented, but two review-md tests fail here, so the item's check is
 **Decided without you**
 - The reviewer's visual text is captured when the review starts. The same text is stored on the review item when the verdict arrives, so a recapture in between isn't reflected in what review.md lists.
 - The reviewer's own session already gets the `screenshots()` tool from item 5, so I added no tool wiring here.
+
+### Item 7: PR screenshots on a lab-owned branch
+
+Item 7 is implemented and type-checks. I couldn't run its tests, because the ship fixture's `git commit` fails in this sandbox, so the new ship tests haven't run. The server's `ship.test.ts` run will be the first real result.
+
+**Decided without you**
+- The image branch is named `lab-screenshots/<ticket id>`, because the plan only said `<name>`.
+- The branch holds only the latest round's images, flat by file name. Each push is a new commit on top of the old one.
+- `api.publish` takes only the ticket, not `(t, gh)`, since it needs only the repo's origin.
+- If publishing or the description update fails on an existing PR, the push stays and a ship note is added. The old section stays in the description.
+- If `api.publish` finds no earlier capture item for the ticket, it adds no section and doesn't capture. Only a stale tree triggers a recapture.
+- No ticket-cleanup hook exists in core, so the image branch is deleted where `ship` closes a PR (merged or closed) and on the local merge.
+- The image files in `dataDir` are kept, because only the branch deletion is required.

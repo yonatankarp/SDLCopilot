@@ -8,6 +8,9 @@
 | 4 | 2026-12-14 10:40:26 UTC | item 4 | build | passed | 0 | 0.3s |
 | 5 | 2026-12-14 10:44:16 UTC | item 5 | build | passed | 0 | 0.4s |
 | 6 | 2026-12-14 10:44:47 UTC | item 6 | build | passed | 0 | 0.5s |
+| 7 | 2026-12-14 10:46:47 UTC | item 7 | build | failed | 1 | 31.0s |
+| 8 | 2026-12-14 10:48:21 UTC | item 7 | after fix 1 | failed | 1 | 36.1s |
+| 9 | 2026-12-14 10:49:12 UTC | item 7 | after fix 2 | passed | 0 | 34.3s |
 
 ## Run 1
 
@@ -222,4 +225,436 @@ End of the output:
 ℹ skipped 0
 ℹ todo 0
 ℹ duration_ms 412.949333
+```
+
+## Run 7
+
+Command: `node --test test/features/ship/ship.test.ts`
+
+End of the output:
+
+```
+✔ a done GitHub ticket ships on its own: commit, push (hooks off), PR against the branch it started from (1269.728292ms)
+✔ never a forced push: if the PR branch moved on GitHub, the ticket waits in ship_failed with git's reason (1763.565209ms)
+✔ nothing ships on its own without a change, without GitHub, or once the ticket moved on (951.538416ms)
+✔ a merged or closed PR removes the worktree, unless a follow-up started meanwhile (1101.424125ms)
+✔ a closed PR keeps its branch: the work is nowhere else (861.185333ms)
+✔ Ship on a local repo merges into the branch it started from, only into a clean checkout on that branch (1367.425125ms)
+✔ a merge conflict leaves your checkout as it was (865.710083ms)
+✔ a restart cuts a push off: the ticket can ship again without a new agent run (584.6065ms)
+✖ a ticket from an issue: the PR closes it, and the issue hears when the ticket starts and when the PR opens (814.949333ms)
+✔ decisions: the agent's latest 'Decided without you' sections, none left out, 'none' skipped (0.71525ms)
+✔ behind its base: the lab merges main in and pushes, without an agent run or the repo's hooks (1295.922958ms)
+✔ after the lab merged a newer main, the change is still only the ticket's, though your checkout is behind (2104.904833ms)
+✔ a conflict with main: the agent resolves the files, the lab commits the merge and pushes (1595.057417ms)
+✔ a resolved conflict is committed before the checks and review: they see the ticket's change, not main's (ticket #68) (1864.587833ms)
+✔ conflict markers left in the files: nothing is committed, the ticket waits for you (1724.198417ms)
+✔ CI failed: a fix run with the failed job's log; once per commit, then it waits for you (1248.09725ms)
+✔ CI still running, or no CI at all: the lab waits and never merges (830.505875ms)
+✔ review comments: only people with write access, not bots, each comment once (2022.02475ms)
+✔ all green: the lab merges that very commit, then removes the worktree and the branch; a draft is held (2015.699958ms)
+✔ a merge GitHub refuses (a required review) waits for you; once you merge it on GitHub, it's cleaned up (1058.168167ms)
+✔ skipped or neutral checks alone are no CI: the lab doesn't merge on them (965.713ms)
+✔ the lab starts at most maxPrRuns runs for a PR since your last message; then it waits for you (1182.634334ms)
+✔ ciCounts: passed checks out of all; skipped and neutral count as passed, running and failed don't (0.194333ms)
+✔ the PR line: review, CI count and merging, each left out when unknown (1101.572417ms)
+✔ each poll updates the ticket's one ship_pr row; the PR's opening time is kept (800.187375ms)
+✖ a UI PR's description has a Screenshots section, its images are on the lab's branch and not in the PR's diff (316.054917ms)
+✖ a push to an open PR updates only the Screenshots section (348.594083ms)
+✖ a merged PR deletes the ticket's image branch, here and on GitHub (321.808458ms)
+✖ images that can't be pushed: the PR opens without them, with a note, not ship_failed (319.994417ms)
+ℹ tests 29
+ℹ suites 0
+ℹ pass 24
+ℹ fail 5
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 30884.925667
+
+✖ failing tests:
+
+test at test/features/ship/ship.test.ts:259:1
+✖ a ticket from an issue: the PR closes it, and the issue hears when the ticket starts and when the PR opens (814.949333ms)
+  AssertionError [ERR_ASSERTION]: the issue, not the request quoting it
+      at TestContext.<anonymous> (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxn00lru-90bd/test/features/ship/ship.test.ts:266:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'label',
+    expected: /^Closes octo\/repo#12\n\n---\nOpened by SDLCopilot/,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+test at test/features/ship/ship.test.ts:570:1
+✖ a UI PR's description has a Screenshots section, its images are on the lab's branch and not in the PR's diff (316.054917ms)
+  TypeError [Error]: Cannot read properties of undefined (reading 'factory')
+      at setup.more (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxn00lru-90bd/test/features/ship/ship.test.ts:572:48)
+      at createLab (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxn00lru-90bd/src/core/runner.ts:140:15)
+      at makeLab (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxn00lru-90bd/test/lab.ts:35:15)
+      at setup (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxn00lru-90bd/test/features/ship/ship.test.ts:90:15)
+      at TestContext.<anonymous> (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxn00lru-90bd/test/features/ship/ship.test.ts:572:13)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+
+test at test/features/ship/ship.test.ts:590:1
+✖ a push to an open PR updates only the Screenshots section (348.594083ms)
+  TypeError [Error]: Cannot read properties of undefined (reading 'factory')
+      at setup.more (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxn00lru-90bd/test/features/ship/ship.test.ts:592:48)
+      at createLab (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxn00lru-90bd/src/core/runner.ts:140:15)
+      at makeLab (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxn00lru-90bd/test/lab.ts:35:15)
+      at setup (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxn00lru-90bd/test/features/ship/ship.test.ts:90:15)
+      at TestContext.<anonymous> (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxn00lru-90bd/test/features/ship/ship.test.ts:592:13)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+
+test at test/features/ship/ship.test.ts:613:1
+✖ a merged PR deletes the ticket's image branch, here and on GitHub (321.808458ms)
+  TypeError [Error]: Cannot read properties of undefined (reading 'factory')
+      at setup.more (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxn00lru-90bd/test/features/ship/ship.test.ts:615:48)
+      at createLab (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxn00lru-90bd/src/core/runner.ts:140:15)
+      at makeLab (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxn00lru-90bd/test/lab.ts:35:15)
+      at setup (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxn00lru-90bd/test/features/ship/ship.test.ts:90:15)
+      at TestContext.<anonymous> (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxn00lru-90bd/test/features/ship/ship.test.ts:615:13)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+
+test at test/features/ship/ship.test.ts:628:1
+✖ images that can't be pushed: the PR opens without them, with a note, not ship_failed (319.994417ms)
+  TypeError [Error]: Cannot read properties of undefined (reading 'factory')
+      at setup.more (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxn00lru-90bd/test/features/ship/ship.test.ts:630:48)
+      at createLab (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxn00lru-90bd/src/core/runner.ts:140:15)
+      at makeLab (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxn00lru-90bd/test/lab.ts:35:15)
+      at setup (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxn00lru-90bd/test/features/ship/ship.test.ts:90:15)
+      at TestContext.<anonymous> (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxn00lru-90bd/test/features/ship/ship.test.ts:630:13)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.processPendingSubtests (node:internal/test_runner/test:974:18)
+      at Test.postRun (node:internal/test_runner/test:1542:19)
+      at Test.run (node:internal/test_runner/test:1467:12)
+
+<sandbox_violations>
+git(3142) deny(1) sysctl-read kern.iossupportversion
+git(3158) deny(1) sysctl-read kern.iossupportversion
+git(3158) deny(1) sysctl-read kern.iossupportversion
+git(3159) deny(1) sysctl-read kern.iossupportversion
+git(3160) deny(1) sysctl-read kern.iossupportversion
+git(3176) deny(1) sysctl-read kern.iossupportversion
+git(3176) deny(1) sysctl-read kern.iossupportversion
+git(3192) deny(1) sysctl-read kern.iossupportversion
+git(3192) deny(1) sysctl-read kern.iossupportversion
+git(3208) deny(1) sysctl-read kern.iossupportversion
+git(3208) deny(1) sysctl-read kern.iossupportversion
+git(3224) deny(1) sysctl-read kern.iossupportversion
+git(3224) deny(1) sysctl-read kern.iossupportversion
+git(3240) deny(1) sysctl-read kern.iossupportversion
+git(3240) deny(1) sysctl-read kern.iossupportversion
+git(3242) deny(1) sysctl-read kern.iossupportversion
+git(3259) deny(1) sysctl-read kern.iossupportversion
+git(3259) deny(1) sysctl-read kern.iossupportversion
+git(3275) deny(1) sysctl-read kern.iossupportversion
+git(3275) deny(1) sysctl-read kern.iossupportversion
+git(3291) deny(1) sysctl-read kern.iossupportversion
+git(3291) deny(1) sysctl-read kern.iossupportversion
+sh(3292) deny(1) sysctl-read kern.iossupportversion
+bash(3292) deny(1) sysctl-read kern.iossupportversion
+git(3292) deny(1) sysctl-read kern.iossupportversion
+git(3293) deny(1) sysctl-read kern.iossupportversion
+git(3294) deny(1) sysctl-read kern.iossupportversion
+git(3295) deny(1) sysctl-read kern.iossupportversion
+git(3296) deny(1) sysctl-read kern.iossupportversion
+git(3297) deny(1) sysctl-read kern.iossupportversion
+git(3314) deny(1) sysctl-read kern.iossupportversion
+git(3314) deny(1) sysctl-read kern.iossupportversion
+git(3330) deny(1) sysctl-read kern.iossupportversion
+git(3330) deny(1) sysctl-read kern.iossupportversion
+git(3331) deny(1) sysctl-read kern.iossupportversion
+git(3332) deny(1) sysctl-read kern.iossupportversion
+git(3349) deny(1) sysctl-read kern.iossupportversion
+git(3349) deny(1) sysctl-read kern.iossupportversion
+git(3365) deny(1) sysctl-read kern.iossupportversion
+git(3365) deny(1) sysctl-read kern.iossupportversion
+git(3381) deny(1) sysctl-read kern.iossupportversion
+git(3381) deny(1) sysctl-read kern.iossupportversion
+git(3397) deny(1) sysctl-read kern.iossupportversion
+git(3397) deny(1) sysctl-read kern.iossupportversion
+git(3415) deny(1) sysctl-read kern.iossupportversion
+git(3415) deny(1) sysctl-read kern.iossupportversion
+git(3416) deny(1) sysctl-read kern.iossupportversion
+git(3434) deny(1) sysctl-read kern.iossupportversion
+git(3434) deny(1) sysctl-read kern.iossupportversion
+git(3450) deny(1) sysctl-read kern.iossupportversion
+git(3450) deny(1) sysctl-read kern.iossupportversion
+git(3466) deny(1) sysctl-read kern.iossupportversion
+git(3466) deny(1) sysctl-read kern.iossupportversion
+sh(3468) deny(1) sysctl-read kern.iossupportversion
+bash(3468) deny(1) sysctl-read kern.iossupportversion
+git(3468) deny(1) sysctl-read kern.iossupportversion
+git(3469) deny(1) sysctl-read kern.iossupportversion
+git(3470) deny(1) sysctl-read kern.iossupportversion
+git(3471) deny(1) sysctl-read kern.iossupportversion
+git(3472) deny(1) sysctl-read kern.iossupportversion
+git(3473) deny(1) sysctl-read kern.iossupportversion
+git(3490) deny(1) sysctl-read kern.iossupportversion
+git(3490) deny(1) sysctl-read kern.iossupportversion
+git(3506) deny(1) sysctl-read kern.iossupportversion
+git(3506) deny(1) sysctl-read kern.iossupportversion
+git(3507) deny(1) sysctl-read kern.iossupportversion
+git(3508) deny(1) sysctl-read kern.iossupportversion
+git(3524) deny(1) sysctl-read kern.iossupportversion
+git(3524) deny(1) sysctl-read kern.iossupportversion
+git(3540) deny(1) sysctl-read kern.iossupportversion
+git(3540) deny(1) sysctl-read kern.iossupportversion
+git(3556) deny(1) sysctl-read kern.iossupportversion
+git(3556) deny(1) sysctl-read kern.iossupportversion
+git(3572) deny(1) sysctl-read kern.iossupportversion
+git(3572) deny(1) sysctl-read kern.iossupportversion
+git(3588) deny(1) sysctl-read kern.iossupportversion
+git(3588) deny(1) sysctl-read kern.iossupportversion
+git(3589) deny(1) sysctl-read kern.iossupportversion
+git(3606) deny(1) sysctl-read kern.iossupportversion
+git(3606) deny(1) sysctl-read kern.iossupportversion
+git(3622) deny(1) sysctl-read kern.iossupportversion
+git(3622) deny(1) sysctl-read kern.iossupportversion
+git(3638) deny(1) sysctl-read kern.iossupportversion
+git(3638) deny(1) sysctl-read kern.iossupportversion
+sh(3639) deny(1) sysctl-read kern.iossupportversion
+bash(3639) deny(1) sysctl-read kern.iossupportversion
+git(3639) deny(1) sysctl-read kern.iossupportversion
+git(3640) deny(1) sysctl-read kern.iossupportversion
+git(3641) deny(1) sysctl-read kern.iossupportversion
+git(3642) deny(1) sysctl-read kern.iossupportversion
+git(3643) deny(1) sysctl-read kern.iossupportversion
+git(3644) deny(1) sysctl-read kern.iossupportversion
+git(3661) deny(1) sysctl-read kern.iossupportversion
+git(3661) deny(1) sysctl-read kern.iossupportversion
+git(3677) deny(1) sysctl-read kern.iossupportversion
+git(3677) deny(1) sysctl-read kern.iossupportversion
+git(3678) deny(1) sysctl-read kern.iossupportversion
+git(3681) deny(1) sysctl-read kern.iossupportversion
+git(3697) deny(1) sysctl-read kern.iossupportversion
+git(3697) deny(1) sysctl-read kern.iossupportversion
+</sandbox_violations>
+```
+
+## Run 8
+
+Command: `node --test test/features/ship/ship.test.ts`
+
+End of the output:
+
+```
+✔ a done GitHub ticket ships on its own: commit, push (hooks off), PR against the branch it started from (1351.558708ms)
+✔ never a forced push: if the PR branch moved on GitHub, the ticket waits in ship_failed with git's reason (1384.078792ms)
+✔ nothing ships on its own without a change, without GitHub, or once the ticket moved on (1282.153417ms)
+✔ a merged or closed PR removes the worktree, unless a follow-up started meanwhile (1089.289958ms)
+✔ a closed PR keeps its branch: the work is nowhere else (826.187292ms)
+✔ Ship on a local repo merges into the branch it started from, only into a clean checkout on that branch (1299.775292ms)
+✔ a merge conflict leaves your checkout as it was (752.075833ms)
+✔ a restart cuts a push off: the ticket can ship again without a new agent run (334.612333ms)
+✖ a ticket from an issue: the PR closes it, and the issue hears when the ticket starts and when the PR opens (774.773875ms)
+✔ decisions: the agent's latest 'Decided without you' sections, none left out, 'none' skipped (0.855125ms)
+✔ behind its base: the lab merges main in and pushes, without an agent run or the repo's hooks (1651.081125ms)
+✔ after the lab merged a newer main, the change is still only the ticket's, though your checkout is behind (1524.838375ms)
+✔ a conflict with main: the agent resolves the files, the lab commits the merge and pushes (2265.793208ms)
+✔ a resolved conflict is committed before the checks and review: they see the ticket's change, not main's (ticket #68) (2932.853791ms)
+✔ conflict markers left in the files: nothing is committed, the ticket waits for you (1542.242833ms)
+✔ CI failed: a fix run with the failed job's log; once per commit, then it waits for you (1146.767208ms)
+✔ CI still running, or no CI at all: the lab waits and never merges (1071.281584ms)
+✔ review comments: only people with write access, not bots, each comment once (1540.967541ms)
+✔ all green: the lab merges that very commit, then removes the worktree and the branch; a draft is held (1047.153125ms)
+✔ a merge GitHub refuses (a required review) waits for you; once you merge it on GitHub, it's cleaned up (1553.238834ms)
+✔ skipped or neutral checks alone are no CI: the lab doesn't merge on them (979.255958ms)
+✔ the lab starts at most maxPrRuns runs for a PR since your last message; then it waits for you (1259.145834ms)
+✔ ciCounts: passed checks out of all; skipped and neutral count as passed, running and failed don't (0.193584ms)
+✔ the PR line: review, CI count and merging, each left out when unknown (827.984708ms)
+✔ each poll updates the ticket's one ship_pr row; the PR's opening time is kept (829.351166ms)
+✔ a UI PR's description has a Screenshots section, its images are on the lab's branch and not in the PR's diff (1085.790666ms)
+✔ a push to an open PR updates only the Screenshots section (2131.3445ms)
+✔ a merged PR deletes the ticket's image branch, here and on GitHub (1281.601292ms)
+✔ images that can't be pushed: the PR opens without them, with a note, not ship_failed (1991.1985ms)
+ℹ tests 29
+ℹ suites 0
+ℹ pass 28
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 35969.296125
+
+✖ failing tests:
+
+test at test/features/ship/ship.test.ts:259:1
+✖ a ticket from an issue: the PR closes it, and the issue hears when the ticket starts and when the PR opens (774.773875ms)
+  AssertionError [ERR_ASSERTION]: the issue, not the request quoting it
+      at TestContext.<anonymous> (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxn00lru-90bd/test/features/ship/ship.test.ts:266:10)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: 'label',
+    expected: /^Closes octo\/repo#12\n\n---\nOpened by SDLCopilot/,
+    operator: 'match',
+    diff: 'simple'
+  }
+
+<sandbox_violations>
+git(22829) deny(1) sysctl-read kern.iossupportversion
+git(22846) deny(1) sysctl-read kern.iossupportversion
+git(22846) deny(1) sysctl-read kern.iossupportversion
+git(22863) deny(1) sysctl-read kern.iossupportversion
+git(22863) deny(1) sysctl-read kern.iossupportversion
+git(22879) deny(1) sysctl-read kern.iossupportversion
+git(22879) deny(1) sysctl-read kern.iossupportversion
+git(22880) deny(1) sysctl-read kern.iossupportversion
+git(22897) deny(1) sysctl-read kern.iossupportversion
+git(22897) deny(1) sysctl-read kern.iossupportversion
+git(22913) deny(1) sysctl-read kern.iossupportversion
+git(22913) deny(1) sysctl-read kern.iossupportversion
+git(22929) deny(1) sysctl-read kern.iossupportversion
+git(22929) deny(1) sysctl-read kern.iossupportversion
+sh(22930) deny(1) sysctl-read kern.iossupportversion
+bash(22930) deny(1) sysctl-read kern.iossupportversion
+git(22930) deny(1) sysctl-read kern.iossupportversion
+git(22931) deny(1) sysctl-read kern.iossupportversion
+git(22932) deny(1) sysctl-read kern.iossupportversion
+git(22933) deny(1) sysctl-read kern.iossupportversion
+git(22934) deny(1) sysctl-read kern.iossupportversion
+git(22935) deny(1) sysctl-read kern.iossupportversion
+git(22952) deny(1) sysctl-read kern.iossupportversion
+git(22952) deny(1) sysctl-read kern.iossupportversion
+git(22969) deny(1) sysctl-read kern.iossupportversion
+git(22969) deny(1) sysctl-read kern.iossupportversion
+git(22970) deny(1) sysctl-read kern.iossupportversion
+git(22971) deny(1) sysctl-read kern.iossupportversion
+git(22987) deny(1) sysctl-read kern.iossupportversion
+git(22987) deny(1) sysctl-read kern.iossupportversion
+git(23003) deny(1) sysctl-read kern.iossupportversion
+git(23003) deny(1) sysctl-read kern.iossupportversion
+git(23019) deny(1) sysctl-read kern.iossupportversion
+git(23019) deny(1) sysctl-read kern.iossupportversion
+git(23036) deny(1) sysctl-read kern.iossupportversion
+git(23036) deny(1) sysctl-read kern.iossupportversion
+git(23052) deny(1) sysctl-read kern.iossupportversion
+git(23052) deny(1) sysctl-read kern.iossupportversion
+git(23068) deny(1) sysctl-read kern.iossupportversion
+git(23068) deny(1) sysctl-read kern.iossupportversion
+git(23085) deny(1) sysctl-read kern.iossupportversion
+git(23085) deny(1) sysctl-read kern.iossupportversion
+git(23101) deny(1) sysctl-read kern.iossupportversion
+git(23101) deny(1) sysctl-read kern.iossupportversion
+git(23117) deny(1) sysctl-read kern.iossupportversion
+git(23117) deny(1) sysctl-read kern.iossupportversion
+git(23133) deny(1) sysctl-read kern.iossupportversion
+git(23133) deny(1) sysctl-read kern.iossupportversion
+git(23149) deny(1) sysctl-read kern.iossupportversion
+git(23149) deny(1) sysctl-read kern.iossupportversion
+git(23166) deny(1) sysctl-read kern.iossupportversion
+git(23166) deny(1) sysctl-read kern.iossupportversion
+git(23182) deny(1) sysctl-read kern.iossupportversion
+git(23182) deny(1) sysctl-read kern.iossupportversion
+git(23183) deny(1) sysctl-read kern.iossupportversion
+git(23201) deny(1) sysctl-read kern.iossupportversion
+git(23201) deny(1) sysctl-read kern.iossupportversion
+git(23217) deny(1) sysctl-read kern.iossupportversion
+git(23217) deny(1) sysctl-read kern.iossupportversion
+sh(23218) deny(1) sysctl-read kern.iossupportversion
+bash(23218) deny(1) sysctl-read kern.iossupportversion
+git(23218) deny(1) sysctl-read kern.iossupportversion
+git(23219) deny(1) sysctl-read kern.iossupportversion
+git(23220) deny(1) sysctl-read kern.iossupportversion
+git(23221) deny(1) sysctl-read kern.iossupportversion
+git(23222) deny(1) sysctl-read kern.iossupportversion
+sh(23223) deny(1) sysctl-read kern.iossupportversion
+bash(23223) deny(1) sysctl-read kern.iossupportversion
+git(23225) deny(1) sysctl-read kern.iossupportversion
+git(23242) deny(1) sysctl-read kern.iossupportversion
+git(23242) deny(1) sysctl-read kern.iossupportversion
+git(23258) deny(1) sysctl-read kern.iossupportversion
+git(23258) deny(1) sysctl-read kern.iossupportversion
+git(23274) deny(1) sysctl-read kern.iossupportversion
+git(23274) deny(1) sysctl-read kern.iossupportversion
+git(23290) deny(1) sysctl-read kern.iossupportversion
+git(23290) deny(1) sysctl-read kern.iossupportversion
+git(23306) deny(1) sysctl-read kern.iossupportversion
+git(23306) deny(1) sysctl-read kern.iossupportversion
+sh(23307) deny(1) sysctl-read kern.iossupportversion
+bash(23307) deny(1) sysctl-read kern.iossupportversion
+git(23307) deny(1) sysctl-read kern.iossupportversion
+git(23323) deny(1) sysctl-read kern.iossupportversion
+git(23323) deny(1) sysctl-read kern.iossupportversion
+git(23339) deny(1) sysctl-read kern.iossupportversion
+git(23339) deny(1) sysctl-read kern.iossupportversion
+git(23355) deny(1) sysctl-read kern.iossupportversion
+git(23355) deny(1) sysctl-read kern.iossupportversion
+git(23371) deny(1) sysctl-read kern.iossupportversion
+git(23371) deny(1) sysctl-read kern.iossupportversion
+sh(23373) deny(1) sysctl-read kern.iossupportversion
+bash(23373) deny(1) sysctl-read kern.iossupportversion
+git(23373) deny(1) sysctl-read kern.iossupportversion
+git(23374) deny(1) sysctl-read kern.iossupportversion
+git(23375) deny(1) sysctl-read kern.iossupportversion
+git(23376) deny(1) sysctl-read kern.iossupportversion
+git(23377) deny(1) sysctl-read kern.iossupportversion
+sh(23378) deny(1) sysctl-read kern.iossupportversion
+bash(23378) deny(1) sysctl-read kern.iossupportversion
+git(23379) deny(1) sysctl-read kern.iossupportversion
+</sandbox_violations>
+```
+
+## Run 9
+
+Command: `node --test test/features/ship/ship.test.ts`
+
+End of the output:
+
+```
+✔ a done GitHub ticket ships on its own: commit, push (hooks off), PR against the branch it started from (1148.0715ms)
+✔ never a forced push: if the PR branch moved on GitHub, the ticket waits in ship_failed with git's reason (1301.055542ms)
+✔ nothing ships on its own without a change, without GitHub, or once the ticket moved on (692.9345ms)
+✔ a merged or closed PR removes the worktree, unless a follow-up started meanwhile (1013.086375ms)
+✔ a closed PR keeps its branch: the work is nowhere else (1079.806583ms)
+✔ Ship on a local repo merges into the branch it started from, only into a clean checkout on that branch (1337.36825ms)
+✔ a merge conflict leaves your checkout as it was (763.233583ms)
+✔ a restart cuts a push off: the ticket can ship again without a new agent run (829.593834ms)
+✔ a ticket from an issue: the PR closes it, and the issue hears when the ticket starts and when the PR opens (1112.580292ms)
+✔ decisions: the agent's latest 'Decided without you' sections, none left out, 'none' skipped (0.632208ms)
+✔ behind its base: the lab merges main in and pushes, without an agent run or the repo's hooks (1249.356375ms)
+✔ after the lab merged a newer main, the change is still only the ticket's, though your checkout is behind (1441.737083ms)
+✔ a conflict with main: the agent resolves the files, the lab commits the merge and pushes (1798.724917ms)
+✔ a resolved conflict is committed before the checks and review: they see the ticket's change, not main's (ticket #68) (1887.534084ms)
+✔ conflict markers left in the files: nothing is committed, the ticket waits for you (2024.671458ms)
+✔ CI failed: a fix run with the failed job's log; once per commit, then it waits for you (1163.519333ms)
+✔ CI still running, or no CI at all: the lab waits and never merges (849.261459ms)
+✔ review comments: only people with write access, not bots, each comment once (1333.204208ms)
+✔ all green: the lab merges that very commit, then removes the worktree and the branch; a draft is held (1237.843667ms)
+✔ a merge GitHub refuses (a required review) waits for you; once you merge it on GitHub, it's cleaned up (995.226667ms)
+✔ skipped or neutral checks alone are no CI: the lab doesn't merge on them (1000.170666ms)
+✔ the lab starts at most maxPrRuns runs for a PR since your last message; then it waits for you (1789.113166ms)
+✔ ciCounts: passed checks out of all; skipped and neutral count as passed, running and failed don't (0.196583ms)
+✔ the PR line: review, CI count and merging, each left out when unknown (842.703541ms)
+✔ each poll updates the ticket's one ship_pr row; the PR's opening time is kept (781.552916ms)
+✔ a UI PR's description has a Screenshots section, its images are on the lab's branch and not in the PR's diff (1069.677416ms)
+✔ a push to an open PR updates only the Screenshots section (1871.54975ms)
+✔ a merged PR deletes the ticket's image branch, here and on GitHub (2215.960208ms)
+✔ images that can't be pushed: the PR opens without them, with a note, not ship_failed (1213.527042ms)
+ℹ tests 29
+ℹ suites 0
+ℹ pass 29
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 34212.286542
 ```
