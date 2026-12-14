@@ -3,7 +3,7 @@ import type { FeatureFactory, Run, StepContext } from "../../core/feature.ts";
 import { status } from "../../core/statuses.ts";
 import type { Item, Ticket } from "../../core/store.ts";
 import { when } from "../../core/markdown.ts";
-import { type Handoff, renderReview, REVIEW_SCHEMA, type ReviewOutput, reviewFixPrompt, reviewPrompt, rowFindings } from "./prompts.ts";
+import { type Handoff, renderReview, REVIEW_SCHEMA, type ReviewOutput, reviewFixPrompt, reviewPrompt, judge, type Previous } from "./prompts.ts";
 
 /** The reviewer reads code and nothing else: no Bash, no questions (it reports, the build fixes). */
 export const REVIEW_TOOLS = ["Read", "Glob", "Grep"];
@@ -21,6 +21,15 @@ export interface ReviewSettings {
 export const review = ({ maxRounds, diff }: ReviewSettings): FeatureFactory => (core) => {
   const { addItem, setStatus, enqueue, store } = core;
 
+  /** The round just before, in this cycle: round 0 starts every cycle clean. */
+  function previousReview(ticketId: string, round: number): Previous | undefined {
+    if (round === 0) return undefined;
+    const last = store.listItems(ticketId).filter((i) => i.kind === "review").at(-1);
+    if (!last || Number(last.meta.round) !== round) return undefined;
+    const arr = (v: unknown) => (Array.isArray(v) ? v : []);
+    return { findings: arr(last.meta.findings), tests: arr(last.meta.tests) };
+  }
+
   /** The checks passed (or there are none): queue the reviewer on the change. Nothing changed: nothing to review. */
   function start({ ticket, job, next }: StepContext): void | Promise<void> {
     let change: string;
@@ -35,7 +44,7 @@ export const review = ({ maxRounds, diff }: ReviewSettings): FeatureFactory => (
     const checkCommand = String(core.view(ticket).checkCommand ?? ""); // the plan's, if there was one
     // The spec and plan to judge against (gates'); without them, the request.
     const docs = core.feature<{ handoff: (id: string) => Handoff }>("gates")?.handoff(ticket.id) ?? { request: ticket.prompt, plan: "" };
-    enqueue(ticket.id, reviewPrompt(docs, change, checkCommand), { phase: "review", label: `review, round ${round + 1}`, counters: { reviewRound: round } });
+    enqueue(ticket.id, reviewPrompt(docs, change, checkCommand, previousReview(ticket.id, round)), { phase: "review", label: `review, round ${round + 1}`, counters: { reviewRound: round } });
   }
 
   /** The reviewer's verdict. Blocking findings go back to the build's session, until maxRounds; then it waits for you. */
@@ -50,10 +59,9 @@ export const review = ({ maxRounds, diff }: ReviewSettings): FeatureFactory => (
     }
     // The rows' gaps join the reviewer's own findings (09d); against the spec the review saw.
     const spec = core.feature<{ handoff: (id: string) => Handoff }>("gates")?.handoff(ticket.id).spec;
-    const result = { summary: out.summary, criteria: out.criteria ?? [], tests: out.tests ?? [], findings: [...out.findings] };
-    result.findings.push(...rowFindings(spec, result).filter((f) => !result.findings.some((g) => g.title === f.title)));
+    const result = judge(spec, out as ReviewOutput, previousReview(ticket.id, round));
     const blocking = result.findings.filter((f) => f.severity === "blocking");
-    addItem(ticket.id, { kind: "review", text: renderReview(result), meta: { ...meta, round: round + 1, findings: result.findings, blocking: blocking.length } });
+    addItem(ticket.id, { kind: "review", text: renderReview(result), meta: { ...meta, round: round + 1, findings: result.findings, tests: result.tests, previous: result.previous, blocking: blocking.length } });
     if (!blocking.length) return core.continueAfter("review", { ticket: store.getTicket(ticket.id)!, job, signal: run.signal });
     if (round >= maxRounds) return void setStatus(ticket.id, "review_failed");
     enqueue(ticket.id, reviewFixPrompt(blocking), { resume: true, fix: true, label: `fix after review ${round + 1}`, counters: { reviewRound: round + 1 } });
