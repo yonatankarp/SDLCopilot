@@ -51,6 +51,15 @@ export function baseCommit(repo: string, worktree: string, baseRef = "HEAD"): st
   }
 }
 
+/** The files a ticket changed since its base: committed, uncommitted and new (not ignored), without the audit trail. */
+export function changedFiles(repo: string, worktree: string, baseRef = "HEAD", exclude: string[] = []): string[] {
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: worktree, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const base = baseCommit(repo, worktree, baseRef);
+  const skip = exclude.map((p) => `:(exclude)${p}`);
+  const names = [...git("diff", "--name-only", "-z", base, "--", ".", ...skip).split("\0"), ...git("ls-files", "--others", "--exclude-standard", "-z", "--", ".", ...skip).split("\0")];
+  return [...new Set(names.filter(Boolean))];
+}
+
 /**
  * The ticket's change, for the reviewer: everything in the worktree that differs from where the branch left
  * `base` (the repo's current commit, or a clone's GitHub default branch; committed or not), plus new files, which `git diff` doesn't list. Paths in

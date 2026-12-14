@@ -8,9 +8,25 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Ticket } from "../../core/store.ts";
-import { ENV_KEEP, runInSandbox, startSandbox, toolchainDirs, type CheckResult, type SandboxPaths } from "../checks/sandbox.ts";
 import type { Surface, UiKind, View } from "./config.ts";
 import type { Job, Result, Shot } from "./driver.ts";
+
+/** The sandbox's paths and result, as the lab's sandbox (the composition root passes it in) takes and gives them. */
+export interface SandboxPaths {
+  denied: string[];
+  worktree: string;
+  checkHome: string;
+  gitDir: string;
+  readable: string[];
+  tmp: string[];
+  writable?: string[];
+}
+export interface CheckResult {
+  exitCode: number | null;
+  output: string;
+  timedOut: boolean;
+  durationMs: number;
+}
 
 /** A look-up for a tool on this machine. The name "playwright-chromium" asks for the lab's browser. */
 export type Which = (tool: string) => boolean;
@@ -80,6 +96,9 @@ export interface CaptureDeps {
   git: (args: string[], cwd: string) => void;
   /** The folder holding driver.ts. */
   codeDir: string;
+  /** The environment variables the sandbox lets through, and the folders a toolchain needs (the checks' own). */
+  envKeep: string[];
+  toolchainDirs: (env: NodeJS.ProcessEnv, home: string) => string[];
 }
 
 /** One desktop capture on a real macOS screen at a time, across every ticket in this process. */
@@ -135,10 +154,10 @@ export function createCaptureRunner(opts: { dataDir: string; allowedDomains: str
   const dataDir = realpathOr(opts.dataDir);
   const which = deps.which ?? realWhich(platform, home);
   const screenAllowed = deps.screenAllowed ?? realScreenAllowed;
-  const run = deps.run ?? (async (p, domains, command, env, timeoutMs, signal) => {
-    await startSandbox(domains);
-    return runInSandbox(p, domains, command, env, timeoutMs, signal);
-  });
+  // Fails closed: without the sandbox's runner nothing runs.
+  const run = deps.run ?? (async () => { throw new Error("No sandbox to capture in."); });
+  const envKeep = deps.envKeep ?? [];
+  const toolchainDirs = deps.toolchainDirs ?? (() => []);
   const git = deps.git ?? ((args, cwd) => void execFileSync("git", args, { cwd, stdio: "pipe" }));
   const codeDir = deps.codeDir ?? path.dirname(fileURLToPath(import.meta.url));
   const checkHome = path.join(dataDir, "check-home");
@@ -188,7 +207,7 @@ export function createCaptureRunner(opts: { dataDir: string; allowedDomains: str
       CI: "true",
       PLAYWRIGHT_BROWSERS_PATH: browsersDir(home, platform),
     };
-    for (const k of [...ENV_KEEP, "ANDROID_HOME", "ANDROID_SDK_ROOT"]) if (process.env[k] !== undefined) env[k] = process.env[k]!;
+    for (const k of [...envKeep, "ANDROID_HOME", "ANDROID_SDK_ROOT"]) if (process.env[k] !== undefined) env[k] = process.env[k]!;
     if (surface.kind === "android") env.ANDROID_AVD_HOME = path.join(androidHome, "avd");
     const sdk = process.env.ANDROID_HOME ?? process.env.ANDROID_SDK_ROOT;
     const paths: SandboxPaths = {

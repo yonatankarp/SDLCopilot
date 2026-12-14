@@ -9,6 +9,7 @@ import { state } from "./core/state.js";
 import "./core/requests.js";
 import "./features/gates.js";
 import "./features/checks.js";
+import "./features/visual.js";
 import "./features/review.js";
 import "./features/ship.js";
 import "./features/issues.js";
