@@ -11,6 +11,8 @@
 | 7 | 2026-12-14 10:46:47 UTC | item 7 | build | failed | 1 | 31.0s |
 | 8 | 2026-12-14 10:48:21 UTC | item 7 | after fix 1 | failed | 1 | 36.1s |
 | 9 | 2026-12-14 10:49:12 UTC | item 7 | after fix 2 | passed | 0 | 34.3s |
+| 10 | 2026-12-14 10:50:26 UTC | item 8 | build | failed | 1 | 46.2s |
+| 11 | 2026-12-14 10:53:21 UTC | item 8 | after fix 1 | passed | 0 | 39.2s |
 
 ## Run 1
 
@@ -658,3 +660,467 @@ End of the output:
 ℹ todo 0
 ℹ duration_ms 34212.286542
 ```
+
+## Run 10
+
+Command: `npm run check && npm test`
+
+End of the output:
+
+````
+'s role (0.483167ms)
+✔ routes: only for repos the lab offers; a repo not on GitHub gets no picker (83.067916ms)
+✔ an issue-form issue's sections; this repo's issue templates are the built-in forms (0.809708ms)
+✔ the lab's built-in forms have no example placeholders (0.283166ms)
+✔ from a form: the appendix has the comments and where they came from, not the body (0.404833ms)
+✔ the issue's label: the step, or that it needs you or stopped; none once merged (0.183125ms)
+✔ unfence: GitHub's ```text fence comes off (0.614ms)
+✔ unfence: backticks inside stay (12.675959ms)
+✔ unfence: anything but one whole block is left as is (0.127334ms)
+✔ unfence: an empty block is empty (0.069958ms)
+✔ prefillFrom: a Bug-form issue fills the Bug form, Error output without GitHub's fence (1.076958ms)
+✔ prefillFrom: only render fields lose a fence, and only a whole one (0.154333ms)
+✔ prefillFrom: labels match case and spaces aside; checkboxes and dropdowns keep only known options (0.213875ms)
+✔ prefillFrom: no sections, or no form with every label, is no prefill (0.065584ms)
+✔ route: an issue form's issue comes back as the matched form's answers; a plain issue as the request (356.274209ms)
+✔ review.md: each round with its verdict and who reviewed (390.72525ms)
+✔ review.md lists captured screens (228.595375ms)
+✔ a passing build is reviewed in a new session, read-only, on the review tier; no blocking findings: done (106.227458ms)
+✔ blocking findings go back to the build's session; a fix may change a test only with your approval; then it waits (161.640875ms)
+✔ a build that changed nothing isn't reviewed; a reviewer without a findings list stops the ticket for you (3.292208ms)
+✔ rowFindings: a criterion or planned test missing or changed blocks, and so does a criterion the review skipped (0.146416ms)
+✔ a review that says 'nothing blocking' in prose still blocks on a missing criterion, and the build gets it to fix (2.624625ms)
+✔ a fix run that leaves something for you stops at Needs you, instead of going round the checks and review again (ticket #67) (83.387292ms)
+✔ visual text and blocking rule in prompt (0.149167ms)
+✔ a done GitHub ticket ships on its own: commit, push (hooks off), PR against the branch it started from (2347.999792ms)
+✔ never a forced push: if the PR branch moved on GitHub, the ticket waits in ship_failed with git's reason (1734.705125ms)
+✔ nothing ships on its own without a change, without GitHub, or once the ticket moved on (940.553291ms)
+✔ a merged or closed PR removes the worktree, unless a follow-up started meanwhile (1348.501708ms)
+✔ a closed PR keeps its branch: the work is nowhere else (1112.379834ms)
+✔ Ship on a local repo merges into the branch it started from, only into a clean checkout on that branch (1806.8375ms)
+✔ a merge conflict leaves your checkout as it was (1172.332708ms)
+✔ a restart cuts a push off: the ticket can ship again without a new agent run (402.04175ms)
+✔ a ticket from an issue: the PR closes it, and the issue hears when the ticket starts and when the PR opens (1329.161208ms)
+✔ decisions: the agent's latest 'Decided without you' sections, none left out, 'none' skipped (1.188041ms)
+✔ behind its base: the lab merges main in and pushes, without an agent run or the repo's hooks (1748.885916ms)
+✔ after the lab merged a newer main, the change is still only the ticket's, though your checkout is behind (2418.869125ms)
+✔ a conflict with main: the agent resolves the files, the lab commits the merge and pushes (2539.657959ms)
+✔ a resolved conflict is committed before the checks and review: they see the ticket's change, not main's (ticket #68) (2294.534459ms)
+✔ conflict markers left in the files: nothing is committed, the ticket waits for you (1669.796375ms)
+✔ CI failed: a fix run with the failed job's log; once per commit, then it waits for you (1253.169292ms)
+✔ CI still running, or no CI at all: the lab waits and never merges (973.425667ms)
+✔ review comments: only people with write access, not bots, each comment once (2064.573625ms)
+✔ all green: the lab merges that very commit, then removes the worktree and the branch; a draft is held (1291.688167ms)
+✔ a merge GitHub refuses (a required review) waits for you; once you merge it on GitHub, it's cleaned up (1388.218875ms)
+✔ skipped or neutral checks alone are no CI: the lab doesn't merge on them (1546.216167ms)
+✔ the lab starts at most maxPrRuns runs for a PR since your last message; then it waits for you (1769.699625ms)
+✔ ciCounts: passed checks out of all; skipped and neutral count as passed, running and failed don't (0.203ms)
+✔ the PR line: review, CI count and merging, each left out when unknown (1171.379666ms)
+✔ each poll updates the ticket's one ship_pr row; the PR's opening time is kept (1434.676083ms)
+✔ a UI PR's description has a Screenshots section, its images are on the lab's branch and not in the PR's diff (1275.41475ms)
+✔ a push to an open PR updates only the Screenshots section (1973.462583ms)
+✔ a merged PR deletes the ticket's image branch, here and on GitHub (1472.689916ms)
+✔ images that can't be pushed: the PR opens without them, with a note, not ship_failed (2222.290583ms)
+✔ the lockfile picks the package manager; scripts off; nothing without a lockfile or when installed (9.620417ms)
+✔ npm ci installs into the worktree; a missing tool says so (1751.252833ms)
+✔ the built-in forms: Feature (the playbook's intent sections) and Bug (440.673083ms)
+✔ a repo's committed forms replace built-ins by name and add their own; broken ones are reported (571.263ms)
+✔ a form is checked when it's read: GitHub's schema, nothing half-used (3.305667ms)
+✔ answers become Markdown, one heading per answered field, the way GitHub writes an issue (0.394792ms)
+✔ renderAnswers: a fence typed into a render field stays, inside one outer block (0.166375ms)
+✔ the server's check of the answers: what the browser would also stop, and what only a crafted request sends (0.391625ms)
+✔ findRepos: git repos a few levels down; not inside one, not in node_modules or hidden folders, not worktrees (1212.612125ms)
+✔ repoRoots: ~ is your home; folders that don't exist are left out (1.061416ms)
+✔ resolveRepo: only repos in the roots, the clones or TARGET_REPO, with a commit (620.658125ms)
+✔ cloneGitHub refuses anything that isn't a GitHub repo before running anything (0.507916ms)
+✔ a clone: branch from GitHub's default branch, fetched first; the review diff is measured from there (701.251625ms)
+✔ prerequisites: Windows skips everything (AC25) (0.751125ms)
+✔ prerequisites: iOS on Linux needs macOS (AC9) (0.096208ms)
+✔ prerequisites: Android without the SDK names it (AC8) (0.067958ms)
+✔ prerequisites: Linux desktop names each missing tool (0.135875ms)
+✔ prerequisites: macOS desktop without Screen Recording says how to grant it (AC5) (0.067084ms)
+✔ prerequisites: web and terminal need the lab's chromium (0.061583ms)
+✔ a missing prerequisite skips without running anything (0.547541ms)
+✔ head runs in the ticket's worktree; base in a detached worktree that is removed after (1.965584ms)
+✔ a driver that wrote no result is a failure with the sandbox output (0.637083ms)
+✔ a timeout is reported as one (0.688042ms)
+✔ allowed domains and denied-host output reach the note (AC18) (0.653458ms)
+✔ the driver's result is returned with absolute file paths (1.816125ms)
+✔ two darwin desktop captures run one after the other (AC6) (119.825916ms)
+✔ web captures on darwin are not queued (31.880084ms)
+✔ a valid visual check parses unchanged and renders for approval (0.869542ms)
+✔ skip, malformed and view-less checks are skips with a reason (0.138125ms)
+✔ touchesUi matches globs against changed files (2.634458ms)
+✔ the schema requires skip, uiPatterns and surfaces (0.139708ms)
+✔ web: 2 views × 2 schemes = 4 shots (7.470542ms)
+✔ linux desktop uses Xvfb DISPLAY, nothing on the real display (1.013542ms)
+✔ mac desktop captures only the window (0.63725ms)
+✔ android uses uimode, screencap, emu kill (1.742833ms)
+✔ terminal renders at size (2.122292ms)
+✔ empty schemeEnv: one shot plus a note, no appearance commands (1.059875ms)
+✔ stop runs on success, failure and timeout (2.238167ms)
+✔ windows and iOS on Linux fail every shot without starting anything (0.865875ms)
+✔ AC1: a skip in the plan is noted, and no image is ever taken (2.635125ms)
+✔ AC12, AC26: captures use the command approved with the plan, the latest approval (59.19525ms)
+✔ AC13: a change that touches no UI file takes no images and adds no item (2.829125ms)
+✔ AC14: 2 views × 2 schemes × before/after = 8 images (11.354375ms)
+✔ the base is captured once for the same commit and config (36.006959ms)
+✔ AC15: a view that only exists on the branch is 'new', and isn't a failure (24.480916ms)
+✔ a view that is gone from the branch is 'removed' with its before image (13.455792ms)
+✔ AC17: an app that won't start is a note with the end of its output, and the ticket goes on (9.018917ms)
+✔ AC23: the route serves the latest images as data URLs (7.311625ms)
+✔ AC25: on Windows the visual check is skipped with a note, and the ticket goes on (1.092333ms)
+✔ the reviewer is told which views were captured, and how to look at them (21.370334ms)
+✔ colours: 16, 256, true colour, bold and inverse, per theme (1.5455ms)
+✔ cursor moves place text (0.206791ms)
+✔ erasing line and display (0.176542ms)
+✔ the alternate screen shows its own content and restores the main one (0.091583ms)
+✔ other sequences are ignored, escapes in text are HTML-safe, lines scroll (1.238667ms)
+ℹ tests 248
+ℹ suites 0
+ℹ pass 237
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 10
+ℹ todo 0
+ℹ duration_ms 45057.967709
+
+✖ failing tests:
+
+test at test/core/architecture.test.ts:37:1
+✖ server: the core imports no feature; a feature imports only the core and itself (24.780667ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + [
+  +   'src/features/ship/ship.ts (ship) imports src/features/visual/publish.ts'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-mxn00lru-90bd/test/core/architecture.test.ts:38:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.start (node:internal/test_runner/test:1262:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'src/features/ship/ship.ts (ship) imports src/features/visual/publish.ts' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+<sandbox_violations>
+git(75104) deny(1) sysctl-read kern.iossupportversion
+git(75127) deny(1) sysctl-read kern.iossupportversion
+git(75127) deny(1) sysctl-read kern.iossupportversion
+git(75150) deny(1) sysctl-read kern.iossupportversion
+git(75150) deny(1) sysctl-read kern.iossupportversion
+git(75173) deny(1) sysctl-read kern.iossupportversion
+git(75173) deny(1) sysctl-read kern.iossupportversion
+git(75174) deny(1) sysctl-read kern.iossupportversion
+git(75198) deny(1) sysctl-read kern.iossupportversion
+git(75198) deny(1) sysctl-read kern.iossupportversion
+git(75221) deny(1) sysctl-read kern.iossupportversion
+git(75221) deny(1) sysctl-read kern.iossupportversion
+git(75244) deny(1) sysctl-read kern.iossupportversion
+git(75244) deny(1) sysctl-read kern.iossupportversion
+sh(75245) deny(1) sysctl-read kern.iossupportversion
+bash(75245) deny(1) sysctl-read kern.iossupportversion
+git(75245) deny(1) sysctl-read kern.iossupportversion
+git(75246) deny(1) sysctl-read kern.iossupportversion
+git(75247) deny(1) sysctl-read kern.iossupportversion
+git(75248) deny(1) sysctl-read kern.iossupportversion
+git(75249) deny(1) sysctl-read kern.iossupportversion
+git(75250) deny(1) sysctl-read kern.iossupportversion
+git(75274) deny(1) sysctl-read kern.iossupportversion
+git(75274) deny(1) sysctl-read kern.iossupportversion
+git(75297) deny(1) sysctl-read kern.iossupportversion
+git(75297) deny(1) sysctl-read kern.iossupportversion
+git(75299) deny(1) sysctl-read kern.iossupportversion
+git(75301) deny(1) sysctl-read kern.iossupportversion
+git(75325) deny(1) sysctl-read kern.iossupportversion
+git(75325) deny(1) sysctl-read kern.iossupportversion
+git(75348) deny(1) sysctl-read kern.iossupportversion
+git(75348) deny(1) sysctl-read kern.iossupportversion
+git(75371) deny(1) sysctl-read kern.iossupportversion
+git(75371) deny(1) sysctl-read kern.iossupportversion
+git(75394) deny(1) sysctl-read kern.iossupportversion
+git(75394) deny(1) sysctl-read kern.iossupportversion
+git(75417) deny(1) sysctl-read kern.iossupportversion
+git(75417) deny(1) sysctl-read kern.iossupportversion
+git(75441) deny(1) sysctl-read kern.iossupportversion
+git(75441) deny(1) sysctl-read kern.iossupportversion
+git(75464) deny(1) sysctl-read kern.iossupportversion
+git(75464) deny(1) sysctl-read kern.iossupportversion
+git(75488) deny(1) sysctl-read kern.iossupportversion
+git(75488) deny(1) sysctl-read kern.iossupportversion
+git(75511) deny(1) sysctl-read kern.iossupportversion
+git(75511) deny(1) sysctl-read kern.iossupportversion
+git(75534) deny(1) sysctl-read kern.iossupportversion
+git(75534) deny(1) sysctl-read kern.iossupportversion
+git(75557) deny(1) sysctl-read kern.iossupportversion
+git(75557) deny(1) sysctl-read kern.iossupportversion
+git(75581) deny(1) sysctl-read kern.iossupportversion
+git(75581) deny(1) sysctl-read kern.iossupportversion
+git(75604) deny(1) sysctl-read kern.iossupportversion
+git(75604) deny(1) sysctl-read kern.iossupportversion
+git(75606) deny(1) sysctl-read kern.iossupportversion
+git(75630) deny(1) sysctl-read kern.iossupportversion
+git(75630) deny(1) sysctl-read kern.iossupportversion
+git(75653) deny(1) sysctl-read kern.iossupportversion
+git(75653) deny(1) sysctl-read kern.iossupportversion
+sh(75655) deny(1) sysctl-read kern.iossupportversion
+bash(75655) deny(1) sysctl-read kern.iossupportversion
+git(75655) deny(1) sysctl-read kern.iossupportversion
+git(75656) deny(1) sysctl-read kern.iossupportversion
+git(75657) deny(1) sysctl-read kern.iossupportversion
+git(75658) deny(1) sysctl-read kern.iossupportversion
+git(75659) deny(1) sysctl-read kern.iossupportversion
+sh(75660) deny(1) sysctl-read kern.iossupportversion
+bash(75660) deny(1) sysctl-read kern.iossupportversion
+git(75682) deny(1) sysctl-read kern.iossupportversion
+git(75706) deny(1) sysctl-read kern.iossupportversion
+git(75706) deny(1) sysctl-read kern.iossupportversion
+git(75729) deny(1) sysctl-read kern.iossupportversion
+git(75729) deny(1) sysctl-read kern.iossupportversion
+git(75752) deny(1) sysctl-read kern.iossupportversion
+git(75752) deny(1) sysctl-read kern.iossupportversion
+git(75776) deny(1) sysctl-read kern.iossupportversion
+git(75776) deny(1) sysctl-read kern.iossupportversion
+git(75800) deny(1) sysctl-read kern.iossupportversion
+git(75800) deny(1) sysctl-read kern.iossupportversion
+sh(75802) deny(1) sysctl-read kern.iossupportversion
+bash(75802) deny(1) sysctl-read kern.iossupportversion
+git(75802) deny(1) sysctl-read kern.iossupportversion
+git(75825) deny(1) sysctl-read kern.iossupportversion
+git(75825) deny(1) sysctl-read kern.iossupportversion
+git(75848) deny(1) sysctl-read kern.iossupportversion
+git(75848) deny(1) sysctl-read kern.iossupportversion
+git(75871) deny(1) sysctl-read kern.iossupportversion
+git(75871) deny(1) sysctl-read kern.iossupportversion
+git(75894) deny(1) sysctl-read kern.iossupportversion
+git(75894) deny(1) sysctl-read kern.iossupportversion
+sh(75895) deny(1) sysctl-read kern.iossupportversion
+bash(75895) deny(1) sysctl-read kern.iossupportversion
+git(75895) deny(1) sysctl-read kern.iossupportversion
+git(75896) deny(1) sysctl-read kern.iossupportversion
+git(75897) deny(1) sysctl-read kern.iossupportversion
+git(75898) deny(1) sysctl-read kern.iossupportversion
+git(75899) deny(1) sysctl-read kern.iossupportversion
+sh(75900) deny(1) sysctl-read kern.iossupportversion
+bash(75900) deny(1) sysctl-read kern.iossupportversion
+git(75901) deny(1) sysctl-read kern.iossupportversion
+</sandbox_violations>
+````
+
+## Run 11
+
+Command: `npm run check && npm test`
+
+End of the output:
+
+````
+server's commit runs no hooks, even ones the agent could write (918.472667ms)
+✔ the agent can read the audit artifacts but writing them asks (the artifacts feature's rule, then the core's) (0.734334ms)
+✔ artifacts are recorded when the plan is approved and when the ticket stops, not on every run (190.639333ms)
+✔ a failure to record shows as an error card and doesn't stop the ticket (2.856375ms)
+✔ no agreed command: the build finishes without checks (11.586833ms)
+✔ failing checks go back to the agent, which fixes them in the same session (149.372125ms)
+✔ only the last fix round escalates to the plan model (129.856083ms)
+✔ after maxFixRounds failed fixes the ticket waits for you; a message starts a fresh round (136.528417ms)
+✔ a timed-out check counts as failed (95.207125ms)
+✔ cancelling while checks run stops them and cancels the ticket (3.9415ms)
+✔ treeOf: changes with tracked and new files, not with ignored ones or the agent's index (933.498ms)
+✔ a fix round that changes no files stops the rounds: it would fail the same way (524.353666ms)
+✔ a fix round that changes a file gets another round (982.202125ms)
+✔ after the rounds stop, your message gets a fix round even if nothing changed: you may have fixed the environment (1293.510083ms)
+✔ checks_failed summary counts consecutive failures and detects the same error (1.260916ms)
+✔ each OS gets the policy it can enforce: per command, or (Windows) granted at start (0.866292ms)
+✔ parentFolders: every folder above the grants, once, drive root left out (0.104458ms)
+﹣ a check runs in the worktree and reports exit code and output (0.045333ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-78826-0.sock
+
+﹣ reads: worktree and toolchains yes, the rest of home no (0.04125ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-78826-0.sock
+
+﹣ writes: worktree and check home yes, elsewhere no (0.041084ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-78826-0.sock
+
+﹣ network: loopback for the check's own processes yes, outside no (0.034292ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-78826-0.sock
+
+﹣ no Unix sockets in home (Docker's lives there), even with network on (0.041708ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-78826-0.sock
+
+﹣ a check that runs too long is killed, with what it started (0.03025ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-78826-0.sock
+
+﹣ cancelling the ticket kills the check (0.042542ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-78826-0.sock
+
+﹣ checks get a private HOME and none of your other env vars (0.074ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-78826-0.sock
+
+﹣ the lab's data folder stays unreadable even outside home: lab.db, other tickets' worktrees (0.043667ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-78826-0.sock
+
+✔ toolchainDirs: the top folder in home of each PATH entry, never home itself (0.220459ms)
+﹣ Ctrl+C and kill still stop a process that started the sandbox (0.038667ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-78826-0.sock
+
+✔ writable folders are readable and writable in the policy, on top of the usual grants (0.084333ms)
+✔ changesTest: test folders and the usual test names, case-sensitive; only Edit and Write (1.324625ms)
+✔ changesTest: a fix may create a new test file (the test a review says is missing), not rewrite or edit one (2.531208ms)
+✔ importPath: relative to the importing file, never outside the repo (0.426709ms)
+✔ instructions: CLAUDE.md files and their imports at the base commit; mentions in code, e-mails and escapes are not imports (1132.751166ms)
+✔ a skill copy keeps only its description and its folder's name: allowed-tools would skip your approval (7.833083ms)
+✔ skills: copied from the base commit as a plugin with their files; a skill added later, or none, gives nothing (850.168791ms)
+✔ readInstructions reports each file's size (392.145833ms)
+✔ the Debug tab's record: one run item (setup, then stats), tool results with how each call was allowed (9.316875ms)
+✔ subagent calls keep their parent (51.878375ms)
+✔ a run records the instruction files it loaded (1.374167ms)
+✔ timeSplit: AC1 split (1.187375ms)
+✔ timeSplit: queued row shown when > 0, current status counts to now (0.397166ms)
+✔ costByPhase: AC2 (0.564208ms)
+✔ askGroups: AC3 (1.726459ms)
+✔ filters: AC4 (1.988667ms)
+✔ filters: AC5 (0.105ms)
+✔ oneLine: AC6 (0.174333ms)
+✔ outcome: AC7 (0.168041ms)
+✔ checkPasses: AC8 (0.120333ms)
+✔ contextOf: AC9 (0.265959ms)
+✔ buildTree: AC10 (0.119125ms)
+✔ buildTree: AC12 (0.125542ms)
+✔ plan phase: read-only tools, and the final message becomes a plan waiting for review (3.592917ms)
+✔ approving the plan starts the build in a new session, from the plan, on the build model (2.317333ms)
+✔ requesting changes re-runs planning with the feedback, still read-only (1.708125ms)
+✔ cancelling while a plan waits closes the plan (1.213583ms)
+✔ planning returns structured output: the plan and a proposed check command (1.164208ms)
+✔ approving saves the command as edited; the build is checked and passes (106.699833ms)
+✔ approving without a command field keeps the proposed one; an empty one turns checks off (68.577417ms)
+✔ spec first: spec → changes → approved spec → plan (same session) → plan check passes → build (new session), without you (97.170958ms)
+✔ a plan check that finds a gap, or returns no verdict, hands the plan to you (107.706416ms)
+✔ cancelling a spec waiting for review (5.0345ms)
+✔ a plan you sent back comes back to you, not to the plan check (5.722666ms)
+✔ spec_review summary counts the spec's acceptance criteria (1.009375ms)
+✔ plan schema and prompt include feature outputs (1.878583ms)
+✔ the plan text includes the rendered visual check (1.910333ms)
+✔ the request: the issue's body, and only the comments of people with write access (0.623ms)
+✔ getIssue reads what gh returns, with each comment's role (0.401709ms)
+✔ routes: only for repos the lab offers; a repo not on GitHub gets no picker (109.358209ms)
+✔ an issue-form issue's sections; this repo's issue templates are the built-in forms (1.3635ms)
+✔ the lab's built-in forms have no example placeholders (0.648208ms)
+✔ from a form: the appendix has the comments and where they came from, not the body (0.507709ms)
+✔ the issue's label: the step, or that it needs you or stopped; none once merged (0.294ms)
+✔ unfence: GitHub's ```text fence comes off (0.623334ms)
+✔ unfence: backticks inside stay (0.076209ms)
+✔ unfence: anything but one whole block is left as is (0.07ms)
+✔ unfence: an empty block is empty (0.053125ms)
+✔ prefillFrom: a Bug-form issue fills the Bug form, Error output without GitHub's fence (96.413834ms)
+✔ prefillFrom: only render fields lose a fence, and only a whole one (11.753709ms)
+✔ prefillFrom: labels match case and spaces aside; checkboxes and dropdowns keep only known options (0.444917ms)
+✔ prefillFrom: no sections, or no form with every label, is no prefill (0.099208ms)
+✔ route: an issue form's issue comes back as the matched form's answers; a plain issue as the request (252.650792ms)
+✔ review.md: each round with its verdict and who reviewed (302.253916ms)
+✔ review.md lists captured screens (307.784875ms)
+✔ a passing build is reviewed in a new session, read-only, on the review tier; no blocking findings: done (159.908959ms)
+✔ blocking findings go back to the build's session; a fix may change a test only with your approval; then it waits (145.90425ms)
+✔ a build that changed nothing isn't reviewed; a reviewer without a findings list stops the ticket for you (9.489042ms)
+✔ rowFindings: a criterion or planned test missing or changed blocks, and so does a criterion the review skipped (0.134917ms)
+✔ a review that says 'nothing blocking' in prose still blocks on a missing criterion, and the build gets it to fix (2.365625ms)
+✔ a fix run that leaves something for you stops at Needs you, instead of going round the checks and review again (ticket #67) (56.032125ms)
+✔ visual text and blocking rule in prompt (0.157583ms)
+✔ a done GitHub ticket ships on its own: commit, push (hooks off), PR against the branch it started from (3155.300125ms)
+✔ never a forced push: if the PR branch moved on GitHub, the ticket waits in ship_failed with git's reason (1865.273667ms)
+✔ nothing ships on its own without a change, without GitHub, or once the ticket moved on (860.322625ms)
+✔ a merged or closed PR removes the worktree, unless a follow-up started meanwhile (1099.736584ms)
+✔ a closed PR keeps its branch: the work is nowhere else (933.555292ms)
+✔ Ship on a local repo merges into the branch it started from, only into a clean checkout on that branch (1502.208208ms)
+✔ a merge conflict leaves your checkout as it was (861.270875ms)
+✔ a restart cuts a push off: the ticket can ship again without a new agent run (389.51775ms)
+✔ a ticket from an issue: the PR closes it, and the issue hears when the ticket starts and when the PR opens (1148.571083ms)
+✔ decisions: the agent's latest 'Decided without you' sections, none left out, 'none' skipped (0.526334ms)
+✔ behind its base: the lab merges main in and pushes, without an agent run or the repo's hooks (1405.994583ms)
+✔ after the lab merged a newer main, the change is still only the ticket's, though your checkout is behind (1644.262625ms)
+✔ a conflict with main: the agent resolves the files, the lab commits the merge and pushes (1709.02675ms)
+✔ a resolved conflict is committed before the checks and review: they see the ticket's change, not main's (ticket #68) (2003.86575ms)
+✔ conflict markers left in the files: nothing is committed, the ticket waits for you (1572.754041ms)
+✔ CI failed: a fix run with the failed job's log; once per commit, then it waits for you (1260.682ms)
+✔ CI still running, or no CI at all: the lab waits and never merges (861.966208ms)
+✔ review comments: only people with write access, not bots, each comment once (1492.003125ms)
+✔ all green: the lab merges that very commit, then removes the worktree and the branch; a draft is held (1103.804541ms)
+✔ a merge GitHub refuses (a required review) waits for you; once you merge it on GitHub, it's cleaned up (1029.882125ms)
+✔ skipped or neutral checks alone are no CI: the lab doesn't merge on them (1027.915875ms)
+✔ the lab starts at most maxPrRuns runs for a PR since your last message; then it waits for you (1337.548125ms)
+✔ ciCounts: passed checks out of all; skipped and neutral count as passed, running and failed don't (0.19575ms)
+✔ the PR line: review, CI count and merging, each left out when unknown (917.127167ms)
+✔ each poll updates the ticket's one ship_pr row; the PR's opening time is kept (878.553416ms)
+✔ a UI PR's description has a Screenshots section, its images are on the lab's branch and not in the PR's diff (1257.365792ms)
+✔ a push to an open PR updates only the Screenshots section (1988.650333ms)
+✔ a merged PR deletes the ticket's image branch, here and on GitHub (1361.490584ms)
+✔ images that can't be pushed: the PR opens without them, with a note, not ship_failed (1503.248209ms)
+✔ the lockfile picks the package manager; scripts off; nothing without a lockfile or when installed (3.29225ms)
+✔ npm ci installs into the worktree; a missing tool says so (1996.569958ms)
+✔ the built-in forms: Feature (the playbook's intent sections) and Bug (316.955083ms)
+✔ a repo's committed forms replace built-ins by name and add their own; broken ones are reported (561.135958ms)
+✔ a form is checked when it's read: GitHub's schema, nothing half-used (1.285666ms)
+✔ answers become Markdown, one heading per answered field, the way GitHub writes an issue (0.30525ms)
+✔ renderAnswers: a fence typed into a render field stays, inside one outer block (0.1785ms)
+✔ the server's check of the answers: what the browser would also stop, and what only a crafted request sends (0.299291ms)
+✔ findRepos: git repos a few levels down; not inside one, not in node_modules or hidden folders, not worktrees (1518.287625ms)
+✔ repoRoots: ~ is your home; folders that don't exist are left out (0.25025ms)
+✔ resolveRepo: only repos in the roots, the clones or TARGET_REPO, with a commit (1209.612459ms)
+✔ cloneGitHub refuses anything that isn't a GitHub repo before running anything (0.605708ms)
+✔ a clone: branch from GitHub's default branch, fetched first; the review diff is measured from there (768.989959ms)
+✔ prerequisites: Windows skips everything (AC25) (8.143916ms)
+✔ prerequisites: iOS on Linux needs macOS (AC9) (0.111375ms)
+✔ prerequisites: Android without the SDK names it (AC8) (0.074958ms)
+✔ prerequisites: Linux desktop names each missing tool (0.142333ms)
+✔ prerequisites: macOS desktop without Screen Recording says how to grant it (AC5) (0.070375ms)
+✔ prerequisites: web and terminal need the lab's chromium (0.066667ms)
+✔ a missing prerequisite skips without running anything (8.234917ms)
+✔ head runs in the ticket's worktree; base in a detached worktree that is removed after (2.203416ms)
+✔ a driver that wrote no result is a failure with the sandbox output (0.573666ms)
+✔ a timeout is reported as one (1.586083ms)
+✔ allowed domains and denied-host output reach the note (AC18) (20.4335ms)
+✔ the driver's result is returned with absolute file paths (1.051292ms)
+✔ two darwin desktop captures run one after the other (AC6) (112.851416ms)
+✔ web captures on darwin are not queued (33.34275ms)
+✔ a valid visual check parses unchanged and renders for approval (1.517208ms)
+✔ skip, malformed and view-less checks are skips with a reason (0.156958ms)
+✔ touchesUi matches globs against changed files (1.757667ms)
+✔ the schema requires skip, uiPatterns and surfaces (0.069416ms)
+✔ web: 2 views × 2 schemes = 4 shots (19.3415ms)
+✔ linux desktop uses Xvfb DISPLAY, nothing on the real display (0.893125ms)
+✔ mac desktop captures only the window (21.467292ms)
+✔ android uses uimode, screencap, emu kill (1.389792ms)
+✔ terminal renders at size (2.601667ms)
+✔ empty schemeEnv: one shot plus a note, no appearance commands (10.42325ms)
+✔ stop runs on success, failure and timeout (1.902833ms)
+✔ windows and iOS on Linux fail every shot without starting anything (1.687375ms)
+✔ AC1: a skip in the plan is noted, and no image is ever taken (3.936292ms)
+✔ AC12, AC26: captures use the command approved with the plan, the latest approval (26.938584ms)
+✔ AC13: a change that touches no UI file takes no images and adds no item (1.1685ms)
+✔ AC14: 2 views × 2 schemes × before/after = 8 images (35.617125ms)
+✔ the base is captured once for the same commit and config (60.005792ms)
+✔ AC15: a view that only exists on the branch is 'new', and isn't a failure (44.751625ms)
+✔ a view that is gone from the branch is 'removed' with its before image (75.158292ms)
+✔ AC17: an app that won't start is a note with the end of its output, and the ticket goes on (34.083792ms)
+✔ AC23: the route serves the latest images as data URLs (75.0215ms)
+✔ AC25: on Windows the visual check is skipped with a note, and the ticket goes on (2.214208ms)
+✔ the reviewer is told which views were captured, and how to look at them (62.047666ms)
+✔ colours: 16, 256, true colour, bold and inverse, per theme (0.981875ms)
+✔ cursor moves place text (0.192166ms)
+✔ erasing line and display (0.171125ms)
+✔ the alternate screen shows its own content and restores the main one (0.091625ms)
+✔ other sequences are ignored, escapes in text are HTML-safe, lines scroll (0.80575ms)
+ℹ tests 248
+ℹ suites 0
+ℹ pass 238
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 10
+ℹ todo 0
+ℹ duration_ms 38422.1745
+````

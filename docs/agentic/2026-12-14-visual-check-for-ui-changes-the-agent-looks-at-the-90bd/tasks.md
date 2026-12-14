@@ -1,6 +1,6 @@
 # Tasks: Visual check for UI changes: the agent looks at the page, and the PR shows before/after screenshots
 
-Progress: 7 of 8 done
+Progress: 8 of 8 done
 
 | # | Item | Status | Commit | Check |
 |---|---|---|---|---|
@@ -11,7 +11,7 @@ Progress: 7 of 8 done
 | 5 | Visual feature: approval, after-build capture, tools, route | done | 8fbbc38 | passed |
 | 6 | Reviewer sees screenshots | done | b58e010 | passed |
 | 7 | PR screenshots on a lab-owned branch | done | b43623a | passed |
-| 8 | Guide page and full check | in progress | - | - |
+| 8 | Guide page and full check | done | a79101c | passed |
 
 ## Notes
 
@@ -102,3 +102,12 @@ Item 7 is implemented and type-checks. I couldn't run its tests, because the shi
 - If `api.publish` finds no earlier capture item for the ticket, it adds no section and doesn't capture. Only a stale tree triggers a recapture.
 - No ticket-cleanup hook exists in core, so the image branch is deleted where `ship` closes a PR (merged or closed) and on the local merge.
 - The image files in `dataDir` are kept, because only the branch deletion is required.
+
+### Item 8: Guide page and full check
+
+Item 8 is written. `node --test test/docs/docs.test.ts` passes (10 tests). I didn't run `npm run check && npm test`, because the server runs it. I didn't commit.
+
+**Decided without you**
+- The page names the image branch as `lab-screenshots/<ticket id>`, matching what item 7 built.
+- I placed the new page after "Review" in the guide index.
+- I put the Settings line (`VERIFY_ALLOWED_DOMAINS`, `CHECK_TIMEOUT_MIN`) in the page itself, as the other guide pages do.
