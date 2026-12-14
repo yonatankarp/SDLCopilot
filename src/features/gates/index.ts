@@ -2,11 +2,23 @@ import type { SDKResultSuccess } from "@anthropic-ai/claude-agent-sdk";
 import type { FeatureFactory, Run } from "../../core/feature.ts";
 import { status } from "../../core/statuses.ts";
 import type { Item, Ticket } from "../../core/store.ts";
-import { when } from "../../core/markdown.ts";
-import { buildPrompt, handoff, PLAN_CHECK_SCHEMA, PLAN_SCHEMA, planCheckPrompt, type PlanCheckOutput, planFromSpecPrompt, planPrompt, type PlanOutput, renderPlanCheck, revisePrompt, SPEC_SCHEMA, specPrompt, type SpecOutput } from "./prompts.ts";
+import { tableCell, when } from "../../core/markdown.ts";
+import { buildPrompt, handoff, itemPrompt, PLAN_CHECK_SCHEMA, PLAN_SCHEMA, planCheckPrompt, type PlanCheckOutput, planFromSpecPrompt, planPrompt, type PlanOutput, renderPlanCheck, renderTasks, revisePrompt, SPEC_SCHEMA, specPrompt, type SpecOutput, type TaskItem } from "./prompts.ts";
 import { approvalRoutes } from "./routes.ts";
 
 type Doc = "spec" | "plan";
+
+/** The plan's task list as the agent returned it: only entries with a title, renumbered; missing parts become empty. */
+function parseTasks(v: unknown): TaskItem[] {
+  if (!Array.isArray(v)) return [];
+  return v.filter((t): t is Record<string, unknown> => !!t && typeof t === "object" && typeof (t as { title?: unknown }).title === "string").map((t, i) => ({
+    n: i + 1,
+    title: String(t.title).trim(),
+    does: typeof t.does === "string" ? t.does : "",
+    criteria: Array.isArray(t.criteria) ? t.criteria.filter((c): c is string => typeof c === "string") : [],
+    checkCommand: typeof t.checkCommand === "string" ? t.checkCommand.trim() : "",
+  }));
+}
 
 /** The spec and plan phases can look but not touch: nothing here writes or runs commands. */
 export const PLAN_TOOLS = ["Read", "Glob", "Grep", "AskUserQuestion"];
@@ -53,9 +65,10 @@ export const gates = (): FeatureFactory => (core) => {
         const spec = approvedSpec(ticketId);
         const youSentBack = store.listItems(ticketId).some((i) => i.kind === "plan" && i.meta.state === "changes_requested");
         const check = spec && !youSentBack;
-        addItem(ticketId, { kind: "plan", text, meta: { state: check ? "checking" : "pending", checkCommand, costUsd: meta.costUsd, turns: meta.turns, ...run.model } });
+        const tasks = parseTasks(out.tasks);
+        addItem(ticketId, { kind: "plan", text, meta: { state: check ? "checking" : "pending", checkCommand, tasks, costUsd: meta.costUsd, turns: meta.turns, ...run.model } });
         if (!check) return void setStatus(ticketId, "plan_review");
-        enqueue(ticketId, planCheckPrompt(spec.text, spec.note, text, checkCommand), { phase: "plancheck", label: "plan check" });
+        enqueue(ticketId, planCheckPrompt(spec.text, spec.note, text, checkCommand, tasks), { phase: "plancheck", label: "plan check" });
       }
     };
   }
@@ -95,7 +108,7 @@ export const gates = (): FeatureFactory => (core) => {
     if (!approve) {
       setDocState(ticketId, kind, "changes_requested", feedback);
       addItem(ticketId, { kind: "user", text: feedback, meta: {} });
-      enqueue(ticketId, revisePrompt(kind, feedback), { resume: true });
+      enqueue(ticketId, revisePrompt(kind, feedback), { resume: true, byYou: true });
       return true;
     }
     const approved = by ?? (feedback ? `Approved the ${kind}.\n\n${feedback}` : `Approved the ${kind}.`);
@@ -104,7 +117,7 @@ export const gates = (): FeatureFactory => (core) => {
       store.updateTicket(ticketId, { phase: "plan" });
       addItem(ticketId, { kind: "user", text: approved, meta: {} });
       milestone(ticketId, "spec approved");
-      enqueue(ticketId, planFromSpecPrompt(feedback), { resume: true });
+      enqueue(ticketId, planFromSpecPrompt(feedback), { resume: true, byYou: !by });
     } else {
       const proposed = store.listItems(ticketId).findLast((i) => i.kind === "plan")?.meta.checkCommand;
       const checkCommand = edited ?? (typeof proposed === "string" ? proposed : "");
@@ -113,7 +126,9 @@ export const gates = (): FeatureFactory => (core) => {
       store.db.prepare("UPDATE tickets SET check_command = ? WHERE id = ?").run(checkCommand, ticketId);
       addItem(ticketId, by ? { kind: "plancheck", text: by, meta: { approved: true } } : { kind: "user", text: approved, meta: {} });
       milestone(ticketId, "plan approved");
-      enqueue(ticketId, buildPrompt(feedback, checkCommand, handoff(store, ticketId)));
+      const h = handoff(store, ticketId);
+      const branch = store.getTicket(ticketId)!.branch;
+      if (!core.feature<{ start: (id: string, note: string, byYou: boolean) => boolean }>("tasks")?.start(ticketId, feedback, !by)) enqueue(ticketId, buildPrompt(feedback, checkCommand, h, branch), { byYou: !by });
     }
     return true;
   }
@@ -155,6 +170,7 @@ export const gates = (): FeatureFactory => (core) => {
     api: {
       /** What a new session starts from: the approved spec (or the request) and the plan. */
       handoff: (ticketId: string) => handoff(store, ticketId),
+      itemPrompt: (ticketId: string, n: number, progress: string, opts: { continuing: boolean; note: string }) => itemPrompt(handoff(store, ticketId), n, progress, opts, store.getTicket(ticketId)!.branch),
       reviewSpec: (ticketId: string, approve: boolean, feedback: string) => decide("spec", ticketId, approve, feedback),
       reviewPlan: (ticketId: string, approve: boolean, feedback: string, edited?: string) => decide("plan", ticketId, approve, feedback, edited),
     },
@@ -172,11 +188,13 @@ export function renderDoc(t: Ticket, items: Item[], kind: "spec" | "plan"): stri
   const out = [`# ${name}: ${t.title}`, "", "| | |", "|---|---|", `| Ticket | \`${t.id}\` |`, `| State | ${state.replace("_", " ")} |`];
   if (kind === "plan") {
     const command = typeof current.meta.checkCommand === "string" ? current.meta.checkCommand : "";
-    out.push(`| Checks | ${command ? `\`${command.replace(/\|/g, "\\|")}\`` : "none"} |`);
+    out.push(`| Checks | ${command ? `\`${tableCell(command)}\`` : "none"} |`);
   }
   out.push(`| Versions | ${plans.length} |`);
   if (current.meta.feedback) out.push("", "## Note from the reviewer", "", String(current.meta.feedback));
   out.push("", `## ${name}`, "", current.text);
+  const tasks = kind === "plan" && Array.isArray(current.meta.tasks) ? (current.meta.tasks as TaskItem[]) : [];
+  if (tasks.length) out.push("", "## Task list", "", renderTasks(tasks));
   // Who approved the plan: the plan check's verdict, when it had one (step 09).
   const check = kind === "plan" ? items.findLast((i) => i.kind === "plancheck" && !i.meta.approved) : undefined;
   if (check) out.push("", `## Plan check: ${check.meta.passed ? "passed, approved without you" : "handed to you"}`, "", check.text);

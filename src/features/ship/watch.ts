@@ -50,11 +50,21 @@ const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
 const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 
+export const done = (c: Check) => (c.__typename === "StatusContext" ? !["PENDING", "EXPECTED"].includes(c.state ?? "") : c.status === "COMPLETED");
+export const ok = (c: Check) => PASSED.has((c.__typename === "StatusContext" ? c.state : c.conclusion) ?? "");
+
+/** Each check by name and state, for the PR screen. */
+export function ciRows(rollup: Check[]): { name: string; state: "pending" | "passed" | "failed" | "skipped" }[] {
+  return rollup.map((c) => {
+    const result = (c.__typename === "StatusContext" ? c.state : c.conclusion) ?? "";
+    const state = !done(c) ? "pending" : result === "SUCCESS" ? "passed" : result === "SKIPPED" || result === "NEUTRAL" ? "skipped" : "failed";
+    return { name: c.name ?? c.context ?? "check", state } as const;
+  });
+}
+
 /** Where the checks stand on the PR's head commit. "none": no checks at all (then the lab never merges). */
 export function checksOf(rollup: Check[]): { state: "none" | "pending" | "failed" | "passed"; failed: Check[] } {
   if (!rollup.length) return { state: "none", failed: [] };
-  const done = (c: Check) => (c.__typename === "StatusContext" ? !["PENDING", "EXPECTED"].includes(c.state ?? "") : c.status === "COMPLETED");
-  const ok = (c: Check) => PASSED.has((c.__typename === "StatusContext" ? c.state : c.conclusion) ?? "");
   const failed = rollup.filter((c) => done(c) && !ok(c));
   if (rollup.some((c) => !done(c))) return { state: "pending", failed };
   if (failed.length) return { state: "failed", failed };
@@ -71,6 +81,21 @@ export function ciCounts(rollup: Check[]): { passed: number; total: number } {
 
 /** A GitHub Actions job's id from its URL (…/actions/runs/1/job/2): its log is `gh run view --job 2 --log-failed`. */
 export const jobId = (c: Check): string | undefined => /\/actions\/runs\/\d+\/job(?:s)?\/(\d+)/.exec(c.detailsUrl ?? c.targetUrl ?? "")?.[1];
+
+/**
+ * A check run's id from its URL (github.com/o/n/runs/3) when it isn't an Actions job: code scanning (CodeQL) and
+ * other apps' checks. They have no log; what failed is in the run's output and annotations.
+ */
+export const checkRunId = (c: Check): string | undefined => /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/runs\/(\d+)/.exec(c.detailsUrl ?? c.targetUrl ?? "")?.[1];
+
+interface Annotation { path?: string; start_line?: number; annotation_level?: string; title?: string; message?: string }
+
+/** What a check run without a log found, as the fix run reads it: its title and summary, then one line per annotation. */
+export function findingsLog(run: { output?: { title?: string | null; summary?: string | null } }, annotations: Annotation[]): string {
+  const head = [run.output?.title, run.output?.summary].filter(Boolean).join("\n\n");
+  const lines = annotations.map((a) => `${a.path ?? "?"}:${a.start_line ?? "?"} [${a.annotation_level ?? "failure"}] ${a.title ? `${a.title}: ` : ""}${a.message ?? ""}`);
+  return [head, ...lines].filter(Boolean).join("\n") || "(The check reported no findings.)";
+}
 
 /**
  * New comments with something to say, from trusted people, not bots: PR comments, review bodies, line comments. Not

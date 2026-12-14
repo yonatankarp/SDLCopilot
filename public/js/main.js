@@ -8,11 +8,13 @@ import { state } from "./core/state.js";
 // Features that plug into the drawer (item cards, tabs, head actions). Add a feature: one line here.
 import "./core/requests.js";
 import "./features/gates.js";
+import "./features/retro.js";
 import "./features/checks.js";
 import "./features/review.js";
 import "./features/ship.js";
 import "./features/issues.js";
 import "./features/debug.js";
+import "./features/report.js";
 
 // The board's columns and what each status allows come from the server (statuses.ts): one table, not two.
 const { columns, statuses } = await api("GET", "/api/statuses").catch((err) => (report(err), { columns: [], statuses: {} }));

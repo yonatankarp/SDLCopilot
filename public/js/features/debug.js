@@ -60,6 +60,16 @@ const costCard = (runs) => {
     div("line total", span("grow", "Total"), span("", money(total))));
 };
 
+// The retro after a merge (the server's retro feature): that it ran, what it concluded or why it failed, and its cost.
+const retroCard = (items) => {
+  const rows = items.filter((i) => i.kind === "retro" || (i.kind === "error" && i.meta.retro));
+  if (!rows.length) return null;
+  const cost = rows.reduce((n, i) => n + Number(i.meta.costUsd ?? 0), 0);
+  return div("card", el("h3", {}, "Retro"),
+    ...rows.map((i) => div("line", span("grow", i.kind === "error" ? span("", i.text) : span("", i.text), i.kind === "retro" ? div("muted", `${i.meta.proposed ?? 0} proposed · ${i.meta.signals ?? 0} friction signal${i.meta.signals === 1 ? "" : "s"}`) : ""), span("", i.kind === "error" ? "failed" : money(Number(i.meta.costUsd ?? 0))))),
+    ...(cost ? [div("line total", span("grow", "Retro cost"), span("", money(cost)))] : []));
+};
+
 const asksCard = (tree) => {
   const groups = askGroups([...tree.runs.flatMap((r) => r.calls), ...tree.unattributed]);
   const n = groups.reduce((s, g) => s + g.count, 0);
@@ -122,6 +132,12 @@ function scroller(node) {
   return null;
 }
 
+/** The ticket's branch and the model tier each phase runs with (they left the drawer's header). */
+function ticketBlock(t) {
+  return div("ticket-info", el("h3", {}, "Ticket"), div("line", span("grow", "Branch"), el("code", {}, t.branch ?? "none")),
+    ...Object.entries(t.models ?? {}).map(([phase, m]) => div("line", span("grow", `${phase}`), span("", `${m.tier} (${m.effort}), ${m.model}`))));
+}
+
 function renderDebug() {
   const { items } = state;
   const timeline = state.detail?.timeline ?? [];
@@ -139,8 +155,10 @@ function renderDebug() {
   const segmented = el("div", { className: "segmented", role: "radiogroup" }, ...FILTERS.map(([key, label]) =>
     el("button", { type: "button", role: "radio", className: key === filter ? "on" : "", ariaChecked: String(key === filter), onclick: () => { filter = key; lastSig = ""; renderDebug(); } }, `${label} ${counts[key]}`)));
 
+  const t = state.tickets.get(state.selectedId);
   $("debug").replaceChildren(
-    div("cards", timeCard(), costCard(tree.runs), asksCard(tree)),
+    ...(t ? [ticketBlock(t)] : []),
+    div("cards", timeCard(), costCard(tree.runs), ...[retroCard(items)].filter(Boolean), asksCard(tree)),
     segmented,
     div("runs", ...(entries.length || loose.length
       ? [...entries.map((e) => (e.kind === "checks" ? checksRow(e, force) : runRow(e, force))),

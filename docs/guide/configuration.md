@@ -10,7 +10,9 @@ Settings are environment variables, read when the server starts. Set them in fro
 | `PORT` | `3457` | Bound to 127.0.0.1 only |
 | `OPEN_BROWSER` | (off) | `1`: on the first start, open the token link in your default browser |
 | `MAX_TURNS` | `80` | Per run (planning, each revision and the build are separate runs) |
-| `MAX_BUDGET_USD` | `1` | Per run; the SDK stops the agent past this |
+| `MAX_BUDGET_USD` | `1` | Per run of every phase except the build (spec, plan, plan check, review); the SDK stops the agent past this |
+| `MAX_BUILD_BUDGET_USD` | `MAX_BUDGET_USD`'s value | Per run in the build's session: the build, fixes after checks or review, pull-request runs and your follow-ups. Must be a positive number, or the server doesn't start |
+| `MAX_TICKET_USD` | (none: no cap) | What one ticket may spend in total, across all phases and runs. When it reaches the cap the lab starts no run on its own, cuts the last run's budget to what's left, and the ticket waits in "Needs you" (Cost cap reached). **Continue** runs the held run once, a reply sends your message instead, **Cancel** ends it. Runs you start (replies, approvals, Continue) always run. The card shows cost / cap. Must be a positive number, or the server doesn't start |
 | `MAX_PARALLEL` | `3` | Tickets whose agent runs at once; a ticket waiting for you doesn't count |
 | `VERIFY_ALLOWED_DOMAINS` | (none) | Comma-separated hosts checks, and the agent's sandboxed Bash, may reach (e.g. `registry.npmjs.org,repo.maven.apache.org`); none means no network. See [Checks](checks.md) for Gradle's list |
 | `CHECK_TIMEOUT_MIN` | `15` | Per check run |
@@ -18,6 +20,7 @@ Settings are environment variables, read when the server starts. Set them in fro
 | `TIER_SPEC`, `TIER_PLAN`, `TIER_BUILD`, `TIER_REVIEW` | `strong:high`, `strong:high`, `balanced:medium`, `strong:high` | Default `tier:effort` per phase (tiers: strong, balanced, fast; effort: low, medium, high, xhigh, max). A ticket can override them in the form |
 | `PR_POLL_MIN` | `3` | Minutes between looks at open pull requests: CI, conflicts, review comments, merge |
 | `MAX_PR_RUNS` | `3` | Agent runs the lab starts for one open pull request (CI fixes, comments, conflicts) since your last message; then it waits for you |
+| `RETRO` | `on` | `off` turns off the retro after a merge, which proposes changes to the repo's instructions ([Instruction proposals](instruction-proposals.md)); applies to all repositories. `TIER_RETRO` sets its model (`balanced:medium`) |
 | `MAX_REVIEW_ROUNDS` | `2` | Fix runs after a review with blocking findings, before the ticket waits for you |
 | `TEST_PATTERNS` | (built in) | Comma-separated regular expressions for test files, matched against the path in the repo; a fix run that changes one asks you (its sandboxed Bash can't write them) |
 | `MODEL_STRONG`, `MODEL_BALANCED`, `MODEL_FAST` | `opus`, `sonnet`, `haiku` | The model each tier runs on: an alias or a full model id |

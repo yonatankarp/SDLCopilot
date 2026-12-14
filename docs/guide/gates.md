@@ -20,3 +20,9 @@ During the build the agent can't ask questions: it decides open details and list
 ## Settings
 
 `TIER_SPEC`, `TIER_PLAN`. See [Models and effort](models.md).
+
+## Task lists
+
+The plan also returns an ordered task list: small items, each with the acceptance criteria it helps prove and its own check command. The plan review and `plan.md` show it; you approve or send back the plan and list together, and you can edit only the full check command. With an approved spec, the plan check also flags an acceptance criterion that no item lists and an item without a check command (only for lists of three or more items).
+
+A list of three or more items is built item by item. Each item runs in a fresh session that sees the spec, the plan, the list and `tasks.md`. Then the item's check runs (with the usual fix rounds), and the server commits it to the ticket branch (never the audit trail) as `<product>: <ticket> item N/M: <title>`. The server keeps `tasks.md` in the audit trail with each item's status, commit, last check and a note. After the last item the full check and the review run on the whole change. An item that stops on a turn or budget limit gets one automatic continuation; after that, or after any other failure, the ticket stops at that item and the card says "stopped at item N of M". A retry or message resumes at that item; done items are not run again. Lists of one or two items build in one run, as before.
