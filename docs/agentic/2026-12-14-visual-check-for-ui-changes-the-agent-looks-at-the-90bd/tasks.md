@@ -11,7 +11,7 @@ Progress: 7 of 8 done
 | 5 | Visual feature: approval, after-build capture, tools, route | done | 8fbbc38 | passed |
 | 6 | Reviewer sees screenshots | done | b58e010 | passed |
 | 7 | PR screenshots on a lab-owned branch | done | b43623a | passed |
-| 8 | Guide page and full check | pending | - | - |
+| 8 | Guide page and full check | in progress | - | - |
 
 ## Notes
 
