@@ -19,6 +19,8 @@ export interface Job {
   platform: NodeJS.Platform;
   /** How long the app may take to be ready. Default 120 s. */
   readyTimeoutMs?: number;
+  /** The driver stops everything and writes its result after this long, before the sandbox's own limit kills it. */
+  deadlineMs?: number;
 }
 export interface Shot { view: string; scheme: Scheme | "shown"; file?: string; error?: string }
 export interface Result { shots: Shot[]; log: string; notes: string[] }
@@ -537,6 +539,7 @@ async function main(): Promise<void> {
   const ac = new AbortController();
   // a SIGTERM (timeout) aborts the job; runJob's finally then stops everything it started
   process.on("SIGTERM", () => ac.abort());
+  if (job.deadlineMs) setTimeout(() => ac.abort(), job.deadlineMs).unref();
   await runJob(job, realDeps(ac.signal));
   process.exit(0);
 }

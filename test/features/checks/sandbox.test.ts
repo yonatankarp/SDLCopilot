@@ -237,3 +237,11 @@ await startSandbox([]); console.log("ready"); setInterval(() => {}, 1000);`], { 
     child.kill("SIGKILL");
   }
 });
+
+test("writable folders are readable and writable in the policy, on top of the usual grants", () => {
+  const p: SandboxPaths = { denied: ["/h"], worktree: "/h/w/t1", checkHome: "/h/ch", gitDir: "/r/.git", readable: [], tmp: ["/tmp"], writable: ["/h/out"] };
+  const { filesystem } = sandboxPolicy(p);
+  assert.ok(filesystem!.allowRead!.includes("/h/out"));
+  assert.ok(filesystem!.allowWrite!.includes("/h/out"));
+  assert.deepEqual(sandboxPolicy({ ...p, writable: undefined }).filesystem!.allowWrite, ["/h/w/t1", "/h/ch", "/tmp"]);
+});
