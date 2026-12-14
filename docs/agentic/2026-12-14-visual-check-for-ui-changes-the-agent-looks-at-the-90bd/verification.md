@@ -5,6 +5,7 @@
 | 1 | 2026-12-14 10:34:44 UTC | item 1 | build | passed | 0 | 0.3s |
 | 2 | 2026-12-14 10:36:10 UTC | item 2 | build | passed | 0 | 0.2s |
 | 3 | 2026-12-14 10:38:47 UTC | item 3 | build | passed | 0 | 0.2s |
+| 4 | 2026-12-14 10:40:26 UTC | item 4 | build | passed | 0 | 0.3s |
 
 ## Run 1
 
@@ -100,4 +101,69 @@ End of the output:
 ℹ skipped 0
 ℹ todo 0
 ℹ duration_ms 110.518167
+```
+
+## Run 4
+
+Command: `node --test test/features/visual/capture.test.ts test/features/checks/sandbox.test.ts`
+
+End of the output:
+
+```
+✔ each OS gets the policy it can enforce: per command, or (Windows) granted at start (0.749417ms)
+✔ parentFolders: every folder above the grants, once, drive root left out (0.095292ms)
+﹣ a check runs in the worktree and reports exit code and output (0.044625ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-75082-0.sock
+
+﹣ reads: worktree and toolchains yes, the rest of home no (0.036ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-75082-0.sock
+
+﹣ writes: worktree and check home yes, elsewhere no (0.034375ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-75082-0.sock
+
+﹣ network: loopback for the check's own processes yes, outside no (0.035542ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-75082-0.sock
+
+﹣ no Unix sockets in home (Docker's lives there), even with network on (0.0415ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-75082-0.sock
+
+﹣ a check that runs too long is killed, with what it started (0.038292ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-75082-0.sock
+
+﹣ cancelling the ticket kills the check (0.038542ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-75082-0.sock
+
+﹣ checks get a private HOME and none of your other env vars (0.067333ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-75082-0.sock
+
+﹣ the lab's data folder stays unreadable even outside home: lab.db, other tickets' worktrees (0.042084ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-75082-0.sock
+
+✔ toolchainDirs: the top folder in home of each PATH entry, never home itself (0.189792ms)
+﹣ Ctrl+C and kill still stop a process that started the sandbox (0.035708ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/srt-mux-75082-0.sock
+
+✔ writable folders are readable and writable in the policy, on top of the usual grants (0.084875ms)
+✔ prerequisites: Windows skips everything (AC25) (0.588958ms)
+✔ prerequisites: iOS on Linux needs macOS (AC9) (0.1065ms)
+✔ prerequisites: Android without the SDK names it (AC8) (0.072292ms)
+✔ prerequisites: Linux desktop names each missing tool (0.132583ms)
+✔ prerequisites: macOS desktop without Screen Recording says how to grant it (AC5) (0.06025ms)
+✔ prerequisites: web and terminal need the lab's chromium (0.054875ms)
+✔ a missing prerequisite skips without running anything (1.032ms)
+✔ head runs in the ticket's worktree; base in a detached worktree that is removed after (3.611042ms)
+✔ a driver that wrote no result is a failure with the sandbox output (1.271292ms)
+✔ a timeout is reported as one (1.003333ms)
+✔ allowed domains and denied-host output reach the note (AC18) (1.422792ms)
+✔ the driver's result is returned with absolute file paths (1.431458ms)
+✔ two darwin desktop captures run one after the other (AC6) (65.239625ms)
+✔ web captures on darwin are not queued (33.12025ms)
+ℹ tests 28
+ℹ suites 0
+ℹ pass 18
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 10
+ℹ todo 0
+ℹ duration_ms 235.473042
 ```

@@ -1,13 +1,13 @@
 # Tasks: Visual check for UI changes: the agent looks at the page, and the PR shows before/after screenshots
 
-Progress: 3 of 8 done
+Progress: 4 of 8 done
 
 | # | Item | Status | Commit | Check |
 |---|---|---|---|---|
 | 1 | Core hooks for plan outputs and sessions | done | 40ca1db | passed |
 | 2 | Visual config and terminal renderer | done | 7f1356e | passed |
 | 3 | Capture driver backends | done | 40613f4 | passed |
-| 4 | Prerequisites and sandboxed capture runner | in progress | - | - |
+| 4 | Prerequisites and sandboxed capture runner | done | eade76c | passed |
 | 5 | Visual feature: approval, after-build capture, tools, route | pending | - | - |
 | 6 | Reviewer sees screenshots | pending | - | - |
 | 7 | PR screenshots on a lab-owned branch | pending | - | - |
@@ -52,3 +52,16 @@ I added the capture driver in `src/features/visual/driver.ts`, with tests in `te
 - The web browser gets the sandbox's `HTTPS_PROXY`/`HTTP_PROXY` with loopback bypassed. It captures the full page.
 - Terminal views run under `script` with `stty cols C rows R` first. Ready means the `ready` text is on screen, or, if `ready` is empty, the screen has stopped changing.
 - Terminal screenshots use a page of `cols*9+20` by `rows*19+20` pixels.
+
+### Item 4: Prerequisites and sandboxed capture runner
+
+Item 4 is done. I added `src/features/visual/capture.ts`, and `SandboxPaths` now has an optional `writable`. `tsc --noEmit` is clean. The 14 new capture tests pass, and so does the new `writable` test in `sandbox.test.ts`. Ten sandbox tests were skipped, because the sandbox can't run them here. I di…
+
+**Decided without you**
+- `cfg` is `{ surface, views?, base, outDir }`. It returns `{ skipped?, shots, log, notes, error? }`, with shot file paths made absolute.
+- Playwright's chromium is checked through the `which` parameter, using the special name `"playwright-chromium"`, so the prerequisites signature stays as the plan gives it.
+- `screenAllowed` is a plain boolean. The runner only calls the real `CGPreflightScreenCaptureAccess` check for desktop on macOS.
+- The driver's deadline is the capture time limit minus 15 s, at least 5 s, so the driver can stop everything before the sandbox kills it.
+- For Android the sandbox env sets `ANDROID_AVD_HOME` to the real `~/.android/avd`, while `HOME` stays the lab's check home.
+- Concurrent base captures of the same sha for one ticket are serialised per folder.
+- The sandbox's output is added to the log only when the capture failed or the driver exited non-zero.
