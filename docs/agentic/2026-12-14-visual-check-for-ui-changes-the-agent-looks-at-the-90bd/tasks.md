@@ -7,7 +7,7 @@ Progress: 3 of 8 done
 | 1 | Core hooks for plan outputs and sessions | done | 40ca1db | passed |
 | 2 | Visual config and terminal renderer | done | 7f1356e | passed |
 | 3 | Capture driver backends | done | 40613f4 | passed |
-| 4 | Prerequisites and sandboxed capture runner | pending | - | - |
+| 4 | Prerequisites and sandboxed capture runner | in progress | - | - |
 | 5 | Visual feature: approval, after-build capture, tools, route | pending | - | - |
 | 6 | Reviewer sees screenshots | pending | - | - |
 | 7 | PR screenshots on a lab-owned branch | pending | - | - |
