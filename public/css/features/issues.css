@@ -7,3 +7,7 @@
 #issue-list { display: flex; flex-direction: column; margin-top: 6px; max-height: 240px; overflow-y: auto; border: .5px solid var(--separator); border-radius: var(--r-md); }
 #issue-list[hidden] { display: none; }
 #issue-list button { text-align: left; border-radius: 0; background: none; }
+
+/* The home screen's backlog: an issue, where it's from, and Start. Nothing opens on a click but the issue's link. */
+.row.backlog { grid-template-columns: 1fr auto; grid-template-areas: "title action" "line action"; cursor: default; }
+.row.backlog:hover { box-shadow: var(--shadow); }

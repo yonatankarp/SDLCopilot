@@ -20,6 +20,10 @@ export const ago = (ts) => {
 const SECTIONS = { "Needs you": "needs", Queued: "working", Running: "working", "In review": "github", Done: "done", Stopped: "stopped" };
 const sectionOf = (t) => SECTIONS[status(t).column];
 
+// Sections a feature adds at the end (issues: the backlog). render({ only }) returns a section or null.
+const extra = [];
+export const registerSection = (render) => extra.push(render);
+
 let showAll = false;
 let showStopped = false;
 
@@ -156,6 +160,7 @@ export function renderBoard() {
     const stopped = finished.filter((t) => sectionOf(t) === "stopped");
     if (done.length) sections.push(doneSection(done));
     if (stopped.length) sections.push(stoppedSection(stopped));
+    sections.push(...extra.map((render) => render({ only })).filter(Boolean));
   }
   $("board").replaceChildren(...sections);
   updateTitle(); // all repos, whatever the filter shows

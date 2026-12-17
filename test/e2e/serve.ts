@@ -101,11 +101,17 @@ const ISSUE = {
   comments: [{ author: { login: "octo" }, authorAssociation: "OWNER", body: "Keep the signature." }],
 };
 
+// An issue no test starts a ticket from: it stays in the backlog.
+const ISSUE_6 = {
+  number: 6, title: "Docs: explain mul()", url: "https://github.com/octo/demo/issues/6", author: { login: "ana" }, labels: [{ name: "docs" }],
+  body: "mul() has no doc comment.", comments: [],
+};
+
 const gh: Gh = async (args) => {
   fs.appendFileSync(path.join(dir, "gh-calls.jsonl"), `${JSON.stringify(args)}\n`);
   const [cmd, sub] = args;
-  if (cmd === "issue" && sub === "list") return JSON.stringify([ISSUE]);
-  if (cmd === "issue" && sub === "view") return JSON.stringify(ISSUE);
+  if (cmd === "issue" && sub === "list") return JSON.stringify([ISSUE, ISSUE_6]);
+  if (cmd === "issue" && sub === "view") return JSON.stringify(args[2] === "6" ? ISSUE_6 : ISSUE);
   if (cmd === "pr" && sub === "create") return "https://github.com/octo/demo/pull/1\n";
   if (cmd === "pr" && sub === "view") return args.includes("state") ? JSON.stringify({ state: "OPEN" }) : "OPEN\n"; // the poll can't read "OPEN\n": it does nothing
   return ""; // comments, labels
