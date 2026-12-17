@@ -1,4 +1,4 @@
-import { $, api, el, money, report as showError, stylesheet } from "../core/dom.js";
+import { $, api, el, loadFailed, loading, money, report as showError, stylesheet } from "../core/dom.js";
 import { select } from "../core/drawer.js";
 import { duration } from "../core/format.js";
 
@@ -59,7 +59,9 @@ export async function loadReport() {
   try {
     render(await api("GET", `/api/report?${params}`));
   } catch (err) {
-    showError(err);
+    // The first load says so in place; a refresh that fails keeps the report you have and alerts.
+    if ($("report").querySelector(".loading")) $("report").replaceChildren(loadFailed("the report", err));
+    else showError(err);
   }
 }
 
@@ -68,6 +70,6 @@ $("report-open").onclick = () => {
   $("report").hidden = !showing;
   $("board").hidden = showing;
   $("report-open").textContent = showing ? "Back to tickets" : "Report";
-  if (showing && !$("report").childElementCount) $("report").replaceChildren(el("p", { className: "muted" }, "Loading…"));
+  if (showing && !$("report").childElementCount) $("report").replaceChildren(loading());
   if (showing) loadReport();
 };

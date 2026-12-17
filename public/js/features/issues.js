@@ -1,4 +1,4 @@
-import { $, api, el, report, stylesheet } from "../core/dom.js";
+import { $, api, el, loadFailed, loading, stylesheet } from "../core/dom.js";
 import { registerHead } from "../core/drawer.js";
 
 // Issues: for a repo on GitHub, the new-ticket dialog offers its open issues. Picking one fills the request with
@@ -15,7 +15,8 @@ const list = el("div", { id: "issue-list", ariaLabel: "Open issues", hidden: tru
 list.setAttribute("role", "group");
 const issue = el("input", { type: "hidden", name: "issue" });
 issue.dataset.option = ""; // sent with the ticket (forms.js)
-const row = el("div", { id: "issue-row", hidden: true }, link, chip, issue, list);
+const note = el("span"); // loading, or what failed
+const row = el("div", { id: "issue-row", hidden: true }, link, chip, note, issue, list);
 $("repo-row").after(row);
 let issues = [];
 let pick = 0; // the latest issue pick; one that isn't, when its issue arrives, was taken back (another form, repo, reset, issue)
@@ -26,19 +27,23 @@ function unlink() {
   chip.hidden = true;
   link.hidden = false;
   list.hidden = true;
+  note.replaceChildren(); // what it was loading or failing on is no longer asked for
 }
 
 async function load() {
   const repo = f.repo.value;
-  row.hidden = true;
   list.hidden = true;
   list.replaceChildren(); // another repo's issue number must not go with the ticket, even while this one loads
   issues = [];
-  if (!repo) return unlink();
+  if (!repo) return (row.hidden = true), unlink();
+  link.hidden = true;
+  note.replaceChildren(loading("Looking for open issues…"));
+  row.hidden = false;
   try {
     const { github, issues: open } = await api("GET", `/api/issues?repo=${encodeURIComponent(repo)}`);
     if (f.repo.value !== repo) return; // the repo changed meanwhile: that change unlinked and reloads
-    if (!github) return unlink(); // not on GitHub: no row, so no hidden link either
+    note.replaceChildren();
+    if (!github) return (row.hidden = true), unlink(); // not on GitHub: no row, so no hidden link either
     issues = open;
     list.replaceChildren(...issues.map((i) => {
       const b = el("button", { type: "button" }, `#${i.number} ${i.title}`);
@@ -51,8 +56,10 @@ async function load() {
     chip.hidden = !issue.value;
     row.hidden = false;
   } catch (err) {
-    unlink(); // the row stays hidden, so a link from before must not go with the ticket
-    report(err);
+    if (f.repo.value !== repo) return;
+    unlink(); // a link from before must not go with the ticket
+    link.hidden = true;
+    note.replaceChildren(loadFailed("the issues", err));
   }
 }
 
@@ -73,11 +80,13 @@ list.addEventListener("click", async (e) => {
   const button = e.target.closest("button");
   if (!button) return;
   const n = button.dataset.number;
-  list.hidden = true;
+  list.hidden = true; // the link stays: another issue can still be picked while this one loads
   const mine = ++pick;
+  note.replaceChildren(loading(`Loading #${n}…`));
   try {
     const found = await api("GET", `/api/issues/${n}?repo=${encodeURIComponent(f.repo.value)}`);
     if (mine !== pick) return; // taken back meanwhile
+    note.replaceChildren();
     issue.value = n;
     label.textContent = `From #${n} ${found.title}`;
     chip.hidden = false;
@@ -88,7 +97,7 @@ list.addEventListener("click", async (e) => {
   } catch (err) {
     if (mine !== pick) return;
     unlink();
-    report(err);
+    note.replaceChildren(loadFailed(`#${n}`, err));
   }
 });
 

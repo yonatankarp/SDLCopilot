@@ -1,7 +1,6 @@
 import { loadTickets, renderBoard } from "./core/board.js";
-import { api, report } from "./core/dom.js";
+import { $, api, loadFailed, report } from "./core/dom.js";
 import { connect } from "./core/events.js";
-import { renderFields, renderPicker } from "./features/tickets/forms.js";
 import { loadModels } from "./core/models.js";
 import { loadRepos } from "./features/tickets/repos.js";
 import { state } from "./core/state.js";
@@ -18,12 +17,10 @@ import "./features/report.js";
 
 // Nothing waits for anything: each part draws now and fills in when its data arrives.
 // The board's columns and what each status allows come from the server (statuses.ts): one table, not two.
-renderPicker();
-renderFields();
 connect();
 api("GET", "/api/statuses")
   .then(({ columns, statuses }) => Object.assign(state, { columns, statuses }), report)
   .then(loadTickets) // a ticket's section comes from its status
-  .catch(report);
+  .catch((err) => $("board").querySelector(".no-key") || $("board").replaceChildren(loadFailed("the tickets", err)));
 loadModels().then(renderBoard); // the phases: the steps on a card
-loadRepos().catch(report);
+loadRepos();
