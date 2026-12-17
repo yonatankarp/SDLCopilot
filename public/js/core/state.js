@@ -2,6 +2,7 @@
 // an object's fields.
 export const state = {
   tickets: new Map(),
+  ticketsLoaded: false, // until then the board keeps saying "Loading tickets…", not "No tickets yet"
   /** From GET /api/statuses: the board's columns, and what each status allows (statuses.ts on the server). */
   columns: [],
   statuses: {},

@@ -132,6 +132,7 @@ function stoppedSection(stopped) {
 
 /** One column: Needs you, Working on it, On GitHub, Done this week. */
 export function renderBoard() {
+  if (!state.ticketsLoaded) return; // the page's "Loading tickets…" (or the no-key notice) stays
   renderHeader();
   const only = filterRepo();
   const mine = [...state.tickets.values()].filter((t) => !only || t.repo === only);
@@ -179,6 +180,7 @@ export async function loadTickets() {
   const data = await api("GET", "/api/tickets");
   state.tickets.clear();
   for (const t of data.tickets) state.tickets.set(t.id, t);
+  state.ticketsLoaded = true;
   renderBoard();
   loadSpend();
 }

@@ -19,7 +19,7 @@ header #repo-filter { margin-left: var(--space-3); }
 .count { min-width: 20px; padding: 0 6px; border-radius: var(--r-pill); background: var(--fill); font-size: var(--text-xs); text-align: center; color: var(--label); }
 .count.tone-attention, .count.tone-danger { background: var(--tone); color: var(--on-tone); }
 /* Waiting for you is not a failure: the accent, so red only ever means something failed. */
-.count.tone-attention { background: var(--accent); color: #fff; }
+.count.tone-attention { background: var(--accent); color: var(--on-accent); }
 .row > .dot.tone-attention { background: var(--accent); }
 .calm { margin: 0; color: var(--label-2); font-size: var(--text-sm); }
 button.link { padding: 0; min-height: 0; background: none; box-shadow: none; color: var(--label); text-decoration: underline; font: inherit; cursor: pointer; }

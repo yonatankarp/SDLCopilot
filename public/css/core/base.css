@@ -27,6 +27,7 @@
   --shadow-side: -8px 0 30px rgb(0 0 0 / .06);
   --scrim: rgb(0 0 0 / .35);
   --on-tone: #ffffff;       /* text on a solid status colour */
+  --on-accent: #fff;        /* text on the accent, both modes (as button.primary) */
 
   --tone-neutral: #6e6e73; --tone-active: #0066cc; --tone-attention: #c93400;
   --tone-danger: #d70015; --tone-success: #248a3d; --tone-merged: #8944ab;

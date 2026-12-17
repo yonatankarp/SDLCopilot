@@ -1,4 +1,4 @@
-import { loadTickets } from "./core/board.js";
+import { loadTickets, renderBoard } from "./core/board.js";
 import { api, report } from "./core/dom.js";
 import { connect } from "./core/events.js";
 import { renderFields, renderPicker } from "./features/tickets/forms.js";
@@ -16,13 +16,14 @@ import "./features/issues.js";
 import "./features/debug.js";
 import "./features/report.js";
 
+// Nothing waits for anything: each part draws now and fills in when its data arrives.
 // The board's columns and what each status allows come from the server (statuses.ts): one table, not two.
-const { columns, statuses } = await api("GET", "/api/statuses").catch((err) => (report(err), { columns: [], statuses: {} }));
-Object.assign(state, { columns, statuses });
-
-connect();
-await loadModels(); // the phases, before the cards draw their steps
-loadTickets().catch(report);
 renderPicker();
 renderFields();
+connect();
+api("GET", "/api/statuses")
+  .then(({ columns, statuses }) => Object.assign(state, { columns, statuses }), report)
+  .then(loadTickets) // a ticket's section comes from its status
+  .catch(report);
+loadModels().then(renderBoard); // the phases: the steps on a card
 loadRepos().catch(report);

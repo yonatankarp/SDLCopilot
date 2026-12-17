@@ -64,24 +64,36 @@ export function focusReply() {
 /** Opens a ticket, always on the conversation, scrolled to its end. `decision`: the cursor goes to what waits for you. */
 export async function select(id, { decision = false } = {}) {
   if (id !== state.selectedId) forgetDrafts();
+  const reopen = id === state.selectedId && state.detail?.ticket?.id === id; // a reload of the open ticket: keep what shows
   state.selectedId = id;
   state.live = null;
+  // Open at once from the board's copy; the conversation fills in when the detail arrives.
+  if (!reopen && state.tickets.has(id)) {
+    state.detail = null;
+    state.items = [];
+    open(id);
+  }
   const data = await api("GET", `/api/tickets/${id}`);
+  if (state.selectedId !== id) return; // another ticket was opened meanwhile
   state.tickets.set(id, data.ticket);
   state.detail = data;
   state.items = data.items;
-  lastStatus = data.ticket.status;
+  open(id);
+  requestAnimationFrame(() => {
+    toEnd();
+    // Opened from the home screen's action button: put the cursor on the decision.
+    if (decision) ($("now-bar").querySelector("textarea, button, input") ?? $("now-body").querySelector("input, button, textarea"))?.focus({ preventScroll: true });
+  });
+}
+
+function open(id) {
+  lastStatus = state.tickets.get(id).status;
   nowSig = ""; // another ticket, or a reload: build the screen again
   $("drawer").hidden = false;
   $("drawer").dispatchEvent(new Event("select")); // features reset their parts
   renderBoard();
   show("now"); // a ticket always opens on the conversation
   renderHead();
-  requestAnimationFrame(() => {
-    toEnd();
-    // Opened from the home screen's action button: put the cursor on the decision.
-    if (decision) ($("now-bar").querySelector("textarea, button, input") ?? $("now-body").querySelector("input, button, textarea"))?.focus({ preventScroll: true });
-  });
 }
 
 /** The end of the chat: the bottom, or the top of what waits for you when that is taller than the view (a long spec reads from its start). */
@@ -225,7 +237,7 @@ function renderConversation() {
   const chat = state.items.filter((it) => cards.get(it.kind) !== null);
   // A document card repeats the agent's last message, so that message is not shown twice; the Now screen shows its own item.
   const shown = chat.filter((it, i) => it.id !== nowItem && !(it.kind === "assistant" && repeats.has(chat[i + 1]?.kind) && chat[i + 1].text === it.text));
-  box.replaceChildren(...shown.map((it) => (cards.get(it.kind) ?? plain)(it)));
+  box.replaceChildren(...(state.detail || shown.length ? shown.map((it) => (cards.get(it.kind) ?? plain)(it)) : [el("p", { className: "muted" }, "Loading…")]));
   // Streamed text is hidden from screen readers: the finished item replaces it and is read once.
   if (state.live) box.append(el("div", { className: `item ${state.live.kind} live`, ariaHidden: "true" }, state.live.text));
   if (nearBottom) scroller.scrollTop = scroller.scrollHeight;
