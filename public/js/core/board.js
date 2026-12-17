@@ -71,9 +71,10 @@ function taskText(t) {
   return p.stopped ? `stopped at item ${p.n} of ${p.total}` : `item ${p.n} of ${p.total}: ${p.title}`;
 }
 
-function needsRow(t) {
+// Only the oldest-waiting row's button is filled: one clear next thing to do, the others stay quiet.
+function needsRow(t, i) {
   const parts = [repoName(t.repo), t.issue ? `#${t.issue.number}` : null, t.summary?.line ?? status(t).label, taskText(t), `waiting ${ago(t.statusSince)}`];
-  const act = el("button", { type: "button", className: "primary action" }, t.summary?.action ?? "Open");
+  const act = el("button", { type: "button", className: i === 0 ? "primary action" : "action" }, t.summary?.action ?? "Open");
   act.onclick = (e) => {
     e.stopPropagation();
     select(t.id, { decision: true, tab: t.summary?.tab });
@@ -86,9 +87,9 @@ function workingRow(t) {
   const i = stepOf(t, all);
   const queued = status(t).column === "Queued";
   const phase = (t.summary?.phase ?? status(t).label) + (!queued && i >= 0 ? ` · step ${i + 1} of ${all.length}` : "");
-  return row(t, title(t), line([repoName(t.repo), taskText(t)].filter(Boolean).join(" · ")),
-    el("div", { className: "phase" }, phase, el("progress", { className: "thin", max: all.length, value: queued || i < 0 ? 0 : i + 1, ariaHidden: "true" })),
-    el("span", { className: "when" }, ago(t.statusSince)));
+  // A queued ticket has no bar: an empty one reads as stuck.
+  const bar = queued || i < 0 ? [] : [el("div", { className: "phase" }, el("progress", { className: "thin", max: all.length, value: i + 1, ariaHidden: "true" }))];
+  return row(t, title(t), line([repoName(t.repo), phase, taskText(t)].filter(Boolean).join(" · ")), ...bar, el("span", { className: "when" }, ago(t.statusSince)));
 }
 
 function githubRow(t) {
@@ -106,21 +107,9 @@ function chip(t) {
 
 const section = (name, heading, ...body) => el("section", { className: "inbox-section", ariaLabel: name }, el("h2", {}, name, ...heading), ...body);
 
-function doneSection(finished) {
-  const done = finished.filter((t) => sectionOf(t) === "done");
-  const stopped = finished.filter((t) => sectionOf(t) === "stopped");
-  const heading = [el("span", { className: "count" }, `${done.length} done`)];
-  if (stopped.length) {
-    const b = el("button", { type: "button", className: "link", ariaExpanded: String(showStopped) }, `${stopped.length} stopped`);
-    b.onclick = () => {
-      showStopped = !showStopped;
-      renderBoard();
-    };
-    heading.push(" · ", b);
-  }
-  const shown = [...(showAll ? done : done.slice(0, 8)), ...(showAll || showStopped ? stopped : [])];
-  const body = [el("div", { className: "chips" }, ...shown.map(chip))];
-  if (done.length > 8 || stopped.length) {
+function doneSection(done) {
+  const body = [el("div", { className: "chips" }, ...(showAll ? done : done.slice(0, 8)).map(chip))];
+  if (done.length > 8) {
     const t = el("button", { type: "button", className: "link" }, showAll ? "Show less" : "Show all");
     t.onclick = () => {
       showAll = !showAll;
@@ -128,7 +117,17 @@ function doneSection(finished) {
     };
     body.push(t);
   }
-  return section("Done this week", heading, ...body);
+  return section("Done this week", [el("span", { className: "count" }, done.length)], ...body);
+}
+
+/** Failed, interrupted, cancelled, PR closed: apart from done, so a failure never reads as finished. */
+function stoppedSection(stopped) {
+  const b = el("button", { type: "button", className: "link", ariaExpanded: String(showStopped) }, `${stopped.length} stopped`);
+  b.onclick = () => {
+    showStopped = !showStopped;
+    renderBoard();
+  };
+  return el("section", { className: "inbox-section", ariaLabel: "Stopped this week" }, el("h2", {}, b), ...(showStopped ? [el("div", { className: "chips" }, ...stopped.map(chip))] : []));
 }
 
 /** One column: Needs you, Working on it, On GitHub, Done this week. */
@@ -148,11 +147,14 @@ export function renderBoard() {
   } else {
     const tone = needs.some((t) => status(t).tone === "danger") ? "danger" : "attention";
     sections.push(needs.length
-      ? section("Needs you", [el("span", { className: `count tone-${tone}` }, needs.length)], ...needs.map(needsRow))
+      ? section("Needs you", [el("span", { className: `count tone-${tone}` }, needs.length)], ...needs.map((t, i) => needsRow(t, i)))
       : section("Needs you", [], el("p", { className: "calm" }, "Nothing needs you")));
     if (working.length) sections.push(section("Working on it", [], ...working.map(workingRow)));
     if (github.length) sections.push(section("On GitHub", [], ...github.map(githubRow)));
-    if (finished.length) sections.push(doneSection(finished));
+    const done = finished.filter((t) => sectionOf(t) === "done");
+    const stopped = finished.filter((t) => sectionOf(t) === "stopped");
+    if (done.length) sections.push(doneSection(done));
+    if (stopped.length) sections.push(stoppedSection(stopped));
   }
   $("board").replaceChildren(...sections);
   updateTitle(); // all repos, whatever the filter shows

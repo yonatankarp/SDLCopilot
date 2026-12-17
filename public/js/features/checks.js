@@ -33,9 +33,9 @@ registerNow("checks_failed", (t) => {
   const body = [];
   if (it) {
     const { command, exitCode, timedOut } = it.meta;
-    body.push(el("p", {}, el("code", {}, command), " ", timedOut ? "timed out" : `exit ${exitCode ?? "?"}`));
-    body.push(el("pre", { className: "tail" }, it.text.split("\n").slice(-20).join("\n") || "(no output)"));
+    body.push(el("p", { className: "check-head" }, el("strong", {}, timedOut ? "Timed out" : `Exit ${exitCode ?? "?"}`), " · ", el("code", {}, command)));
+    body.push(el("div", { className: "muted" }, "Last 20 lines"), el("pre", { className: "tail" }, it.text.split("\n").slice(-20).join("\n") || "(no output)"));
     body.push(el("details", {}, el("summary", {}, "Full output"), el("pre", {}, it.text || "(no output)")));
   }
-  return { turn: "you", say: "the checks failed", next: "Reply to send the agent back, or retry", body, bar: el("div", { className: "actions" }, retry, reply, cancel) };
+  return { turn: "you", say: "the checks failed", item: it, next: "Reply to send the agent back, or retry", body, bar: el("div", { className: "actions" }, retry, reply, cancel) };
 });

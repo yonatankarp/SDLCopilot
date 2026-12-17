@@ -12,38 +12,50 @@ aside[hidden] { display: none; }
 #d-sub .cost { margin-left: auto; font-variant-numeric: tabular-nums; }
 #tabs { align-self: flex-start; margin-top: var(--space-1); }
 
-#history { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-#history[hidden], #now[hidden] { display: none; }
+#now[hidden] { display: none; }
 #now { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-#now-body { flex: 1; overflow-y: auto; padding: var(--space-4) var(--space-5); display: flex; flex-direction: column; gap: var(--space-3); }
-#now-body > * { flex-shrink: 0; } /* a long page scrolls; its parts keep their size */
+/* One scroll: the conversation, then what is happening now, last (like a chat). */
+#chat { position: relative; flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-4) var(--space-5); display: flex; flex-direction: column; gap: var(--space-3); }
+#chat > * { flex-shrink: 0; }
+#now-body { display: flex; flex-direction: column; gap: var(--space-3); }
+#now-body:empty { display: none; }
+/* The line between the history and what waits for you; it jumps to the start. */
+#earlier { align-self: stretch; padding-top: var(--space-3); border-top: .5px solid var(--separator); color: var(--label-2); font-size: var(--text-sm); text-align: left; text-decoration: none; }
+#earlier:hover:not(:disabled) { color: var(--label); text-decoration: underline; }
+#earlier[hidden] { display: none; }
+#now-body > * { flex-shrink: 0; }
 #now-bar { position: sticky; bottom: 0; padding: var(--space-3) var(--space-5); background: var(--surface); border-top: .5px solid var(--separator); }
 #now-bar[hidden] { display: none; }
 #now-bar .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 #now-bar textarea { flex-basis: 100%; min-height: 56px; }
 #head-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-1); }
-.turn.you { color: var(--tone-attention); } .turn.lab { color: var(--label-2); }
+/* Red only for a failure; your turn otherwise is the accent, like the button that acts on it. */
+.turn.you { color: var(--tone-active); } .turn.you.failed { color: var(--tone-danger); } .turn.lab { color: var(--label-2); }
 .menu { position: relative; } .menu summary { cursor: pointer; list-style: none; padding: 0 var(--space-2); }
 .menu[hidden] { display: none; }
 .menu-items { position: absolute; right: 0; z-index: 2; padding: var(--space-2); background: var(--surface); box-shadow: var(--shadow); border-radius: var(--r-md); }
-#tab-now.unseen::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--tone-attention); }
+#tab-now.unseen::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: var(--accent); }
 ol.criteria { padding-left: var(--space-5); margin: 0; } ol.criteria code { font-family: var(--mono); }
 ol.criteria li[hidden] { display: none; }
 .short { font-size: var(--text-sm); color: var(--label-2); }
 .activity { margin: 0; font-family: var(--mono); font-size: var(--text-sm); }
 .item.old-doc { padding: var(--space-2) var(--space-3); } .item.old-doc summary { cursor: pointer; }
-pre.tail { max-height: 40vh; overflow: auto; font-size: var(--text-sm); }
+/* Command output: a framed block, the whole tail in view (the error is usually its last line). */
+#now-body pre { margin: 0; padding: var(--space-3); border-radius: var(--r-sm); background: var(--fill); font-size: var(--text-sm); line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+#now-body details pre { max-height: 60vh; overflow: auto; margin-top: var(--space-2); }
+.check-head { margin: 0; } .check-head code { font-size: var(--text-sm); }
 form#followup[hidden] { display: none; }
 
 /* What waits for you, at the end of the conversation, ringed. */
-#items .item.decision { flex-shrink: 0; box-shadow: var(--shadow), 0 0 0 1px color-mix(in srgb, var(--tone-attention) 40%, transparent); }
+#items .item.decision { flex-shrink: 0; box-shadow: var(--shadow), 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent); }
 /* The buttons stay in view however long the spec is (sticky in the conversation's scroll). */
 #items .item.decision .actions { position: sticky; bottom: calc(-1 * var(--space-4)); margin: var(--space-3) calc(-1 * var(--space-3)) calc(-1 * var(--space-3)); padding: var(--space-3); background: var(--surface); border-top: .5px solid var(--separator); border-radius: 0 0 var(--r-md) var(--r-md); }
 .decision.hint { padding: var(--space-2) var(--space-3); border-radius: var(--r-md); background: color-mix(in srgb, var(--tone-danger) 10%, transparent); color: var(--label); }
 .decision.hint strong { color: var(--tone-danger); }
 
 /* The conversation: plain agent text, tinted bubbles for you, cards for results, compact rows for tools. */
-#items { flex: 1; overflow-y: auto; padding: var(--space-4) var(--space-5); display: flex; flex-direction: column; gap: var(--space-3); }
+#items { display: flex; flex-direction: column; gap: var(--space-3); }
+#items:empty { display: none; }
 .item { white-space: pre-wrap; word-break: break-word; border-radius: var(--r-md); padding: var(--space-3); background: var(--surface); box-shadow: var(--shadow); }
 .item.assistant { padding: 0 2px; background: none; box-shadow: none; }
 .item.thinking { padding: 0 0 0 var(--space-3); background: none; box-shadow: none; border-left: 2px solid var(--separator); border-radius: 0; color: var(--label-2); font-style: italic; }

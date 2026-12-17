@@ -6,4 +6,4 @@
 
 /* The plan check: passed (the build starts), or handed the plan to you. */
 .item.plancheck.pass { box-shadow: var(--shadow), inset 3px 0 0 var(--tone-success); }
-.item.plancheck.fail { box-shadow: var(--shadow), inset 3px 0 0 var(--tone-attention); }
+.item.plancheck.fail { box-shadow: var(--shadow), inset 3px 0 0 var(--accent); }

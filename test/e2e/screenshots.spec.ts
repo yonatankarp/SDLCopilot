@@ -115,7 +115,7 @@ test("Now screens", async ({ page }) => {
     await noPrivate(page);
     await page.screenshot({ path: out(`now-${name}.png`) });
   }
-  await page.getByRole("tab", { name: "History" }).click();
+  await page.locator("#chat").evaluate((e) => (e.scrollTop = 0)); // the conversation above the decision
   await noPrivate(page);
   await page.screenshot({ path: out("now-long-ticket-history.png") });
 
