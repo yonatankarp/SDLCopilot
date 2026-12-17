@@ -6,7 +6,9 @@ header {
   -webkit-backdrop-filter: saturate(180%) blur(20px); border-bottom: .5px solid var(--separator);
 }
 header h1 { font-size: var(--text-lg); font-weight: 600; margin: 0; letter-spacing: -.01em; }
-header #today { margin-right: auto; }
+header > * { flex-shrink: 0; white-space: nowrap; }
+/* With a ticket open the toolbar is narrow: the spend line gives way, the buttons keep one line. */
+header #today { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-right: auto; }
 header #repo-filter { margin-left: var(--space-3); }
 
 /* The home screen: one column of sections, scrolling under the toolbar. */
@@ -16,6 +18,9 @@ header #repo-filter { margin-left: var(--space-3); }
 .inbox-section h2 { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-2); font-size: var(--text-md); font-weight: 600; color: var(--label-2); }
 .count { min-width: 20px; padding: 0 6px; border-radius: var(--r-pill); background: var(--fill); font-size: var(--text-xs); text-align: center; color: var(--label); }
 .count.tone-attention, .count.tone-danger { background: var(--tone); color: var(--on-tone); }
+/* Waiting for you is not a failure: the accent, so red only ever means something failed. */
+.count.tone-attention { background: var(--accent); color: var(--on-accent); }
+.row > .dot.tone-attention { background: var(--accent); }
 .calm { margin: 0; color: var(--label-2); font-size: var(--text-sm); }
 button.link { padding: 0; min-height: 0; background: none; box-shadow: none; color: var(--label); text-decoration: underline; font: inherit; cursor: pointer; }
 button.link:hover:not(:disabled) { background: none; text-decoration: none; }

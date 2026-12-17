@@ -37,7 +37,7 @@ registerNow("proposal_review", () => {
     note.reportValidity();
   };
   note.oninput = () => note.setCustomValidity("");
-  return { turn: "you", say, next, body, bar: el("div", { className: "actions" }, note, approve, back, reject) };
+  return { turn: "you", say, next, item: it, body, bar: el("div", { className: "actions" }, note, approve, back, reject) };
 });
 registerNow("proposing", activityNow("Revising the proposal"));
 

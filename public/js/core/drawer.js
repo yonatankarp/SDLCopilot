@@ -6,10 +6,10 @@ import { repoName, state, status } from "./state.js";
 
 // The ticket drawer. Features plug in through three small registries instead of editing this file:
 // item cards (registerItem), tabs next to the conversation (registerTab), parts of the head (registerHead).
-// A card that waits for your decision carries the class "decision": it comes last in the conversation.
+// One tab, read like a chat: the conversation in time order, then the Now screen (what waits for you), last.
 
 const cards = new Map(); // item kind → render(item), or null: recorded, not shown in the conversation
-const tabs = [{ id: "now", render: renderNow }, { id: "history", render: renderConversation }];
+const tabs = [{ id: "now", render: () => (renderNow(), renderConversation()) }];
 const heads = []; // (ticket) → nodes, shown in the muted line of Now
 const nows = new Map(); // status → render(ticket) → { turn, say, next, body, bar }
 let tab = "now";
@@ -27,14 +27,15 @@ export const registerHead = (render) => heads.push(render);
 registerHead((t) => (t.status === "cost_cap" && t.held
   ? [el("button", { type: "button", onclick: () => api("POST", `/api/tickets/${t.id}/continue`).catch(report) }, `Continue: ${t.held}`)]
   : []));
-/** The Now screen of a status (or several): render(ticket) → { turn: "you" | "lab", say, next, body: Node[], bar?: Node }. */
+/** The Now screen of a status (or several): render(ticket) → { turn: "you" | "lab", say, next, body: Node[], bar?: Node, item? }.
+ * `item`: the conversation's item the screen shows (the spec waiting, the question): the conversation leaves it out. */
 export const registerNow = (statuses, render) => [statuses].flat().forEach((s) => nows.set(s, render));
 
-/** A tab and its panel, after History. */
+/** A tab and its panel, after the conversation. */
 export function registerTab(id, label, render) {
   tabs.push({ id, render });
   $("tabs").append(el("button", { type: "button", role: "tab", id: `tab-${id}`, ariaSelected: "false", onclick: () => show(id) }, label));
-  $("history").after(el("div", { id, role: "tabpanel", hidden: true }));
+  $("now").after(el("div", { id, role: "tabpanel", hidden: true }));
   $(id).setAttribute("aria-labelledby", `tab-${id}`);
   $(`tab-${id}`).setAttribute("aria-controls", id);
 }
@@ -53,38 +54,55 @@ function show(id) {
   renderItems();
 }
 $("tab-now").onclick = () => show("now");
-$("tab-history").onclick = () => show("history");
 
-/** Shows Now and puts the cursor in the reply box. */
+/** Shows the conversation and puts the cursor in the reply box. */
 export function focusReply() {
   show("now");
   $("followup").prompt.focus();
 }
 
-/** Opens a ticket, always on Now. `decision`: the cursor goes to what waits for you (the home screen's action button). */
+/** Opens a ticket, always on the conversation, scrolled to its end. `decision`: the cursor goes to what waits for you. */
 export async function select(id, { decision = false } = {}) {
   if (id !== state.selectedId) forgetDrafts();
+  const reopen = id === state.selectedId && state.detail?.ticket?.id === id; // a reload of the open ticket: keep what shows
   state.selectedId = id;
   state.live = null;
+  // Open at once from the board's copy; the conversation fills in when the detail arrives.
+  if (!reopen && state.tickets.has(id)) {
+    state.detail = null;
+    state.items = [];
+    open(id);
+  }
   const data = await api("GET", `/api/tickets/${id}`);
+  if (state.selectedId !== id) return; // another ticket was opened meanwhile
   state.tickets.set(id, data.ticket);
   state.detail = data;
   state.items = data.items;
-  lastStatus = data.ticket.status;
+  open(id);
+  requestAnimationFrame(() => {
+    toEnd();
+    // Opened from the home screen's action button: put the cursor on the decision.
+    if (decision) ($("now-bar").querySelector("textarea, button, input") ?? $("now-body").querySelector("input, button, textarea"))?.focus({ preventScroll: true });
+  });
+}
+
+function open(id) {
+  lastStatus = state.tickets.get(id).status;
   nowSig = ""; // another ticket, or a reload: build the screen again
   $("drawer").hidden = false;
   $("drawer").dispatchEvent(new Event("select")); // features reset their parts
   renderBoard();
-  show("now"); // a ticket always opens on Now
+  show("now"); // a ticket always opens on the conversation
   renderHead();
-  // Opened from the home screen's action button: the decision is on Now, so put the cursor on it.
-  if (decision) {
-    requestAnimationFrame(() => {
-      const target = $("now-bar").querySelector("textarea, button, input") ?? $("now-body").querySelector("input, button, textarea");
-      target?.scrollIntoView({ block: "center" });
-      target?.focus();
-    });
-  }
+}
+
+/** The end of the chat: the bottom, or the top of what waits for you when that is taller than the view (a long spec reads from its start). */
+function toEnd() {
+  const chat = $("chat");
+  const body = $("now-body");
+  const bottom = chat.scrollHeight - chat.clientHeight;
+  const top = $("earlier").hidden ? body : $("earlier"); // the "earlier messages" line stays in view above it
+  chat.scrollTop = body.childElementCount ? Math.min(bottom, top.offsetTop - 16) : bottom;
 }
 
 const turnOf = (t) => (status(t).column === "Needs you" ? "you" : "lab");
@@ -97,7 +115,7 @@ export function renderHead() {
     // Its status changed while open: the tab stays; Now says so when it has become your turn.
     if (turnOf(t) === "you" && tab !== "now") {
       $("tab-now").classList.add("unseen");
-      $("tab-now").setAttribute("aria-label", "Now (your turn)");
+      $("tab-now").setAttribute("aria-label", "Conversation (your turn)");
     }
   }
   if (lastStatus !== t.status) void refreshDetail(t.id, t.status); // what the screens read (changes, CI, held) moved with it
@@ -143,6 +161,7 @@ const genericNow = (t) => ({ turn: turnOf(t), say: status(t).label ?? t.status, 
 // What the Now screen was last built from: a form you are filling in (a question, a note) is not rebuilt by an
 // event that changes nothing on this screen.
 let nowSig = "";
+let nowItem = null; // the id of the item the Now screen shows, left out of the conversation
 const SCREEN_KINDS = ["spec", "plan", "plancheck", "request", "ship", "check", "review", "error", "run"];
 const signature = (t) => JSON.stringify([t, { ...state.detail, items: 0 }, state.items.length, state.items.filter((it) => SCREEN_KINDS.includes(it.kind)).map((it) => [it.id, it.meta.state, it.text.length, it.meta.turns ?? 0]), activity()]);
 
@@ -153,7 +172,12 @@ function renderNow() {
   const same = sig === nowSig;
   nowSig = sig;
   const now = (nows.get(t.status) ?? genericNow)(t);
-  $("d-turn").replaceChildren(el("strong", { className: `turn ${now.turn}` }, `${now.turn === "you" ? "Your turn" : "Nothing for you"}: ${now.say}`));
+  const arrived = (now.item?.id ?? null) !== nowItem;
+  if (arrived) {
+    nowItem = now.item?.id ?? null;
+    if (tab === "now") renderConversation();
+  }
+  $("d-turn").replaceChildren(el("strong", { className: `turn ${now.turn}${status(t).tone === "danger" ? " failed" : ""}` }, `${now.turn === "you" ? "Your turn" : "Nothing for you"}: ${now.say}`));
   $("d-title").textContent = t.title;
   const parts = [el("span", { title: t.repo }, repoName(t.repo)), ...heads.flatMap((h) => h(t)), ...(now.next ? [el("span", {}, now.next)] : [])];
   $("d-sub").replaceChildren(...parts.flatMap((p, i) => (i ? [" · ", p] : [p])));
@@ -185,17 +209,19 @@ function renderNow() {
     }
   }
   placeReply();
+  placeEarlier();
+  // Something new waits for you (a question came in while open): bring it into view.
+  if (arrived && nowItem && tab === "now") requestAnimationFrame(toEnd);
 }
 
 /** The reply box shows only where a reply is possible, under the open panel. */
 function placeReply() {
   const t = state.tickets.get(state.selectedId);
   const f = $("followup");
-  f.hidden = !t || !status(t).followUp || (tab !== "now" && tab !== "history");
+  f.hidden = !t || !status(t).followUp || tab !== "now";
   if (f.hidden) return;
   // Only when it isn't already there: moving a node, even to its own place, takes the focus off it.
-  const before = tab === "now" ? $("now-body") : $("items");
-  if (before.nextElementSibling !== f) before.after(f);
+  if ($("chat").nextElementSibling !== f) $("chat").after(f);
 }
 
 /** The open tab, from state. Now is always current: it carries the head. */
@@ -206,15 +232,29 @@ export function renderItems() {
 
 function renderConversation() {
   const box = $("items");
-  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  const scroller = $("chat");
+  const nearBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
   const chat = state.items.filter((it) => cards.get(it.kind) !== null);
-  // A document card repeats the agent's last message, so that message is not shown twice.
-  const shown = chat.filter((it, i) => !(it.kind === "assistant" && repeats.has(chat[i + 1]?.kind) && chat[i + 1].text === it.text));
-  box.replaceChildren(...shown.map((it) => (cards.get(it.kind) ?? plain)(it)));
+  // A document card repeats the agent's last message, so that message is not shown twice; the Now screen shows its own item.
+  const shown = chat.filter((it, i) => it.id !== nowItem && !(it.kind === "assistant" && repeats.has(chat[i + 1]?.kind) && chat[i + 1].text === it.text));
+  box.replaceChildren(...(state.detail || shown.length ? shown.map((it) => (cards.get(it.kind) ?? plain)(it)) : [el("p", { className: "muted" }, "Loading…")]));
   // Streamed text is hidden from screen readers: the finished item replaces it and is read once.
   if (state.live) box.append(el("div", { className: `item ${state.live.kind} live`, ariaHidden: "true" }, state.live.text));
-  if (nearBottom) box.scrollTop = box.scrollHeight;
+  if (nearBottom) scroller.scrollTop = scroller.scrollHeight;
+  placeEarlier();
 }
+
+/** "↑ 12 earlier messages" above what waits for you: the history is there even when the decision fills the view. */
+function placeEarlier() {
+  const n = $("items").childElementCount;
+  const b = $("earlier");
+  b.hidden = !n || !$("now-body").childElementCount;
+  b.textContent = `↑ ${n} earlier message${n === 1 ? "" : "s"}`;
+}
+$("earlier").onclick = () => {
+  $("chat").scrollTop = 0;
+  $("chat").focus({ preventScroll: true }); // the keyboard scrolls on from the start
+};
 
 // The conversation's own cards: messages, results and errors. Tool calls stay in Debug.
 function plain(it) {

@@ -110,9 +110,8 @@ test("Blank, spec first: approve the spec and the plan, the ticket ends as an op
   await dialog.getByRole("button", { name: "Create ticket" }).click();
   await expect(dialog).toBeHidden(); // created: the dialog closes and the drawer opens on the ticket
   // The repo has a package-lock.json: its dependencies are installed into the worktree before the agent starts.
-  await page.getByRole("tab", { name: "History" }).click();
   await expect(page.locator(".item.setup").last()).toHaveText("Installed dependencies: npm ci --ignore-scripts --no-audit --no-fund");
-  await page.getByRole("tab", { name: "Now" }).click();
+  await page.getByRole("tab", { name: "Conversation" }).click();
 
   await page.getByRole("button", { name: "Approve and plan" }).click();
   await page.getByRole("button", { name: "Approve and build" }).click();
@@ -129,7 +128,7 @@ test("Blank, spec first: approve the spec and the plan, the ticket ends as an op
   await page.locator("#diff-close").click(); // the diff's own Close (the drawer has one too)
   await page.getByRole("tab", { name: "Debug" }).click();
   await expect(page.getByRole("tabpanel")).toContainText("build");
-  await page.getByRole("tab", { name: "History" }).click();
+  await page.getByRole("tab", { name: "Conversation" }).click();
 
   // A follow-up resumes the session; its commits go to the same pull request.
   await page.getByLabel("Follow-up message").fill("[also] add sub() too.");
@@ -182,10 +181,9 @@ test("the agent's requests: the spec asks questions, the build asks to run a com
   const now = page.locator("#now-body");
   await expect(now).toContainText("Operator: +");
   await expect(now).toContainText("Files: math.js, README.md");
-  await page.getByRole("tab", { name: "History" }).click();
   await expect(page.locator("#items")).toContainText("→ +");
   await expect(page.locator("#items")).toContainText("→ math.js, README.md");
-  await page.getByRole("tab", { name: "Now" }).click();
+  await page.getByRole("tab", { name: "Conversation" }).click();
 
   await page.getByRole("button", { name: "Approve and plan" }).click();
   await page.getByRole("button", { name: "Approve and build" }).click();
@@ -196,7 +194,6 @@ test("the agent's requests: the spec asks questions, the build asks to run a com
   await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeInViewport();
   await page.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 });
-  await page.getByRole("tab", { name: "History" }).click();
   await expect(page.locator("#items .request", { hasText: "Which operator?" })).toHaveCount(1); // the spec's only
 });
 
@@ -215,7 +212,7 @@ test("Cancel on a ticket waiting for you closes it", async ({ page }) => {
   await expect(card(page, title)).toContainText(/waiting (just now|\d+ min)/);
   await card(page, title).getByRole("button", { name: "Review spec" }).click();
   // The drawer opens on Now, with what waits for you in view.
-  await expect(page.getByRole("tab", { name: "Now" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Conversation" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("button", { name: "Approve and plan" })).toBeInViewport();
   await expect(page.getByLabel("Spec feedback")).toBeInViewport();
 
@@ -258,7 +255,7 @@ test("keyboard only: Enter on a row's title opens the ticket; its button, with S
   await page.keyboard.press("Space");
   await expect(page.locator("#drawer")).toBeVisible();
   // On Now, with what waits for you in view and the cursor on it.
-  await expect(page.getByRole("tab", { name: "Now" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Conversation" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("button", { name: "Approve and plan" })).toBeInViewport();
   await expect(page.getByLabel("Spec feedback")).toBeFocused();
 
@@ -292,9 +289,8 @@ test("Bug form without the spec: the answers are the request, and it goes straig
   await dialog.getByRole("button", { name: "Create ticket" }).click();
   await expect(dialog).toBeHidden();
 
-  await page.getByRole("tab", { name: "History" }).click(); // the request is the first message of the conversation
   await expect(page.locator("#drawer")).toContainText("What happens");
-  await page.getByRole("tab", { name: "Now" }).click();
+  await page.getByRole("tab", { name: "Conversation" }).click();
   await page.getByRole("button", { name: "Approve and build" }).click();
   await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 });
 });
@@ -575,7 +571,7 @@ test("a half-answered question keeps its place, choices and Other text through r
   };
   await kept();
   await page.getByRole("tab", { name: "Debug" }).click();
-  await page.getByRole("tab", { name: "Now" }).click();
+  await page.getByRole("tab", { name: "Conversation" }).click();
   await kept();
   await page.getByRole("button", { name: "Back" }).click();
   await expect(page.getByText("1 of 2 ·")).toBeVisible();
@@ -584,10 +580,9 @@ test("a half-answered question keeps its place, choices and Other text through r
   await expect(page.getByText("2 of 2 ·")).toBeVisible();
   await page.getByRole("button", { name: "Send answers" }).click();
   await expect(page.locator("#now-body")).toContainText("Operator: +");
-  await page.getByRole("tab", { name: "History" }).click();
   await expect(page.locator("#items")).toContainText("→ +");
   await expect(page.locator("#items")).toContainText("→ foo");
-  await page.getByRole("tab", { name: "Now" }).click();
+  await page.getByRole("tab", { name: "Conversation" }).click();
   await page.getByRole("button", { name: "Approve and plan" }).click();
   await page.getByRole("button", { name: "Approve and build" }).click();
   await expect(page.locator("#now-body .request")).toContainText("touch built.txt");
@@ -605,7 +600,6 @@ test("leaving the ticket forgets a half-answered question", async ({ page }) => 
   await expect(page.getByText("1 of 2 ·")).toBeVisible();
   await expect(page.getByRole("radio", { name: "+" })).not.toBeChecked();
   await page.getByRole("button", { name: "Decline" }).click();
-  await page.getByRole("tab", { name: "History" }).click();
   await expect(page.locator("#items")).toContainText("(no answer)");
 });
 
@@ -630,7 +624,7 @@ test("a waiting plan keeps its feedback, edited check command and cursor through
   await page.locator("#d-cancel").click(); // so the checks never run
 });
 
-test("a ticket opens on Now, whatever tab was open before; History has no tool calls and Debug does", async ({ page }) => {
+test("a ticket opens on the conversation, whatever tab was open before; it has no tool calls and Debug does", async ({ page }) => {
   const title = unique("Opens on Now");
   const dialog = await openDialog(page);
   await dialog.getByRole("button", { name: "Blank" }).click();
@@ -645,15 +639,19 @@ test("a ticket opens on Now, whatever tab was open before; History has no tool c
   await expect(page.getByRole("tab", { name: "Debug" })).toHaveAttribute("aria-selected", "true");
   await page.locator("#d-close").click();
   await card(page, title).click();
-  await expect(page.getByRole("tab", { name: "Now" })).toHaveAttribute("aria-selected", "true");
-  await page.getByRole("tab", { name: "History" }).click();
+  await expect(page.getByRole("tab", { name: "Conversation" })).toHaveAttribute("aria-selected", "true");
   await expect(page.locator("#items .item.tool")).toHaveCount(0);
 });
 
-test("the long ticket: the decision is in view on Now without scrolling; History folds the old spec and has no tool calls; Debug lists them", async ({ page }) => {
+test("the long ticket: the decision is in view without scrolling; the conversation above folds the old spec and has no tool calls; Debug lists them", async ({ page }) => {
   await open(page, "Long ticket");
   await expect(page.locator("#d-turn")).toContainText("Your turn: approve the plan");
   await expect(page.getByRole("button", { name: "Approve and build" })).toBeInViewport();
+  // The history above is announced, and the line jumps to its start.
+  const earlier = page.getByRole("button", { name: /^↑ \d+ earlier messages?$/ });
+  await expect(earlier).toBeInViewport();
+  await earlier.click();
+  await expect(page.locator("#items > *").first()).toBeInViewport();
   await expect(page.getByRole("button", { name: "Show 9 more" })).toBeVisible();
   await expect(page.locator("ol.criteria li:visible")).toHaveCount(5);
   await expect(page.getByLabel("Check command")).toHaveValue("npm test");
@@ -661,12 +659,11 @@ test("the long ticket: the decision is in view on Now without scrolling; History
   await page.getByRole("button", { name: "Show 9 more" }).click();
   await expect(page.locator("ol.criteria li:visible")).toHaveCount(14);
   await expect(page.getByRole("button", { name: /Show \d+ more/ })).toHaveCount(0);
-  await page.getByRole("tab", { name: "History" }).click();
   await expect(page.locator("#items .old-doc")).toHaveCount(1);
   await expect(page.locator("#items .old-doc summary")).toHaveText("Spec v1 · sent back: Be shorter");
   await expect(page.locator("#items .item.tool")).toHaveCount(0);
   await page.getByRole("tab", { name: "Debug" }).click();
-  await expect(page.getByRole("tabpanel")).toContainText("calls"); // the tool calls are listed here, not in History
+  await expect(page.getByRole("tabpanel")).toContainText("calls"); // the tool calls are listed here, not in the conversation
   await expect(page.getByRole("tabpanel")).toContainText("lab/long"); // the branch left the header, it is here
 });
 
@@ -685,11 +682,10 @@ test("spec review: whose turn, compact criteria with Show more, a bar that stays
   await expect(page.locator("ol.criteria li").first().locator("code")).toHaveText("AC1");
   await page.getByRole("button", { name: "Show 36 more" }).click();
   await expect(page.locator("ol.criteria li:visible")).toHaveCount(41);
-  await page.locator("#now-body").evaluate((e) => (e.scrollTop = 0));
+  await page.locator("#chat").evaluate((e) => (e.scrollTop = e.scrollHeight)); // scrolled to the end, the bar is still there
   await expect(page.getByRole("button", { name: "Approve and plan" })).toBeInViewport();
   await expect(page.getByLabel("Spec feedback")).toBeInViewport();
   await expect(page.getByLabel("Follow-up message")).toBeHidden();
-  await page.getByRole("tab", { name: "History" }).click();
   await expect(page.getByLabel("Follow-up message")).toBeHidden();
 });
 
@@ -705,7 +701,6 @@ test("plan review: the check command is editable and the approved one is kept", 
   await page.getByLabel("Check command").fill("echo plan-screen");
   await page.getByRole("button", { name: "Approve and build" }).click();
   await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 });
-  await page.getByRole("tab", { name: "History" }).click();
   await expect(page.locator("#items .item.plan")).toContainText("echo plan-screen");
 });
 
@@ -713,7 +708,7 @@ test("checks failed: the command, the last 20 lines, the full output, the reply 
   await open(page, "Seed checks failed");
   await expect(page.locator("#d-turn")).toContainText("Your turn: the checks failed");
   await expect(page.locator("#now-body")).toContainText("npm test");
-  await expect(page.locator("#now-body")).toContainText("exit 1");
+  await expect(page.locator("#now-body")).toContainText("Exit 1");
   await expect(page.locator("#now-body .tail")).toContainText("output line 200");
   await expect(page.locator("#now-body .tail")).toContainText("output line 181");
   await expect(page.locator("#now-body .tail")).not.toContainText(/output line 180(?!\d)/);
@@ -794,7 +789,7 @@ test("running shows the current activity; queued says it waits for a slot; merge
   await expect(page.getByLabel("Follow-up message")).toBeHidden();
 });
 
-test("the Now tab is marked when it becomes your turn while you are on History", async ({ page }) => {
+test("the Conversation tab is marked when it becomes your turn while you are on Debug", async ({ page }) => {
   const title = unique("Marker");
   const dialog = await openDialog(page);
   await dialog.getByRole("button", { name: "Blank" }).click();
@@ -802,15 +797,15 @@ test("the Now tab is marked when it becomes your turn while you are on History",
   await dialog.getByLabel("Intent").fill("add() subtracts.");
   await dialog.getByRole("button", { name: "Create ticket" }).click();
   await expect(page.getByRole("button", { name: "Approve and plan" })).toBeVisible();
-  await page.getByRole("tab", { name: "History" }).click();
+  await page.getByRole("tab", { name: "Debug" }).click();
   const token = fs.readFileSync(path.join(dir, "token"), "utf8");
   const headers = { "X-SDLCopilot-Token": token };
   const { tickets: list } = (await (await page.request.get("/api/tickets", { headers })).json()) as { tickets: { id: string; title: string }[] };
   const id = list.find((t) => t.title === title)!.id;
   await page.request.post(`/api/tickets/${id}/spec`, { headers, data: { approve: true, feedback: "" } });
   await expect(page.locator("#tab-now")).toHaveClass(/unseen/, { timeout: 20_000 });
-  await expect(page.getByRole("tab", { name: "History" })).toHaveAttribute("aria-selected", "true"); // the tab stayed
-  await page.getByRole("tab", { name: /^Now/ }).click();
+  await expect(page.getByRole("tab", { name: "Debug" })).toHaveAttribute("aria-selected", "true"); // the tab stayed
+  await page.getByRole("tab", { name: /^Conversation/ }).click();
   await expect(page.locator("#tab-now")).not.toHaveClass(/unseen/);
   await expect(page.locator("#d-turn")).toContainText("Your turn: approve the plan");
 });
@@ -886,7 +881,6 @@ test("a tool request is denied on Now, and the build goes on", async ({ page }) 
   await expect(page.locator("#now-body .request")).toContainText("touch built.txt");
   await page.getByRole("button", { name: "Deny", exact: true }).click();
   await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 }); // the build asks nothing else
-  await page.getByRole("tab", { name: "History" }).click();
   await expect(page.locator("#items .request").first()).toContainText("denied");
   await expect(page.locator("#items .request")).toHaveCount(1);
 });

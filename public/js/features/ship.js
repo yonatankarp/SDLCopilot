@@ -60,7 +60,7 @@ function prRows() {
   const ci = state.detail?.ci;
   const ciCell = !ci ? "not checked yet"
     : !ci.checks.length ? "No CI: the lab won't merge; merge it on GitHub"
-    : el("ul", { className: "ci" }, ...ci.checks.map((c) => el("li", {}, `${c.name} `, el("span", { className: `pill tone-${c.state === "passed" ? "success" : c.state === "failed" ? "danger" : c.state === "pending" ? "attention" : "neutral"}` }, ciText(c.state)))), el("li", { className: "muted" }, `read ${ago(ci.readAt)} ago`));
+    : el("ul", { className: "ci" }, ...ci.checks.map((c) => el("li", {}, `${c.name} `, el("span", { className: `pill tone-${c.state === "passed" ? "success" : c.state === "failed" ? "danger" : c.state === "pending" ? "active" : "neutral"}` }, ciText(c.state)))), el("li", { className: "muted" }, `read ${ago(ci.readAt)} ago`));
   const row = (k, v) => [el("dt", {}, k), el("dd", {}, v)];
   return el("dl", { className: "pr-rows" }, ...row("Checks", checkItem ? (checkItem.meta.passed ? "passed" : "failed") : "no checks"), ...row("Review", reviewText), ...row("CI", ciCell));
 }

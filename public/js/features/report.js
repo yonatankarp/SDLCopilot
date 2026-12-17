@@ -68,5 +68,6 @@ $("report-open").onclick = () => {
   $("report").hidden = !showing;
   $("board").hidden = showing;
   $("report-open").textContent = showing ? "Back to tickets" : "Report";
+  if (showing && !$("report").childElementCount) $("report").replaceChildren(el("p", { className: "muted" }, "Loading…"));
   if (showing) loadReport();
 };

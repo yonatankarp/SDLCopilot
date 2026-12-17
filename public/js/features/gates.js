@@ -41,7 +41,7 @@ function docNow(kind) {
     const say = isPlan ? "approve the plan" : "approve the spec";
     const next = isPlan ? "then the build starts" : "then the plan is written";
     if (!it) return { turn: "you", say, next, body: [] };
-    const body = [];
+    const body = [el("h3", {}, isPlan ? "The plan" : "The spec")];
     const parts = sections(it.text);
     for (const sec of parts) {
       if (/acceptance criteria/i.test(sec.title)) {
@@ -92,7 +92,7 @@ function docNow(kind) {
       const check = state.items.findLast((i) => i.kind === "plancheck");
       if (check && !check.meta.approved && !check.meta.passed) body.push(el("div", { className: "plancheck-findings" }, el("strong", {}, "Plan check: needs you"), md(check.text)));
     }
-    if (!["pending", "checking"].includes(docState)) return { turn: "you", say, next, body: [...body, el("p", { className: "muted" }, "Waiting for the plan check")] };
+    if (!["pending", "checking"].includes(docState)) return { turn: "you", say, next, item: it, body: [...body, el("p", { className: "muted" }, "Waiting for the plan check")] };
     const note = el("textarea", { placeholder: "Feedback (required to send back, optional note when approving)", ariaLabel: `${isPlan ? "Plan" : "Spec"} feedback` });
     const approve = el("button", { className: "primary", type: "button" }, isPlan ? "Approve and build" : "Approve and plan");
     const revise = el("button", { type: "button" }, "Send back");
@@ -105,7 +105,7 @@ function docNow(kind) {
       note.reportValidity();
     };
     note.oninput = () => note.setCustomValidity("");
-    return { turn: "you", say, next, body, bar: el("div", { className: "actions" }, note, approve, revise) };
+    return { turn: "you", say, next, item: it, body, bar: el("div", { className: "actions" }, note, approve, revise) };
   };
 }
 registerNow(["spec_review", "plan_review"], (t) => docNow(t.status === "spec_review" ? "spec" : "plan")(t));

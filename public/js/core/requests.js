@@ -90,5 +90,5 @@ registerItem("request", (it) => renderRequest(it));
 registerNow("needs_input", () => {
   const it = state.items.findLast((i) => i.kind === "request" && i.meta.state === "pending");
   const ask = it?.meta.tool === "AskUserQuestion";
-  return { turn: "you", say: ask ? "answer a question" : `approve ${it?.meta.tool ?? "a request"}`, next: "the agent continues", body: it ? [renderRequest(it, { live: true })] : [] };
+  return { turn: "you", say: ask ? "answer a question" : `approve ${it?.meta.tool ?? "a request"}`, next: "the agent continues", item: it, body: it ? [renderRequest(it, { live: true })] : [] };
 });
