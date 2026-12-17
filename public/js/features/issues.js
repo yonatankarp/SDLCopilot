@@ -142,9 +142,11 @@ async function loadBacklog(force = false) {
 async function startFrom(i) {
   if (![...f.repo.options].some((o) => o.value === i.repo)) return report(new Error(`${repoName(i.repo)} isn't one of the repos you can pick`));
   if (f.repo.value !== i.repo) {
+    // The new repo's forms first: arriving after the issue, they would replace what it filled in.
+    const loaded = new Promise((done) => f.addEventListener("forms", done, { once: true }));
     f.repo.value = i.repo;
-    // shortcut: the repo's forms load alongside the issue, so a form issue that arrives first lands in Blank; wait for the forms if that shows.
     f.repo.dispatchEvent(new Event("change", { bubbles: true }));
+    await loaded;
   }
   $("new-open").click();
   await pickIssue(String(i.number));

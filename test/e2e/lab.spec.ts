@@ -343,6 +343,25 @@ test("the backlog: open issues without a ticket, and Start fills the dialog with
   await expect(backlog.getByRole("link", { name: "#6 Docs: explain mul()" })).toBeVisible();
 });
 
+test("Start from the backlog while the dialog is on another repo: the issue's text survives the forms loading late", async ({ page }) => {
+  const dialog = await openDialog(page);
+  await dialog.getByLabel("Repository", { exact: true }).selectOption({ label: "local" });
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await page.route(/\/api\/intent-forms/, async (route) => (await new Promise((r) => setTimeout(r, 800)), route.continue()));
+  const backlog = page.getByRole("region", { name: "Backlog" });
+  const toggle = backlog.getByRole("button", { name: "1 open issue" });
+  if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+  await backlog.getByRole("button", { name: "Start" }).click();
+  await expect(dialog.getByLabel("Repository", { exact: true })).toHaveValue(/demo$/);
+  await expect(dialog.getByText("From #6 Docs: explain mul()")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Blank" })).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog.getByLabel("Intent")).toHaveValue(/mul\(\) has no doc comment/);
+  await page.waitForTimeout(1000); // past the delayed forms: nothing replaces the text after
+  await expect(dialog.getByLabel("Intent")).toHaveValue(/mul\(\) has no doc comment/);
+  await expect(dialog.locator("input[name=issue]")).toHaveValue("6");
+  await dialog.getByRole("button", { name: "Close" }).click();
+});
+
 test("the dialog asks only what it needs", async ({ page }) => {
   const dialog = await openDialog(page);
   await expect(dialog.getByLabel("GitHub repository to add")).toBeHidden();

@@ -91,12 +91,16 @@ const options = (f) => ({
 export async function loadForms() {
   const repo = $("new").repo.value;
   if (!repo) return;
-  const { forms: list, errors } = await api("GET", `/api/intent-forms?repo=${encodeURIComponent(repo)}`);
-  forms = list;
-  formErrors = errors;
-  if (!forms.some((f) => f.id === formId)) formId = (forms.find((f) => f.id === "feature") ?? forms[0])?.id ?? null;
-  renderPicker();
-  renderFields();
+  try {
+    const { forms: list, errors } = await api("GET", `/api/intent-forms?repo=${encodeURIComponent(repo)}`);
+    forms = list;
+    formErrors = errors;
+    if (!forms.some((f) => f.id === formId)) formId = (forms.find((f) => f.id === "feature") ?? forms[0])?.id ?? null;
+    renderPicker();
+    renderFields();
+  } finally {
+    $("new").dispatchEvent(new Event("forms")); // a feature that prefills waits for this after changing the repo (issues: Start)
+  }
 }
 
 // What you typed stays when you close the dialog; a ticket created resets it.
