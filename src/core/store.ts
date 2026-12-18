@@ -246,6 +246,13 @@ export function openStore(file: string) {
       return db.prepare(`SELECT * FROM items WHERE ticket_id = ? ORDER BY seq`).all(ticketId).map(toItem);
     },
 
+    /** Points every ticket of `from` at `to` (you renamed or moved the folder). Returns the ids it moved. */
+    moveRepo(from: string, to: string): string[] {
+      const ids = (db.prepare(`SELECT id FROM tickets WHERE repo = ?`).all(from) as { id: string }[]).map((r) => r.id);
+      db.prepare(`UPDATE tickets SET repo = ? WHERE repo = ?`).run(to, from);
+      return ids;
+    },
+
     /** Tickets from before step 04b don't know their repo: `find` works it out from the worktree. */
     fillRepos(find: (worktree: string) => string | null): void {
       for (const r of db.prepare(`SELECT id, worktree FROM tickets WHERE repo IS NULL`).all() as { id: string; worktree: string }[]) {
