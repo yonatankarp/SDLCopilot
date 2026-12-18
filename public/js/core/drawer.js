@@ -174,7 +174,7 @@ const genericNow = (t) => ({ turn: turnOf(t), say: status(t).label ?? t.status, 
 // event that changes nothing on this screen.
 let nowSig = "";
 let nowItem = null; // the id of the item the Now screen shows, left out of the conversation
-const SCREEN_KINDS = ["spec", "plan", "plancheck", "request", "ship", "check", "review", "error", "run"];
+const SCREEN_KINDS = ["spec", "plan", "plancheck", "request", "ship", "check", "review", "security", "error", "run"];
 const signature = (t) => JSON.stringify([t, { ...state.detail, items: 0 }, state.items.length, state.items.filter((it) => SCREEN_KINDS.includes(it.kind)).map((it) => [it.id, it.meta.state, it.text.length, it.meta.turns ?? 0]), activity()]);
 
 function renderNow() {
