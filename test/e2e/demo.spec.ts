@@ -35,6 +35,7 @@ async function blankTicket(page: Page, dialog: Locator, title: string, intent: s
   await dialog.getByLabel("Title", { exact: true }).fill(title);
   await dialog.getByLabel("Intent").fill(intent);
   await dialog.getByLabel("Spec first").setChecked(false);
+  await dialog.getByLabel("Auto-approve").setChecked(true);
   await dialog.getByRole("button", { name: "Create ticket" }).click();
   await expect(dialog).toBeHidden();
 }
@@ -55,8 +56,8 @@ test("demo walkthrough", async ({ page }) => {
   const dialog = await openDialog(page);
   await dialog.getByRole("button", { name: "Bug" }).click();
   await dialog.getByLabel("Title", { exact: true }).pressSequentially("Fix add() subtracting", { delay: 25 });
-  await dialog.getByLabel("What happens", { exact: true }).pressSequentially("add(2, 3) returns -1.", { delay: 25 });
-  await dialog.getByLabel("What should happen", { exact: true }).pressSequentially("add(2, 3) returns 5.", { delay: 25 });
+  await dialog.getByLabel("What happens").pressSequentially("add(2, 3) returns -1.", { delay: 25 });
+  await dialog.getByLabel("What should happen").pressSequentially("add(2, 3) returns 5.", { delay: 25 });
   await dialog.getByLabel("Spec first").setChecked(true);
   await noPrivate(page);
   await pause(1000);
