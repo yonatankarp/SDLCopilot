@@ -1,5 +1,5 @@
 import { $, el, money, stylesheet } from "../core/dom.js";
-import { registerItem, registerTab } from "../core/drawer.js";
+import { detailPlaceholder, registerItem, registerTab } from "../core/drawer.js";
 import { state } from "../core/state.js";
 import { askGroups, buildTree, contextOf, costByPhase, EMPTY, entryMatches, filterCalls, filterCounts, FILTERS, flat, oneLine, timeSplit } from "./debug/model.js";
 
@@ -139,6 +139,7 @@ function ticketBlock(t) {
 }
 
 function renderDebug() {
+  if (!state.detail) return void ((lastSig = ""), $("debug").replaceChildren(detailPlaceholder("the runs")));
   const { items } = state;
   const timeline = state.detail?.timeline ?? [];
   const sig = [state.detail?.id, items.length, items.reduce((m, i) => Math.max(m, i.ts), 0), timeline.length, filter, items.filter((i) => i.kind === "run").map((r) => r.meta.turns ?? "-").join()].join(":");
