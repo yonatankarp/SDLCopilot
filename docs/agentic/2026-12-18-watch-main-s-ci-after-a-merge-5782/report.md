@@ -1,30 +1,32 @@
 # Report: Watch main's CI after a merge
 
-As of 2026-12-18 14:49:16 UTC (in progress)
+As of 2026-12-18 14:53:55 UTC (in progress)
 
 ## Time in each status
 
 | Status | Time | Entries |
 |---|---|---|
-| Queued | 3s | 1 |
-| Running | 1m | 3 |
+| Queued | 3s | 3 |
+| Running | 3m | 4 |
 | Answer needed | 3h 53m | 2 |
 | Approve spec | 2m | 1 |
+| Checking the plan | 2m | 1 |
+| Approve plan | 1m | 1 |
 
 ## Where the time went
 
 |  | Time | Share |
 |---|---|---|
-| Agent working | 1m | 0% |
+| Agent working | 5m | 2% |
 | Lab working | 0s | 0% |
-| Waiting for you | 3h 56m | 99% |
+| Waiting for you | 3h 57m | 98% |
 | Waiting for CI | 0s | 0% |
 | Queued | 3s | 0% |
-| Total | 3h 57m | 100% |
+| Total | 4h 01m | 100% |
 
 ## Asks
 
-Needed you 3 times: 2 tool asks, 1 gates.
+Needed you 4 times: 2 tool asks, 2 gates.
 
 ### Tool asks
 
@@ -37,11 +39,14 @@ Needed you 3 times: 2 tool asks, 1 gates.
 | Reason | Count |
 |---|---|
 | Approve spec | 1 |
+| Approve plan | 1 |
 
 ## Runs and cost per phase
 
 | Phase | Runs | Failed | Models | Cost |
 |---|---|---|---|---|
 | spec | 1 | 0 | strong (high), opus | $0.62 |
+| plan | 1 | 0 | strong (high), opus | $0.73 |
+| plancheck | 1 | 0 | strong (high), opus | $0.70 |
 
-Total: 1 runs, $0.62
+Total: 3 runs, $2.06
