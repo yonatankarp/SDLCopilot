@@ -1,13 +1,13 @@
 # Tasks: Watch main's CI after a merge
 
-Progress: 3 of 4 done
+Progress: 4 of 4 done
 
 | # | Item | Status | Commit | Check |
 |---|---|---|---|---|
 | 1 | Pure helpers for commit CI and the failure ticket | done | 275e0e5 | passed |
 | 2 | Record lab merges and watch their base CI | done | 24e4c89 | passed |
 | 3 | Pause lab merges while the base branch is red | done | a377740 | passed |
-| 4 | Document the watch, the pause and MAIN_CI_WATCH_MIN | in progress | - | - |
+| 4 | Document the watch, the pause and MAIN_CI_WATCH_MIN | done | 2fed559 | passed |
 
 ## Notes
 
@@ -43,3 +43,11 @@ Item 3 is in: the lab now holds its own merges into a repo and base branch while
 - A failure ticket that can't be found counts as closed, so it doesn't hold merges.
 - The pause tests insert a failed `ship_base_watch` row and a `base_red` ticket directly. They don't run a second PR through the failure flow, because the test harness has one PR ticket.
 - A head commit that equals a failed merge's own SHA doesn't count as "later", so it can't end the pause.
+
+### Item 4: Document the watch, the pause and MAIN_CI_WATCH_MIN
+
+Item 4 is done: the docs now cover the CI watch, the failure ticket, the merge pause and `MAIN_CI_WATCH_MIN`. I didn't run `npm run check && npm test`, as you said the server would. I didn't commit anything.
+
+## Decided without you
+- The guide says the failure ticket's own fix PR can still merge during the pause, as the plan does.
+- I put the pause in a "### Merge pause" subsection under "After the lab merges" rather than a separate top-level section.
