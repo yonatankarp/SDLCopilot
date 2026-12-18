@@ -6,6 +6,19 @@ A local kanban board where Claude agents take each ticket through intent → spe
 
 ![The board: tickets in Needs you and In review columns with status pills](docs/images/board.png)
 
+```mermaid
+flowchart LR
+  intent["Intent"] --> spec["Spec"] --> specGate{{"You approve the spec"}} --> plan["Plan"] --> planCheck{"Plan check"} --> build["Build in its own worktree"] --> checks["Checks in a sandbox"] --> review["Fresh-context review"] --> pr["Pull request"] --> merge["Merge"]
+  planCheck -.->|plan misses a criterion| planGate{{"You approve the plan"}} -.-> build
+  checks -.->|failures| build
+  review -.->|blocking findings| build
+  pr -.->|failed CI or review comments| build
+  classDef human fill:#fff3bf,stroke:#9a6700,color:#1f2328,stroke-width:2px
+  class specGate,planGate human
+```
+
+Yellow hexagons are where you decide; dotted arrows send work back to the agent. How each step works, and what it protects you from: [How SDLCopilot works](docs/architecture.md).
+
 ## Requirements
 
 - Node 24+ and git.
@@ -56,6 +69,7 @@ All of them: [configuration reference](docs/guide/configuration.md).
 
 ## Documentation
 
+- [How SDLCopilot works](docs/architecture.md): the pipeline and its safety boundaries
 - [User guide](docs/guide/README.md)
 - [Upgrading from Agentic SDLC Lab](docs/guide/upgrading.md)
 - [Developer docs](docs/development.md)
