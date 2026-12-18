@@ -346,6 +346,50 @@ test("from an issue: the Bug form is filled, the issue hears about it and gets t
   await expect.poll(() => ghCalls().some((c) => c[1] === "edit" && c.includes("agent: spec"))).toBe(true);
 });
 
+test("the backlog: open issues without a ticket, and Start fills the dialog without starting anything", async ({ page }) => {
+  // After the test above: #5 has a ticket, #6 has none.
+  await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
+  const backlog = page.getByRole("region", { name: "Backlog" });
+  const toggle = backlog.getByRole("button", { name: "1 open issue" });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(backlog.getByText("#6 Docs: explain mul()")).toBeHidden();
+  await toggle.click();
+  await expect(backlog.getByRole("link", { name: "#6 Docs: explain mul()" })).toHaveAttribute("href", "https://github.com/octo/demo/issues/6");
+  await expect(backlog).toContainText("demo · docs");
+  await expect(backlog).not.toContainText("#5");
+
+  const comments = ghCalls().filter((c) => c[1] === "comment").length;
+  await backlog.getByRole("button", { name: "Start" }).click();
+  const dialog = page.getByRole("dialog", { name: "New ticket" });
+  await expect(dialog.getByText("From #6 Docs: explain mul()")).toBeVisible();
+  await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue("Docs: explain mul()");
+  await expect(dialog.locator("input[name=issue]")).toHaveValue("6");
+  // Nothing made and nothing posted until Create ticket.
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toBeHidden();
+  expect(ghCalls().filter((c) => c[1] === "comment").length).toBe(comments);
+  await expect(backlog.getByRole("link", { name: "#6 Docs: explain mul()" })).toBeVisible();
+});
+
+test("Start from the backlog while the dialog is on another repo: the issue's text survives the forms loading late", async ({ page }) => {
+  const dialog = await openDialog(page);
+  await dialog.getByLabel("Repository", { exact: true }).selectOption({ label: "local" });
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await page.route(/\/api\/intent-forms/, async (route) => (await new Promise((r) => setTimeout(r, 800)), route.continue()));
+  const backlog = page.getByRole("region", { name: "Backlog" });
+  const toggle = backlog.getByRole("button", { name: "1 open issue" });
+  if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+  await backlog.getByRole("button", { name: "Start" }).click();
+  await expect(dialog.getByLabel("Repository", { exact: true })).toHaveValue(/demo$/);
+  await expect(dialog.getByText("From #6 Docs: explain mul()")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Blank" })).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog.getByLabel("Intent")).toHaveValue(/mul\(\) has no doc comment/);
+  await page.waitForTimeout(1000); // past the delayed forms: nothing replaces the text after
+  await expect(dialog.getByLabel("Intent")).toHaveValue(/mul\(\) has no doc comment/);
+  await expect(dialog.locator("input[name=issue]")).toHaveValue("6");
+  await dialog.getByRole("button", { name: "Close" }).click();
+});
+
 test("the dialog asks only what it needs", async ({ page }) => {
   const dialog = await openDialog(page);
   await expect(dialog.getByLabel("GitHub repository to add")).toBeHidden();

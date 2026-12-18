@@ -97,6 +97,9 @@ export function noForms() {
   renderFields();
 }
 
+// A feature that prefills waits for this after changing the repo (issues: Start), loaded or not.
+const formsLoaded = () => $("new").dispatchEvent(new Event("forms"));
+
 export async function loadForms() {
   const repo = $("new").repo.value;
   if (!repo) return noForms();
@@ -106,6 +109,7 @@ export async function loadForms() {
     ({ forms: list, errors } = await api("GET", `/api/intent-forms?repo=${encodeURIComponent(repo)}`));
   } catch (err) {
     noForms();
+    formsLoaded();
     throw err;
   }
   forms = list;
@@ -113,6 +117,7 @@ export async function loadForms() {
   if (!forms.some((f) => f.id === formId)) formId = (forms.find((f) => f.id === "feature") ?? forms[0])?.id ?? null;
   renderPicker();
   renderFields();
+  formsLoaded();
 }
 
 // What you typed stays when you close the dialog; a ticket created resets it.
