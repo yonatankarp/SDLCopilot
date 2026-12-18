@@ -31,4 +31,4 @@ Evidence:
 
 From ticket `t-mxsvctcw-5782`: Watch main's CI after a merge
 
-State: pending
+State: approved

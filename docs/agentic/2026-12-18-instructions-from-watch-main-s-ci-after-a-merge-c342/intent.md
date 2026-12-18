@@ -5,7 +5,7 @@
 | Ticket | `t-mxt4p7if-c342` |
 | Created | 2026-12-18 15:14:00 UTC |
 | Branch | `agent/instructions-from-watch-main-s-ci-after-a-merge-c342` |
-| Models | spec: strong (high), opus, plan: strong (high), opus, plancheck: strong (high), opus, build: balanced (medium), sonnet, review: strong (high), opus, retro: balanced (medium), sonnet |
+| Models | spec: strong (high), opus, plan: strong (high), opus, plancheck: strong (high), opus, build: balanced (medium), sonnet, review: strong (high), opus, retro: balanced (medium), sonnet, security: strong (high), opus |
 
 ### 1. CLAUDE.md (append)
 
