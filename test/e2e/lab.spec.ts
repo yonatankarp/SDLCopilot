@@ -291,7 +291,7 @@ test("keyboard only: Enter on a row's title opens the ticket; its button, with S
   await page.locator("#d-cancel").click();
 });
 
-test("accessibility: the board, the dialog and the drawer pass axe's WCAG A/AA rules", async ({ page }) => {
+test("accessibility: the board, the dialog, the drawer (Debug too) and the Report screen pass axe's WCAG A/AA rules", async ({ page }) => {
   const scan = async (include: string) => (await new AxeBuilder({ page }).include(include).withTags(["wcag2a", "wcag2aa"]).analyze()).violations.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(" ")).join(", ")})`);
   const dialog = await openDialog(page);
   expect(await scan("#new-dialog")).toEqual([]);
@@ -304,6 +304,20 @@ test("accessibility: the board, the dialog and the drawer pass axe's WCAG A/AA r
   await page.emulateMedia({ colorScheme: "dark" });
   expect(await scan("#board")).toEqual([]);
   expect(await scan("#drawer")).toEqual([]);
+  // The charts: the Debug tab and the Report screen, in both modes.
+  await page.getByRole("tab", { name: "Debug" }).click();
+  await expect(page.locator("#debug .time-card")).toBeVisible();
+  for (const scheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    expect(await scan("#debug")).toEqual([]);
+  }
+  await page.locator("#d-close").click();
+  await page.getByRole("button", { name: "Report" }).click();
+  await expect(page.locator("#report .viz-tiles")).toBeVisible();
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    expect(await scan("#report")).toEqual([]);
+  }
 });
 
 test("Bug form without the spec: the answers are the request, and it goes straight to the plan", async ({ page }) => {
