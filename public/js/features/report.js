@@ -1,6 +1,8 @@
 import { $, api, el, loadFailed, loading, money, report as showError, stylesheet } from "../core/dom.js";
 import { select } from "../core/drawer.js";
 import { duration } from "../core/format.js";
+import { columns, hbars, legend, stack, tiles } from "../core/charts.js";
+import { repoName } from "../core/state.js";
 
 // The Report screen: the same measures as each ticket's report.md, totalled across tickets.
 stylesheet("/css/features/report.css");
@@ -14,12 +16,24 @@ const pill = (text, title = "") => el("span", { className: "pill", title }, text
 const day = (ms) => new Date(ms).toISOString().slice(0, 10);
 const pct = (share) => `${Math.round(share * 100)}%`;
 const card = (title, ...body) => el("section", { className: "report-card" }, el("h3", {}, title), ...body);
-const table = (head, rows) => el("table", {}, el("thead", {}, el("tr", {}, ...head.map(th))), el("tbody", {}, ...rows.map((r) => el("tr", {}, ...r.map((c) => td(c))))));
-const groupsTable = (groups) => (groups.length ? table(["Reason", "Count"], groups.map((g) => [g.reason, String(g.count)])) : el("p", { className: "muted" }, "None."));
+const none = (text) => el("p", { className: "muted" }, text);
+const countBars = (groups) => (groups.length ? hbars(groups.map((g) => ({ label: g.reason, value: g.count, text: String(g.count) }))) : none("None."));
+const KEYS = [["agent", "Agent working"], ["lab", "Lab working"], ["you", "Waiting for you"], ["ci", "Waiting for CI"], ["queued", "Queued"]];
+const rowSplit = (r) => KEYS.map(([key, label]) => ({ key, label, ms: r[key] }));
+
+/** Cost of the tickets created each day, oldest first, with the empty days between. */
+function costPerDay(rows) {
+  const by = new Map();
+  for (const r of rows) by.set(day(r.createdAt), (by.get(day(r.createdAt)) ?? 0) + r.cost);
+  const days = [...by.keys()].sort();
+  const out = [];
+  for (let t = Date.parse(days[0]); t <= Date.parse(days.at(-1)); t += 86_400_000) out.push({ label: day(t), value: by.get(day(t)) ?? 0, text: money(by.get(day(t)) ?? 0) });
+  return out;
+}
 
 function render(data) {
   const root = $("report");
-  const repoSelect = el("select", { id: "report-repo", "aria-label": "Repository" }, el("option", { value: "" }, "All repos"), ...data.repos.map((r) => el("option", { value: r }, r)));
+  const repoSelect = el("select", { id: "report-repo", "aria-label": "Repository" }, el("option", { value: "" }, "All repos"), ...data.repos.map((r) => el("option", { value: r, title: r }, repoName(r))));
   repoSelect.value = filters.repo;
   const from = el("input", { type: "date", value: filters.from, "aria-label": "From" });
   const to = el("input", { type: "date", value: filters.to, "aria-label": "To" });
@@ -33,25 +47,41 @@ function render(data) {
   const s = data.summary;
   if (!s.count) return root.replaceChildren(bar, asOf, el("p", {}, "No tickets match these filters."));
 
-  const head = ["Title", "Repo", "Status", "Created", "Agent", "Lab", "You", "CI", "Queued", "Asks", "Runs", "Cost"];
+  const head = ["Title", "Repo", "Status", "Created", "Time split", "Agent", "Lab", "You", "CI", "Queued", "Asks", "Runs", "Cost"];
   const rows = data.rows.map((r) => {
     const tr = el("tr", { className: "report-row", tabIndex: 0 },
       td(r.title, ...(r.active ? [" ", pill("in progress")] : []), ...(r.partial ? [" ", pill("partial data", "Started before the lab recorded all of this")] : [])),
-      td(r.repo), td(r.statusLabel), td(day(r.createdAt)), td(duration(r.agent)), td(duration(r.lab)), td(duration(r.you)), td(duration(r.ci)), td(duration(r.queued)), td(String(r.asks)), td(String(r.runs)), td(money(r.cost)));
+      el("td", { title: r.repo }, repoName(r.repo)), td(r.statusLabel), td(day(r.createdAt)), td(stack(rowSplit(r), duration, undefined, "mini")),
+      td(duration(r.agent)), td(duration(r.lab)), td(duration(r.you)), td(duration(r.ci)), td(duration(r.queued)), td(String(r.asks)), td(String(r.runs)), td(money(r.cost)));
     tr.onclick = () => select(r.id);
     tr.onkeydown = (e) => e.key === "Enter" && select(r.id);
     return tr;
   });
   const t = s.totals;
-  const foot = el("tfoot", {}, el("tr", {}, td(`Total (${s.count} tickets)`), td(""), td(""), td(""), td(duration(t.agent)), td(duration(t.lab)), td(duration(t.you)), td(duration(t.ci)), td(duration(t.queued)), td(String(t.asks)), td(String(t.runs)), td(money(t.cost))));
-  const main = el("table", { className: "report-table" }, el("thead", {}, el("tr", {}, ...head.map(th))), el("tbody", {}, ...rows), foot);
+  const foot = el("tfoot", {}, el("tr", {}, td(`Total (${s.count} tickets)`), td(""), td(""), td(""), td(""), td(duration(t.agent)), td(duration(t.lab)), td(duration(t.you)), td(duration(t.ci)), td(duration(t.queued)), td(String(t.asks)), td(String(t.runs)), td(money(t.cost))));
+  const main = el("div", { className: "report-scroll" }, el("table", { className: "report-table" }, el("thead", {}, el("tr", {}, ...head.map(th))), el("tbody", {}, ...rows), foot));
   const note = s.partial > 0 ? el("p", { className: "muted" }, `Includes ${s.partial} ticket(s) with partial data.`) : null;
+  const failed = s.phases.reduce((n, p) => n + p.failed, 0);
+  const share = (key) => s.split.rows.find((r) => r.key === key)?.share ?? 0;
+  const days = costPerDay(data.rows);
 
-  root.replaceChildren(bar, asOf, main, ...(note ? [note] : []),
+  root.replaceChildren(bar, asOf,
+    tiles([
+      { label: "Tickets", value: String(s.count), sub: `${s.active} in progress` },
+      { label: "Cost", value: money(t.cost), sub: `${money(t.cost / s.count)} per ticket` },
+      { label: "Time", value: duration(s.split.total), sub: `${pct(share("agent"))} agent working` },
+      { label: "Waiting for you", value: duration(t.you), sub: `${pct(share("you"))} of the time` },
+      { label: "Asks", value: String(t.asks), sub: `${(t.asks / s.count).toFixed(1)} per ticket` },
+      { label: "Runs", value: String(t.runs), sub: failed ? `${failed} failed` : "none failed" },
+    ]),
     el("div", { className: "report-cards" },
-      card("Where the time went", table(["", "Time", "Share"], [...s.split.rows.map((r) => [r.label, duration(r.ms), pct(r.share)]), ["Total", duration(s.split.total), ""]])),
-      card("Asks", el("h4", {}, "Tool asks"), groupsTable(s.asks.tool), el("h4", {}, "Gates"), groupsTable(s.asks.gates)),
-      card("Runs and cost per phase", s.phases.length ? table(["Phase", "Runs", "Failed", "Models", "Cost"], s.phases.map((p) => [p.phase, String(p.runs), String(p.failed), p.models.join("; "), money(p.cost)])) : el("p", { className: "muted" }, "No agent runs recorded."))));
+      card("Where the time went", stack(s.split.rows, duration, s.split.total), legend(s.split.rows, duration, s.split.total)),
+      card("Cost per phase", s.phases.length
+        ? hbars(s.phases.map((p) => ({ label: p.phase ?? "no phase recorded", sub: `${p.runs} run${p.runs === 1 ? "" : "s"}${p.failed ? `, ${p.failed} failed` : ""} · ${p.models.join("; ")}`, value: p.cost, text: money(p.cost) })))
+        : none("No agent runs recorded.")),
+      card("Cost by day created", days.length > 1 ? columns(days, "Cost by day created") : none(`All on ${days[0]?.label}: ${money(t.cost)}.`)),
+      card("Asks", el("h4", {}, "Tool asks"), countBars(s.asks.tool), el("h4", {}, "Gates"), countBars(s.asks.gates))),
+    el("h3", { className: "report-heading" }, "Tickets"), main, ...(note ? [note] : []));
 }
 
 export async function loadReport() {

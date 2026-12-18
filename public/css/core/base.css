@@ -31,6 +31,8 @@
 
   --tone-neutral: #6e6e73; --tone-active: #0066cc; --tone-attention: #c93400;
   --tone-danger: #d70015; --tone-success: #248a3d; --tone-merged: #8944ab;
+  /* Chart series (core/charts.js): a fixed order, checked for colour-blind separation in both modes. */
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600; --series-5: #ee7fac;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -43,6 +45,7 @@
     --on-tone: #000000;
     --tone-neutral: #a1a1a6; --tone-active: #409cff; --tone-attention: #ff9f0a;
     --tone-danger: #ff6961; --tone-success: #30d158; --tone-merged: #da8fff;
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05; --series-5: #e24d8b;
   }
 }
 

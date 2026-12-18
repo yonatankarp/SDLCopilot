@@ -225,11 +225,13 @@ export function createLab(deps: LabDeps) {
     let success: SDKResultSuccess | null = null;
     let failure: string | null = null;
     let capped = false; // the run's budget was cut down to what was left under the ticket's cap
+    let failedStatus = "failed"; // the phase's own failed state, once the phase is known
 
     try {
       // A phase no installed feature runs fails the run: running it as a build would hand a read-only phase write tools.
       const phase = phases.get(job.phase ?? ticket.phase);
       if (!phase) throw new Error(`No installed feature runs the "${job.phase ?? ticket.phase}" phase`);
+      failedStatus = phase.failed ?? "failed";
       const side = !!phase.ownSession;
       slot.running = phase.running ?? "running";
       setStatus(ticket.id, slot.running);
@@ -362,7 +364,7 @@ export function createLab(deps: LabDeps) {
         setStatus(ticket.id, "cancelled");
       } else if (failure) {
         addItem(ticket.id, { kind: "error", text: failure, meta: {} });
-        setStatus(ticket.id, "failed");
+        setStatus(ticket.id, failedStatus);
       }
       const status = store.getTicket(ticket.id)!.status;
       if (statuses[status].recorded) milestone(ticket.id, status.replace("_", " "));

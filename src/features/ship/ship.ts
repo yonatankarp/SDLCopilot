@@ -5,7 +5,7 @@ import type { Core } from "../../core/feature.ts";
 import { HttpError } from "../../core/http.ts";
 import type { Ticket } from "../../core/store.ts";
 import { type Gh, githubOrigin, labGit } from "../../core/git.ts";
-import { checkRunId, checksOf, ciCounts, ciRows, ciFixPrompt, commentsPrompt, conflictPrompt, findingsLog, jobId, newComments, PR_FIELDS, prRef, type Check, type Comment, type PrView } from "./watch.ts";
+import { baseFailurePrompt, baseFailureTitle, beforeOf, checkRunId, checksOf, ciCounts, ciRows, ciFixPrompt, commitChecks, commentsPrompt, conflictPrompt, findingsLog, jobId, newComments, PR_FIELDS, prRef, type Check, type Comment, type PrView } from "./watch.ts";
 
 /**
  * Step 05: a finished ticket leaves the lab. A repo whose origin is on GitHub gets a pull request, opened on its own
@@ -24,6 +24,12 @@ export interface ShipDeps {
   maxPrRuns?: number;
   /** Undoes a merge in progress in the worktree (git merge --abort); tests pass one that fails. */
   abortMerge?: (worktree: string) => void;
+  /** Opens the ticket for a failed base-branch CI, resting in a status (tickets' openTicket). */
+  open?: (input: { repo: string; title: string; prompt: string; body: Record<string, unknown>; status: string; phase: string }) => Ticket;
+  /** Minutes to watch a merge commit's CI before giving up (default 120). */
+  ciWatchMin?: number;
+  /** The clock (ms). */
+  now?: () => number;
 }
 
 const message = (e: unknown) => String((e as { stderr?: string }).stderr || (e instanceof Error ? e.message : e)).trim();
@@ -273,19 +279,20 @@ export function createShipper(deps: ShipDeps) {
         note(t, "CI still fails on the same commit: the last fix pushed nothing new.", { watch: "stuck", sha });
         return void setStatus(t.id, "pr_needs_you");
       }
-      const failed = await Promise.all(checks.failed.map(async (c) => {
-        const id = jobId(c);
-        const runId = ref && checkRunId(c);
-        const log = id ? await gh(["run", "view", "--job", id, "--log-failed"]).catch((e) => `(Could not read the log: ${message(e)})`)
-          : runId ? await checkFindings(gh, `repos/${ref.owner}/${ref.name}/check-runs/${runId}`).catch((e) => `(Could not read the check's findings: ${message(e)})`)
-          : "(Not a GitHub Actions job or a check run: no log.)";
-        return { name: c.name ?? c.context ?? "check", log: log.slice(-12_000) };
-      }));
+      const failed = await failedLogs(gh, ref, checks.failed);
       if (!still()) return;
       return run(t, ciFixPrompt(failed), "fix CI", `CI failed (${failed.map((f) => f.name).join(", ")}): the agent fixes it.`, { watch: "ci", sha });
     }
 
     if (view.isDraft || view.mergeable !== "MERGEABLE") return; // a draft is yours to hold
+    // CI failed on this base branch after a lab merge: hold the lab's own merges until it's green or the ticket is closed.
+    const red = pausedBy(t, view.baseRefName);
+    if (red) {
+      if (!watched(t).some((i) => i.meta.watch === "paused" && i.meta.failure === red)) {
+        note(t, `Merges into ${view.baseRefName} are paused: CI failed there after a lab merge (ticket ${red}).`, { watch: "paused", failure: red });
+      }
+      return;
+    }
     try {
       // Only the commit whose checks passed: a push in between fails it.
       await gh(["pr", "merge", t.prUrl!, "--merge", "--match-head-commit", sha]);
@@ -295,7 +302,144 @@ export function createShipper(deps: ShipDeps) {
       return void setStatus(t.id, "pr_needs_you");
     }
     note(t, "CI passed and the review passed: the lab merged the pull request.", { watch: "merged", sha });
+    await recordMerge(t, view.baseRefName, gh);
     return closed(t, true);
+  }
+
+  /** The end of each failed check's log or findings; a check whose log can't be read says so. */
+  async function failedLogs(gh: (args: string[]) => Promise<string>, ref: { owner: string; name: string } | null, failed: Check[]): Promise<{ name: string; url?: string; log: string }[]> {
+    return Promise.all(failed.map(async (c) => {
+      const id = jobId(c);
+      const runId = ref && checkRunId(c);
+      const log = id ? await gh(["run", "view", "--job", id, "--log-failed"]).catch((e) => `(Could not read the log: ${message(e)})`)
+        : runId ? await checkFindings(gh, `repos/${ref.owner}/${ref.name}/check-runs/${runId}`).catch((e) => `(Could not read the check's findings: ${message(e)})`)
+        : "(Not a GitHub Actions job or a check run: no log.)";
+      return { name: c.name ?? c.context ?? "check", url: c.detailsUrl ?? c.targetUrl, log: log.slice(-12_000) };
+    }));
+  }
+
+  const clock = () => (deps.now ?? Date.now)();
+  const limitMin = () => deps.ciWatchMin ?? 120;
+  type BaseRow = { ticket_id: string; repo: string; base: string; pr_url: string; merged_at: number; merge_sha: string | null; last_error: string | null };
+
+  /** The lab just merged the PR: remember the merge commit, so its CI on the base branch is watched (R1). */
+  async function recordMerge(t: ShipTicket, base: string, gh: (args: string[]) => Promise<string>): Promise<void> {
+    let sha: string | null = null;
+    let error: string | null = null;
+    try {
+      sha = (JSON.parse(await gh(["pr", "view", t.prUrl!, "--json", "mergeCommit"])) as { mergeCommit?: { oid?: string } | null }).mergeCommit?.oid ?? null;
+      if (!sha) error = "GitHub did not give the merge commit yet";
+    } catch (e) {
+      error = message(e);
+    }
+    store.db.prepare("INSERT OR IGNORE INTO ship_base_watch (ticket_id, repo, base, pr_url, merged_at, merge_sha, state, last_error) VALUES (?, ?, ?, ?, ?, ?, 'watching', ?)")
+      .run(t.id, t.repo, base, t.prUrl, clock(), sha, error);
+  }
+
+  /** One merge commit being watched: decide once every check has finished, or give up at the limit. */
+  async function watchBase(row: BaseRow): Promise<void> {
+    const t = ticket(row.ticket_id);
+    if (!t) return;
+    const gh = (args: string[]) => deps.gh(args, row.repo);
+    const set = (sql: string, ...args: (string | number | null)[]) => store.db.prepare(`UPDATE ship_base_watch SET ${sql} WHERE ticket_id = ? AND state = 'watching'`).run(...args, row.ticket_id);
+    let lastError = row.last_error;
+    let seen: "pending" | "none" = "none";
+    try {
+      const o = githubOrigin(row.repo);
+      if (!o) throw new Error(`${row.repo} has no GitHub origin`);
+      const repoPath = `repos/${o.owner}/${o.name}`;
+      let sha = row.merge_sha;
+      if (!sha) {
+        sha = (JSON.parse(await gh(["pr", "view", row.pr_url, "--json", "mergeCommit"])) as { mergeCommit?: { oid?: string } | null }).mergeCommit?.oid ?? null;
+        if (!sha) throw new Error("GitHub did not give the merge commit yet");
+        set("merge_sha = ?", sha);
+      }
+      const checksAt = async (ref: string) => commitChecks(JSON.parse(await gh(["api", `${repoPath}/commits/${ref}/check-runs?per_page=100`])), JSON.parse(await gh(["api", `${repoPath}/commits/${ref}/status?per_page=100`])));
+      const rollup = await checksAt(sha);
+      const checks = checksOf(rollup);
+      const short = sha.slice(0, 7);
+      if (checks.state === "passed") {
+        set("state = 'passed', last_error = NULL");
+        note(t, `CI passed on ${row.base} after the merge (${short}).`, { watch: "base-ci", sha, outcome: "passed" });
+        return; // an older merge passing never ends a pause: checkHeads sees the branch head (R13a)
+      }
+      if (checks.state === "failed") {
+        if (!deps.open) throw new Error("The lab cannot open tickets here");
+        const failed = await failedLogs(gh, { owner: o.owner, name: o.name }, checks.failed);
+        let parent: Check[] | null = null;
+        try {
+          const commit = JSON.parse(await gh(["api", `${repoPath}/commits/${sha}`])) as { parents?: { sha: string }[] };
+          const p = commit.parents?.[0]?.sha;
+          if (p) parent = await checksAt(p);
+        } catch {} // unknown
+        const opened = deps.open({
+          repo: row.repo,
+          title: baseFailureTitle(row.base, t.title),
+          prompt: baseFailurePrompt({
+            base: row.base, merged: { id: t.id, title: t.title }, prUrl: row.pr_url, sha, commitUrl: `https://github.com/${o.owner}/${o.name}/commit/${sha}`,
+            failed: failed.map((f) => ({ ...f, before: beforeOf(f.name, parent) })),
+          }),
+          body: {}, status: "base_red", phase: "build",
+        });
+        set("state = 'failed', failure_ticket = ?, last_error = NULL", opened.id);
+        note(t, `CI failed on ${row.base} after the merge (${failed.map((f) => f.name).join(", ")}): opened ticket ${opened.id}.`, { watch: "base-ci", sha, outcome: "failed", failure: opened.id });
+        return;
+      }
+      seen = checks.state;
+    } catch (e) {
+      lastError = message(e);
+      set("last_error = ?", lastError);
+    }
+    const minutes = limitMin();
+    if (clock() - row.merged_at < minutes * 60_000) return;
+    set("state = 'gave_up'");
+    const text = !lastError && seen === "pending" ? `CI on ${row.base} didn't finish within ${minutes} minutes: the lab stopped watching.`
+      : seen === "none" && !lastError ? `No CI ran on ${row.base} for the merge commit within ${minutes} minutes: the lab stopped watching.`
+      : `CI on ${row.base} didn't finish within ${minutes} minutes: the lab stopped watching.`;
+    note(t, lastError ? `${text} The last error reading GitHub: ${lastError}` : text, { watch: "base-ci", outcome: "gave_up" });
+  }
+
+  const CLOSED = new Set(["cancelled", "merged", "pr_closed"]);
+  type FailedRow = { ticket_id: string; repo: string; base: string; merge_sha: string | null; failure_ticket: string };
+
+  /** Failed, uncleared watch rows whose failure ticket is still open (R11, R13b). */
+  function openFailures(repo?: string, base?: string): FailedRow[] {
+    const rows = store.db.prepare("SELECT ticket_id, repo, base, merge_sha, failure_ticket FROM ship_base_watch WHERE state = 'failed' AND cleared_at IS NULL AND failure_ticket IS NOT NULL").all() as FailedRow[];
+    return rows.filter((r) => (repo === undefined || r.repo === repo) && (base === undefined || r.base === base)
+      && !CLOSED.has(store.getTicket(r.failure_ticket)?.status ?? "cancelled"));
+  }
+
+  /** The failure ticket holding merges into this ticket's repo and base branch, if any (not the ticket itself: its fix must land). */
+  function pausedBy(t: ShipTicket, base: string): string | undefined {
+    return openFailures(t.repo, base).find((r) => r.failure_ticket !== t.id)?.failure_ticket;
+  }
+
+  /** The base branch is green again: the pause ends (R13a). */
+  function clearPause(repo: string, base: string): void {
+    store.db.prepare("UPDATE ship_base_watch SET cleared_at = ? WHERE repo = ? AND base = ? AND state = 'failed' AND cleared_at IS NULL").run(clock(), repo, base);
+  }
+
+  /** For each paused branch: a newer head commit whose checks all passed ends the pause (R13a). */
+  async function checkHeads(): Promise<void> {
+    const seen = new Set<string>();
+    for (const r of openFailures()) {
+      const key = `${r.repo}\n${r.base}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      try {
+        const o = githubOrigin(r.repo);
+        if (!o) continue;
+        const repoPath = `repos/${o.owner}/${o.name}`;
+        const gh = (args: string[]) => deps.gh(args, r.repo);
+        const head = (JSON.parse(await gh(["api", `${repoPath}/commits/${r.base}`])) as { sha: string }).sha;
+        const merges = store.db.prepare("SELECT merge_sha FROM ship_base_watch WHERE repo = ? AND base = ? AND state = 'failed' AND cleared_at IS NULL").all(r.repo, r.base) as { merge_sha: string | null }[];
+        if (merges.some((m) => m.merge_sha === head)) continue;
+        const checks = checksOf(commitChecks(JSON.parse(await gh(["api", `${repoPath}/commits/${head}/check-runs?per_page=100`])), JSON.parse(await gh(["api", `${repoPath}/commits/${head}/status?per_page=100`]))));
+        if (checks.state === "passed") clearPause(r.repo, r.base);
+      } catch (e) {
+        console.error(`Reading ${r.base} of ${r.repo}: ${message(e)}`);
+      }
+    }
   }
 
   /** Merge the PR's base branch into the ticket's: a clean merge is pushed, a conflict goes to the agent. */
@@ -420,6 +564,9 @@ export function createShipper(deps: ShipDeps) {
       if (polling) return;
       polling = true;
       try {
+        const rows = store.db.prepare("SELECT * FROM ship_base_watch WHERE state = 'watching'").all() as BaseRow[];
+        for (const row of rows) await watchBase(row).catch((e) => console.error(`Watching CI after the merge of ${row.pr_url}: ${message(e)}`));
+        if (openFailures().length) await checkHeads(); // nothing paused: no extra wait before the PRs
         for (const t of store.listTickets().filter((x) => x.status === "pr_open" || x.status === "pr_needs_you").map((x) => ticket(x.id)!).filter((x) => x.prUrl)) {
           await watch(t).catch((e) => console.error(`Watching ${t.prUrl}: ${message(e)}`)); // offline or gh logged out: next time
         }
