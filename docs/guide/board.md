@@ -19,7 +19,7 @@ Always: it is the front door.
 - Empty sections are hidden, except Needs you ("Nothing needs you").
 - **Header:** a repository filter (remembered across reloads) and "N running · $X today" (all repositories, spend since midnight).
 - **Ticket drawer:** click a card. The Conversation tab reads like a chat: the agent's work and your approvals in time order, then what is happening now, last (the spec or question waiting for you, with its buttons pinned below). It opens scrolled to that end; a Changes section shows the diff; the Debug tab shows the record of runs ([Debug tab](debug.md)). A follow-up box resumes the session once the run stops.
-- **New ticket:** the button opens a dialog: repository, an intent form (or Blank), a title, "Spec first", and a tier and effort per phase ([Models and effort](models.md)).
+- **New ticket:** the button opens a dialog: repository, an intent form (or Blank), a title, "Spec first", "Auto-approve" (off unless you tick it: [the ticket runs without stopping for you](gates.md#auto-approve)), and a tier and effort per phase ([Models and effort](models.md)).
 - **When a ticket needs you:** the tab's title starts with how many do, e.g. "(2) SDLCopilot". Click **Notify me** in the header once to also get a desktop notification while the tab is in the background; click it to open the ticket.
 - **Start it from your own checkout.** The server refuses to start from inside a ticket's worktree: it would run that ticket's code, and the ticket's merge would delete it.
 
