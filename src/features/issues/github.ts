@@ -17,9 +17,40 @@ export interface Issue extends IssueSummary {
   comments: { author: string; association: string; body: string }[];
 }
 
-export async function listIssues(gh: Gh, repo: string, cwd: string): Promise<IssueSummary[]> {
-  const raw = JSON.parse(await gh(["issue", "list", "-R", repo, "--state", "open", "--limit", "100", "--json", "number,title,author,labels"], cwd));
-  return raw.map((i: any) => ({ number: i.number, title: i.title, author: i.author?.login ?? "", labels: (i.labels ?? []).map((l: any) => l.name) }));
+/** A backlog issue: when it was opened, and the open issues it waits for, as "owner/name#n". */
+export interface BacklogIssue extends IssueSummary {
+  createdAt: string;
+  blockedBy: string[];
+}
+
+const BACKLOG_QUERY = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {
+  issues(states: OPEN, first: 100, orderBy: { field: CREATED_AT, direction: DESC }) { nodes {
+    number title body createdAt author { login } labels(first: 20) { nodes { name } }
+    blockedBy(first: 50) { nodes { number state repository { nameWithOwner } } }
+  } } } }`;
+
+/** The open issues, with their GitHub "blocked by" links and the ones their body names, in one query. */
+export async function listIssues(gh: Gh, repo: string, cwd: string): Promise<BacklogIssue[]> {
+  const [owner, name] = repo.split("/");
+  const raw = JSON.parse(await gh(["api", "graphql", "-f", `query=${BACKLOG_QUERY}`, "-f", `owner=${owner}`, "-f", `name=${name}`], cwd));
+  return (raw.data?.repository?.issues?.nodes ?? []).map((i: any) => {
+    const linked = (i.blockedBy?.nodes ?? []).filter((b: any) => b.state === "OPEN").map((b: any) => `${b.repository.nameWithOwner}#${b.number}`);
+    const self = `${repo}#${i.number}`;
+    return {
+      number: i.number, title: i.title, author: i.author?.login ?? "", labels: (i.labels?.nodes ?? []).map((l: any) => l.name), createdAt: i.createdAt,
+      blockedBy: [...new Set([...linked, ...bodyBlockers(repo, i.body ?? "")])].filter((b) => b !== self),
+    };
+  });
+}
+
+/**
+ * The issues a body says it waits for: "depends on #12", "blocked by owner/name#3, #4 and #5". Same repo when no repo
+ * is named. The body is untrusted text: it's read for these references and nothing else.
+ */
+export function bodyBlockers(repo: string, body: string): string[] {
+  const ref = String.raw`(?:[\w.-]+\/[\w.-]+)?#\d+`;
+  const phrase = new RegExp(String.raw`\b(?:depends on|blocked by)\s+(${ref}(?:\s*(?:,|and|&)\s*${ref})*)`, "gi");
+  return [...body.matchAll(phrase)].flatMap((m) => [...m[1].matchAll(new RegExp(ref, "g"))].map(([r]) => (r.startsWith("#") ? `${repo}${r}` : r)));
 }
 
 export async function getIssue(gh: Gh, repo: string, number: number, cwd: string): Promise<Issue> {

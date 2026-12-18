@@ -2,6 +2,7 @@ import { $, api, el, loadFailed, loading, report, stylesheet } from "../core/dom
 import { registerSection, renderBoard } from "../core/board.js";
 import { registerHead } from "../core/drawer.js";
 import { repoName, state } from "../core/state.js";
+import { orderBacklog } from "./issues/deps.js";
 
 // Issues: for a repo on GitHub, the new-ticket dialog offers its open issues. Picking one fills the request with
 // the issue as the server renders it (you can still edit it), and the ticket is linked: the server comments on
@@ -124,8 +125,9 @@ f.addEventListener("reset", unlink);
 // The drawer links the ticket's issue.
 registerHead((t) => (t.issue ? [el("a", { href: t.issue.url, target: "_blank", rel: "noopener noreferrer", title: "The issue this ticket came from" }, `${t.issue.repo}#${t.issue.number} ↗`)] : []));
 
-// The backlog: the open issues of the repos you have tickets in, less those a ticket came from. Read from GitHub when
-// those repos change and each time you open it; nothing is stored or posted until you press Start.
+// The backlog: the open issues of the repos you have tickets in, less those a ticket came from, each after the issues
+// it waits for (deps.js). Read from GitHub when those repos change and each time you open it; nothing is stored or
+// posted until you press Start.
 let backlog = { key: null, loading: false, issues: [] };
 let showBacklog = false;
 
@@ -141,9 +143,10 @@ async function loadBacklog(force = false) {
   for (const a of answers) {
     if (!a?.github || seen.has(a.github)) continue; // not on GitHub; or a second checkout of one GitHub repo: its issues once
     seen.add(a.github);
-    found.push(...a.issues.map((i) => ({ ...i, repo: a.repo, github: a.github })));
+    found.push(...a.issues.map((i) => ({ ...i, repo: a.repo, github: a.github, key: `${a.github}#${i.number}` })));
   }
-  backlog = { key, loading: false, issues: found };
+  // An issue a ticket came from still blocks what waits for it, so it's ordered with the rest and hidden after.
+  backlog = { key, loading: false, issues: orderBacklog(found) };
   renderBoard();
 }
 
@@ -161,11 +164,20 @@ async function startFrom(i) {
   await pickIssue(String(i.number));
 }
 
-function backlogRow(i) {
+/** "#12" in the issue's own repo, "name#12" in another. */
+const refText = (i, key) => (key.startsWith(`${i.github.toLowerCase()}#`) ? key.slice(i.github.length) : key.slice(key.indexOf("/") + 1));
+
+function backlogRow(i, anyBlocked) {
   const start = el("button", { type: "button", className: "action" }, "Start");
   start.onclick = () => startFrom(i);
   const name = el("a", { className: "row-title", href: `https://github.com/${i.github}/issues/${i.number}`, target: "_blank", rel: "noopener noreferrer" }, `#${i.number} ${i.title}`);
-  return el("div", { className: "row backlog" }, name, el("div", { className: "line" }, [repoName(i.repo), ...i.labels].join(" · ")), start);
+  const deps = i.cycle ? [el("span", { className: "dep cycle", title: "These issues wait on each other, so they can't be ordered" }, "In a dependency cycle")] : [];
+  if (i.ready && anyBlocked) deps.push(el("span", { className: "dep ready" }, "Ready"));
+  for (const b of i.blockers) {
+    const [repo, n] = b.split("#");
+    deps.push(el("a", { className: "dep", href: `https://github.com/${repo}/issues/${n}`, target: "_blank", rel: "noopener noreferrer" }, `Blocked by ${refText(i, b)}`));
+  }
+  return el("div", { className: "row backlog" }, name, el("div", { className: "line" }, ...deps, [repoName(i.repo), ...i.labels].join(" · ")), start);
 }
 
 registerSection(({ only }) => {
@@ -179,5 +191,5 @@ registerSection(({ only }) => {
     if (showBacklog) void loadBacklog(true); // closed on GitHub since: gone when it answers
     renderBoard();
   };
-  return el("section", { className: "inbox-section", ariaLabel: "Backlog" }, el("h2", {}, "Backlog", toggle), ...(showBacklog ? open.map(backlogRow) : []));
+  return el("section", { className: "inbox-section", ariaLabel: "Backlog" }, el("h2", {}, "Backlog", toggle), ...(showBacklog ? open.map((i) => backlogRow(i, open.some((o) => o.blockers.length))) : []));
 });

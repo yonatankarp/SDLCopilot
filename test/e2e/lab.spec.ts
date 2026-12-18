@@ -394,7 +394,9 @@ test("the backlog: open issues without a ticket, and Start fills the dialog with
   await toggle.click();
   await expect(backlog.getByRole("link", { name: "#6 Docs: explain mul()" })).toHaveAttribute("href", "https://github.com/octo/demo/issues/6");
   await expect(backlog).toContainText("demo · docs");
-  await expect(backlog).not.toContainText("#5");
+  // #5 has a ticket, so it has no row; it's still open, so #6 still waits on it.
+  await expect(backlog.getByRole("link", { name: /^#5 / })).toHaveCount(0);
+  await expect(backlog.getByRole("link", { name: "Blocked by #5" })).toHaveAttribute("href", "https://github.com/octo/demo/issues/5");
 
   const comments = ghCalls().filter((c) => c[1] === "comment").length;
   await backlog.getByRole("button", { name: "Start" }).click();

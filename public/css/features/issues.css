@@ -11,3 +11,7 @@
 /* The home screen's backlog: an issue, where it's from, and Start. Nothing opens on a click but the issue's link. */
 .row.backlog { grid-template-columns: 1fr auto; grid-template-areas: "title action" "line action"; cursor: default; }
 .row.backlog:hover { box-shadow: var(--shadow); }
+/* What an issue waits for: Ready, Blocked by #x (links), or a cycle to untangle. */
+.row.backlog .dep { display: inline-block; margin-right: 6px; padding: 0 8px; border-radius: var(--r-pill); background: var(--fill); color: var(--label-2); }
+.row.backlog .dep.ready { color: var(--tone-success); }
+.row.backlog .dep.cycle { color: var(--tone-danger); }
