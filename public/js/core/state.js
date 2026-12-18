@@ -10,6 +10,7 @@ export const state = {
   phases: [],
   /** The repos you can pick (GET /api/repos). */
   repos: [],
+  missingRepos: [], // folders tickets point to that are gone
   /** What the agent cost since local midnight (GET /api/spend). */
   spentToday: null, // null: not loaded yet; undefined: it failed
   selectedId: null,
