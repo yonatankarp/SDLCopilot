@@ -81,11 +81,17 @@ test("README: sections in order, badges, screenshots, no developer content", () 
   ]) assert.ok(readme.includes(url), url);
   assert.ok(readme.includes("[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)"), "license badge links to LICENSE");
   assert.ok(!/img\.shields\.io\/(npm|github\/license|codecov|coveralls)/.test(readme));
-  for (const n of ["board.png", "new-ticket.png", "approval.png", "review-ship.png"]) {
+  for (const n of ["new-ticket.png", "approval.png", "review-ship.png"]) {
     assert.match(readme, new RegExp(`!\\[[^\\]]+\\]\\(docs/images/${n.replace(".", "\\.")}\\)`), n);
     assert.ok(fs.statSync(path.join(root, "docs/images", n)).size > 0, n);
   }
-  assert.ok(readme.indexOf("docs/images/board.png") < readme.indexOf("## Install and first start"));
+  assert.match(readme, /\[!\[[^\]]+\]\(docs\/images\/demo\.png\)\]\(docs\/images\/demo\.mp4\)/);
+  for (const n of ["demo.mp4", "demo.png"]) assert.ok(fs.statSync(path.join(root, "docs/images", n)).size > 0, n);
+  assert.ok(fs.statSync(path.join(root, "docs/images/demo.mp4")).size < 10 * 1024 * 1024);
+  assert.ok(readme.indexOf("docs/images/demo.png") < readme.indexOf("```mermaid"));
+  assert.ok(readme.indexOf("```mermaid") < readme.indexOf("## Install and first start"));
+  assert.ok(!readme.includes("board.png"));
+  assert.ok(!fs.existsSync(path.join(root, "docs/images/board.png")));
   for (const s of ["npm test", "npm run e2e", "npm run check", "| Step |", "src/core/"]) assert.ok(!readme.includes(s), s);
   for (const l of ["docs/guide/README.md", "docs/development.md", "docs/design-notes/README.md", "docs/architecture.md"]) assert.ok(readme.includes(`](${l})`), l);
   const blocks = mermaid(readme);
@@ -183,7 +189,7 @@ test("the UI redesign rules cover every shared requirement", () => {
 
 test("developer doc has layout, commands and screenshots", () => {
   const t = read("docs/development.md");
-  for (const s of ["src/core/", "npm test", "npm run e2e", "npx playwright install chromium", "npm run check", "npm run screenshots"]) assert.ok(t.includes(s), s);
+  for (const s of ["src/core/", "npm test", "npm run e2e", "npx playwright install chromium", "npm run check", "npm run screenshots", "npm run demo", "ffmpeg"]) assert.ok(t.includes(s), s);
 });
 
 test("demo segments: idle sped up to fit, too much normal time is an error", async () => {

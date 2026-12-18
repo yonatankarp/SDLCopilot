@@ -4,7 +4,9 @@
 
 A local kanban board where Claude agents take each ticket through intent → spec → plan → build → checks → review → ship. You approve at the gates: the spec, the plan, and anything the agent asks to run.
 
-![The board: tickets in Needs you and In review columns with status pills](docs/images/board.png)
+[![Demo walkthrough, about two minutes: a new ticket, its spec approved at the gate, parallel builds, a pull request, a CI failure the agent fixes, and the merge](docs/images/demo.png)](docs/images/demo.mp4)
+
+_Click the image to watch the demo (MP4, no sound)._
 
 ```mermaid
 flowchart LR
