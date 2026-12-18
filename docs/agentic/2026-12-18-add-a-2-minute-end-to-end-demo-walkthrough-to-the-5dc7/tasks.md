@@ -5,7 +5,7 @@ Progress: 1 of 4 done
 | # | Item | Status | Commit | Check |
 |---|---|---|---|---|
 | 1 | Demo mode in the e2e server | done | aef7d00 | passed |
-| 2 | Demo spec, config and recorder | pending | - | - |
+| 2 | Demo spec, config and recorder | in progress | - | - |
 | 3 | Drop the board screenshot, update README, docs and docs test | pending | - | - |
 | 4 | Record and commit the demo | pending | - | - |
 
