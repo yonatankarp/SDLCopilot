@@ -26,6 +26,8 @@ import { report } from "./features/report/index.ts";
 import { readInstructions } from "./features/retro/instructions.ts";
 import { retro } from "./features/retro/index.ts";
 import { review } from "./features/review/index.ts";
+import { security } from "./features/security/index.ts";
+import { parsePatterns } from "./features/security/patterns.ts";
 import { tasks } from "./features/tasks/index.ts";
 import { shipping } from "./features/ship/index.ts";
 import { ticketForms } from "./features/tickets/feature.ts";
@@ -152,6 +154,7 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
       }),
       tasks(),
       review({ maxRounds: Number(env.MAX_REVIEW_ROUNDS ?? 2), diff: changeOf }),
+      security({ maxRounds: Number(env.MAX_SECURITY_ROUNDS ?? 2), diff: changeOf, patterns: parsePatterns(env.SECURITY_PATTERNS) }),
       artifacts(),
       shipping({ gh, diff: changeOf, pollMin: Number(env.PR_POLL_MIN ?? 3), maxPrRuns: Number(env.MAX_PR_RUNS ?? 3), ciWatchMin, open: (x) => open(x) }),
       // After a merge: propose changes to the repo's own instructions from the ticket's record (you approve them).
