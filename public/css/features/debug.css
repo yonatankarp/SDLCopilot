@@ -13,18 +13,11 @@
 #debug .chips span { display: inline-block; padding: 2px 8px; margin: 0 4px 4px 0; border-radius: var(--r-pill); background: var(--fill); font-size: var(--text-xs); }
 
 /* Cards: time, cost, asks. */
-#debug .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-3); margin-bottom: var(--space-4); }
-@media (max-width: 900px) { #debug .cards { grid-template-columns: 1fr; } }
+#debug .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: var(--space-3); margin-bottom: var(--space-4); }
+#debug .runs-card { grid-column: 1 / -1; }
 #debug .card { background: var(--surface); border-radius: var(--r-md); box-shadow: var(--shadow); padding: var(--space-3) var(--space-4); font-size: var(--text-sm); }
 #debug .card h3 { margin-top: 0; }
-#debug .card .big { font-size: var(--text-lg, 1.25rem); font-weight: 600; margin-bottom: var(--space-2); }
-#debug .bar { display: flex; height: 8px; border-radius: var(--r-pill); overflow: hidden; background: var(--fill); margin-bottom: var(--space-2); }
-#debug .bar > span { display: block; height: 100%; background: var(--accent); }
-#debug .bar > .lab, #debug .dot.lab { background: var(--label-2); }
-#debug .bar > .you, #debug .dot.you { background: var(--tone-attention, var(--tone-danger)); }
-#debug .bar > .ci, #debug .dot.ci { background: var(--tone-success, var(--accent)); }
-#debug .bar > .queued, #debug .dot.queued { background: var(--separator); }
-#debug .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--accent); }
+#debug .card .big { font-size: var(--text-xl); font-weight: 600; font-variant-numeric: tabular-nums; margin-bottom: var(--space-2); }
 #debug .line { display: flex; gap: var(--space-2); padding: 3px 0; align-items: baseline; }
 #debug .line.total { border-top: .5px solid var(--separator); margin-top: var(--space-1); font-weight: 600; }
 #debug .grow { flex: 1; min-width: 0; }
@@ -39,7 +32,9 @@
 
 /* Runs and their calls: expandable rows. */
 #debug .runs > details { background: var(--surface); border-radius: var(--r-md); box-shadow: var(--shadow); margin-bottom: var(--space-2); padding: var(--space-2) var(--space-3); font-size: var(--text-sm); }
-#debug .runs > details > summary { display: grid; grid-template-columns: 8rem 1fr 14rem 5rem 6rem 5rem; gap: var(--space-2); align-items: baseline; }
+#debug .runs > details > summary { display: flex; flex-wrap: wrap; gap: 2px var(--space-3); align-items: baseline; }
+#debug .runs .outcome { flex: 1 1 10rem; min-width: 0; }
+#debug .runs .model { color: var(--label-2); font-size: var(--text-xs); }
 #debug .runs .name { font-weight: 600; }
 #debug .runs .n { text-align: right; }
 #debug .ctx { background: var(--surface-2); border-radius: var(--r-md); padding: var(--space-2) var(--space-3); margin: var(--space-2) 0; }
