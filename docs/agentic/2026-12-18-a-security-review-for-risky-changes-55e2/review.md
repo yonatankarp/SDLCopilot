@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxsv69sb-55e2` |
-| Rounds | 2 |
+| Rounds | 3 |
 
 ## Round 1: 5 blocking, sent back to the build
 
@@ -154,3 +154,68 @@ The change now does what the spec and plan ask. The runner's `finally` block set
 - **Carried-over findings are never checked again, so one can become blocking without passing R11's checks** (`src/features/security/prompts.ts`): `judgeSecurity` runs `validate` only on new findings. Carried findings keep whatever severity `followUp` gives them. Suppose a round-1 blocking finding was downgraded because its file doesn't exist. In round 2 the reviewer marks it "still open", severity blocking, and gives a reason. It then blocks without the lab checking file, line or exploit, which goes against R11 ("the reviewer's label is not enough"). A carried blocking finding whose file was deleted by the fix also keeps blocking. The plan describes this same flow, so this isn't a departure from the plan. Still, running `validate` on the carried findings too would make R11 hold in every round.
 - **Copies review's Handoff, FollowUp, FollowedUp and followUp instead of importing them as the plan says; an import sits in the middle of the file** (`src/features/security/prompts.ts`): The plan says to import `FollowedUp` and `followUp` from `../review/prompts.ts`. Instead this file redefines `Handoff`, `FollowUp`, `FollowedUp` and a private `followUp`, so the follow-up rules now live in two places that can drift apart. The `import type { PatternMatch }` line also sits after a function body. It works, but importing the shared pieces would keep one source of truth.
 - **changedPaths has dead code (`old` / `void old`)** (`src/features/security/patterns.ts`): `const old = out[idx]; ... void old;` does nothing. Removing it would make the `+++ b/` replacement logic easier to read.
+
+## Round 1: passed
+
+2026-12-18 15:04:24 UTC · strong (high), opus
+
+The change does what the spec and plan ask. There is a new security feature: pattern and flag triggers with a recorded skip, a fresh read-only session on the strong tier at high effort, and a lab-side check that downgrades blocking findings that don't hold up. It has its own follow-ups and round count, and that count survives review reruns because of the `keep` helper in review and the checks' `...job.counters` spread. It fails closed through the phase's own failed state, which the small runner change now also applies to thrown errors. It also adds security.md artifacts and the UI cards. Every acceptance criterion and every test the plan names is there. I have suggestions but nothing blocking.
+
+### Acceptance criteria
+
+- ✓ **AC1**: security/index.ts start: when there's no match, no flag and round 0, it adds a securitytrigger item with ran:false ("Security review skipped… Reviewer: …") and calls next(). Covered by security.test "README change, reviewer not flagging" (2 calls, done) and patterns.test "README-only".
+- ✓ **AC2**: securityMatches gives the pattern source plus where (file: line). The trigger item text lists the where values and meta.matches has the patterns. Covered by security.test "shell-pattern change" (order build, review, security) and patterns.test "shell line".
+- ✓ **AC3**: start runs on flag?.relevant and records meta.flag = reason. Covered by security.test "no pattern but the reviewer flags".
+- ✓ **AC4**: parsePatterns('') returns []. securityMatches with [] matches nothing, but the flag still triggers. Covered by security.test "patterns [] …" and patterns.test parsePatterns.
+- ✓ **AC5**: review reviewed() enqueues a fix when there are blocking findings and calls continueAfter only when there are none, so security start isn't reached. Covered by security.test "review blocking: no security run".
+- ✓ **AC6**: The phase has tools SECURITY_TOOLS [Read, Glob, Grep], ownSession, strong/high. Covered by security.test "the security call is read-only, fresh, strong and high" (tools, resume undefined, opus/high).
+- ✓ **AC7**: reviewed() enqueues securityFixPrompt (file:line, exploit, fix) with resume:true, fix:true. stepsFrom(0) then runs checks, review and security. The test asserts the order build, review, security, build, review, security and checks the fix prompt's contents.
+- ✓ **AC8**: prompts.ts validate downgrades a blocking finding with a missing file, a line below 1, or an empty exploit, and adds a note. Covered by prompts.test validate and security.test "blocking without a line" (blocking 0, done).
+- ✓ **AC9**: With no blocking findings, continueAfter("security") runs. The suggestion appears in the item text and in renderSecurityReviews. Covered by security.test "suggestions only".
+- ✓ **AC10**: round >= maxRounds sets security_failed (status "Needs you"/"Security review failed"). Covered by security.test, which loops over autoApprove false and true: 3 security runs, 3 builds, never done.
+- ✓ **AC11**: The review keep() helper preserves securityRound and checks spread job.counters. The AC7 test asserts security rounds [1, 2] after the review reruns, and review.test checks that the review fix keeps securityRound in counters.
+- ✓ **AC12**: start runs when round > 0. Covered by security.test "round 2 runs although the diff no longer matches", whose trigger text says "earlier round".
+- ✓ **AC13**: reviewed() adds an error item and security_failed when there is no summary or findings array. runner.ts now uses phase.failed for thrown errors, and line 337 already did for error results. Covered by security.test cases a, b and c.
+- ✓ **AC14**: judgeSecurity follows up on previous findings: one not followed up or still open is carried as blocking. Covered by prompts.test judgeSecurity and security.test "round 2: prompt has previous-findings; an unanswered blocking finding … still blocks".
+- ✓ **AC15**: The artifacts hook adds security.md through renderSecurityReviews, rounds oldest first, each with its trigger, findings, downgrade notes and previous round. Covered by security.test "security.md has both rounds…".
+- ✓ **AC16**: The security_reviewing status is cancellable with afterRestart "interrupted". The UI registers a Now renderer for it. Covered by security.test, which checks the status, cancel and markInterrupted.
+
+### Planned tests
+
+- ✓ **patterns.test: changedPaths reads diff headers**: test/features/security/patterns.test.ts
+- ✓ **patterns.test: a README-only change matches nothing**: test/features/security/patterns.test.ts
+- ✓ **patterns.test: a shell line matches pattern 2 with file and line**: test/features/security/patterns.test.ts
+- ✓ **patterns.test: a permissions path matches**: test/features/security/patterns.test.ts
+- ✓ **patterns.test: parsePatterns undefined/''/'a,b'**: test/features/security/patterns.test.ts
+- ✓ **patterns.test: at most 10 matches**: test/features/security/patterns.test.ts
+- ✓ **prompts.test: validate keeps a complete blocking finding**: test/features/security/prompts.test.ts
+- ✓ **prompts.test: validate downgrades missing file / line 0 / empty exploit**: test/features/security/prompts.test.ts
+- ✓ **prompts.test: judgeSecurity carries not-followed-up and still-open**: test/features/security/prompts.test.ts
+- ✓ **prompts.test: fixed drops it**: test/features/security/prompts.test.ts
+- ✓ **prompts.test: renderSecurity shows trigger, downgrade note, file:line**: test/features/security/prompts.test.ts
+- ✓ **prompts.test: securityPrompt contains trigger, diff, request, previous-findings**: test/features/security/prompts.test.ts
+- ✓ **security.test AC1 README skipped**: "README change, reviewer not flagging…"
+- ✓ **security.test AC2 shell-pattern**: "shell-pattern change: security runs before done…"
+- ✓ **security.test AC3 reviewer flags**: "no pattern but the reviewer flags…"
+- ✓ **security.test AC4 patterns []**: "patterns [] and no flag: skipped; patterns [] and a flag: runs"
+- ✓ **security.test AC5 review blocking**: "review blocking: no security run in that round"
+- ✓ **security.test AC6 tools/resume/model**: "the security call is read-only, fresh, strong and high"
+- ✓ **security.test AC7 call order**: "blocking finding: the fix resumes the build…" asserts the order build, review, security, build, review, security
+- ✓ **security.test AC8 blocking without line**: "blocking without a line: a suggestion, ticket done"
+- ✓ **security.test AC9 suggestions only**: "suggestions only: done; in the item and security.md"
+- ✓ **security.test AC10 maxRounds/autoApprove**: loop over autoApprove false and true, "maxRounds 2, always blocking…"
+- ✓ **security.test AC11 round 2 after review rerun**: Merged into the AC7 test: asserts security rounds [1, 2] with the message "the security count keeps going after a review rerun" and 2 review items
+- ✓ **security.test AC12 round 2 without match**: "round 2 runs although the diff no longer matches"
+- ✓ **security.test AC13 no findings / throwing query**: "no findings list, or a throwing query…" (cases a, b and c)
+- ✓ **security.test AC14 round 2 previous-findings, still blocking**: "round 2: prompt has previous-findings; an unanswered blocking finding is carried…"
+- ✓ **security.test AC15 security.md**: "security.md has both rounds with trigger, file:line, exploit, fix and follow-ups"
+- ✓ **security.test AC16 status/cancel/interrupted**: "status security_reviewing while running; cancel works; a restart marks it interrupted"
+- ✓ **review.test: security flag stored in meta.security**: test/features/review/review.test.ts
+- ✓ **review.test: prompt asks for security relevance and keeps clause**: test/features/review/review.test.ts
+- ✓ **review.test: review fix keeps securityRound**: test/features/review/review.test.ts
+
+### Suggestions
+
+- **followUp, FollowUp, FollowedUp and Handoff are copied instead of imported from review/prompts.ts, and an import sits halfway down the file** (`src/features/security/prompts.ts`): The plan says to import `FollowedUp` and `followUp` from `../review/prompts.ts` so that R13 follows the general review's rules exactly. The change pastes in a copy of `followUp` (without the rows branch) and redefines the types. For now it behaves the same, because the rows branch never fires when rows is `[]`, but the two copies can drift apart. There is also an `import type { PatternMatch }` placed after the function body. Importing `followUp` (passing `[]` as rows) and the types from review/prompts.ts would remove the copy. In patterns.ts, `changedPaths` has the same kind of leftover dead code (`const old` / `void old`).
+- **The visible trigger text gives the matching file or line but not which pattern matched** (`src/features/security/index.ts`): AC2 asks the history to name the matching pattern and the file or line. Each pattern's source is kept in `meta.matches`, and the reviewer's prompt includes it. But the securitytrigger item's text ("patterns matched: <where>") and the `### Trigger` section in renderSecurity and security.md show only `where`. That follows the plan, but a person reading the drawer or the artifact can't tell which pattern fired. Adding the pattern next to each `where` (for example `` `src/x.ts: +execSync…` (`child_process|…`) ``) would make that visible.
+- **A reply after a security fix that needs a person resets securityRound, so a later run can skip the review** (`src/features/security/index.ts`): The round count lives only in job counters. Suppose a security fix run ends with `## Needs you` (needs_decision), or the ticket reaches security_failed, and the person replies. The resumed build probably starts with fresh counters, so `round` is 0 again. If the updated change no longer matches any pattern and the general reviewer doesn't flag it, the security review is skipped and the ticket ships, even though a triggered security review never passed (R17). The plan treats a reply as a new cycle, so this is defensible. Still, deciding whether a security review is due from the newest `security` item ("last round had blocking findings and no later pass") would make this path fail closed too. Separately, an empty change returns `next()` without recording a skip, although R5 says skips are recorded.
