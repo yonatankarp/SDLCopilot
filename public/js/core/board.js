@@ -1,4 +1,4 @@
-import { $, api, costSpan, el, money } from "./dom.js";
+import { $, api, costSpan, el, money, report } from "./dom.js";
 import { select } from "./drawer.js";
 import { updateTitle } from "./notify.js";
 import { repoName, state, status } from "./state.js";
@@ -110,6 +110,36 @@ function chip(t) {
   return c;
 }
 
+/**
+ * The filtered repo's folder is gone (renamed or moved on disk): move its tickets to the folder it is now.
+ * The same note across redraws (a running ticket redraws the board often), so a choice in its menu stays.
+ */
+let moved = null; // { repo, note, text }
+function movedNote(repo) {
+  const n = [...state.tickets.values()].filter((t) => t.repo === repo).length;
+  const words = `${repo} isn't there any more. If you renamed or moved it, move its ${n} ticket${n === 1 ? "" : "s"} to where it is now:`;
+  if (moved?.repo === repo && moved.repos === state.repos) return (moved.text.textContent = words), moved.note;
+  const pick = el("select", { ariaLabel: "Its folder now" }, el("option", { value: "" }, "Choose its folder now"),
+    ...state.repos.map((r) => el("option", { value: r.path, title: r.path }, r.name)));
+  const move = el("button", { type: "button", disabled: true }, "Move tickets");
+  pick.onchange = () => (move.disabled = !pick.value);
+  move.onclick = async () => {
+    move.disabled = true;
+    try {
+      const { repaired } = await api("POST", "/api/repos/moved", { from: repo, to: pick.value });
+      localStorage.setItem("repo-filter", pick.value);
+      if (!repaired) alert("The tickets moved, but git could not relink their worktrees: run git worktree repair in the new folder.");
+      await loadTickets();
+    } catch (err) {
+      report(err);
+      move.disabled = false;
+    }
+  };
+  const text = el("span", {}, words);
+  moved = { repo, repos: state.repos, text, note: el("p", { className: "moved-note", role: "note" }, text, pick, move) };
+  return moved.note;
+}
+
 const section = (name, heading, ...body) => el("section", { className: "inbox-section", ariaLabel: name }, el("h2", {}, name, ...heading), ...body);
 
 function doneSection(done) {
@@ -148,6 +178,7 @@ export function renderBoard() {
   const since = weekStart();
   const finished = mine.filter((t) => ["done", "stopped"].includes(sectionOf(t)) && t.statusSince >= since).sort((a, b) => b.statusSince - a.statusSince);
   const sections = [];
+  if (only && state.missingRepos.includes(only)) sections.push(movedNote(only));
   if (!state.tickets.size) {
     sections.push(el("p", { className: "calm" }, "No tickets yet. Start one with New ticket."));
   } else {
@@ -187,6 +218,7 @@ export async function loadTickets() {
   const data = await api("GET", "/api/tickets");
   state.tickets.clear();
   for (const t of data.tickets) state.tickets.set(t.id, t);
+  state.missingRepos = data.missingRepos ?? [];
   state.ticketsLoaded = true;
   renderBoard();
   loadSpend();

@@ -179,6 +179,7 @@ if (process.env.E2E_SEED === "1") {
   seed("failed", "Seed failed", "failed", { items: (add) => add("error", "Something broke in the build", { costUsd: 0.1, turns: 3 }) });
   seed("interrupted", "Seed interrupted", "interrupted");
   seed("merged", "Seed merged", "merged", { prUrl: pr, items: reviewed });
+  seed("renamed", "Seed renamed folder", "merged", { prUrl: pr, items: reviewed, repoPath: path.join(dir, "repos", "old-name") }); // a folder you renamed
   seed("queued", "Seed queued", "queued");
   seed("running", "Seed running", "running", { items: (add) => add("tool", "Bash: npm test", { tool: "Bash", toolUseId: "u1", input: { command: "npm test" } }) });
   seed("checks", "Seed checks failed", "checks_failed", {
