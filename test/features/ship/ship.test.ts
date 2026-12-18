@@ -881,3 +881,81 @@ test("the lab never pushes to the base branch or opens a revert PR; the failure 
   for (let i = 0; i < 200 && s.store.getTicket("t-fail-1")!.status === "base_red"; i++) await new Promise((r) => setTimeout(r, 20));
   assert.notEqual(s.store.getTicket("t-fail-1")!.status, "base_red");
 });
+
+/** An open failure ticket for a base branch, as an earlier lab merge left it. */
+function redBase(s: ReturnType<typeof setup>, opts: { base?: string; repo?: string; sha?: string } = {}) {
+  const repo = opts.repo ?? s.store.getTicket("t-1")!.repo;
+  createTicket(s.store, { id: "t-red", repo, title: "CI failed", prompt: "p", models: MODELS, status: "base_red", phase: "build", branch: "", worktree: repo, sessionId: null, checkCommand: "", costUsd: 0, priorCostUsd: 0, createdAt: 0 } as TestTicket);
+  s.store.db.prepare("INSERT INTO ship_base_watch (ticket_id, repo, base, pr_url, merged_at, merge_sha, state, failure_ticket) VALUES ('t-old', ?, ?, 'https://github.com/octo/repo/pull/1', 0, ?, 'failed', 't-red')")
+    .run(repo, opts.base ?? "main", opts.sha ?? "m0");
+}
+const pausedNotes = (s: ReturnType<typeof setup>) => s.items.filter((i) => i.kind === "ship" && i.meta.watch === "paused");
+
+test("an open failure ticket pauses lab merges into that branch with one note", async () => {
+  const s = await opened();
+  redBase(s);
+  s.pr.statusCheckRollup = [PASSED];
+  await s.shipper.poll();
+  await s.shipper.poll();
+  assert.equal(merges(s).length, 0);
+  assert.equal(s.store.getTicket("t-1")!.status, "pr_open");
+  assert.equal(pausedNotes(s).length, 1);
+  assert.equal(pausedNotes(s)[0].meta.failure, "t-red");
+  assert.match(pausedNotes(s)[0].text, /Merges into main are paused.*t-red/);
+});
+
+test("a paused PR still gets comment and CI-fix runs", async () => {
+  const a = agent();
+  const s = await opened({ query: a.query });
+  redBase(s);
+  s.pr.statusCheckRollup = [PASSED, FAILED];
+  await s.shipper.poll();
+  assert.equal(await s.rested(), "pr_open");
+  assert.equal(a.prompts.length, 1);
+  assert.equal(merges(s).length, 0);
+});
+
+test("cancelling the failure ticket resumes merging", async () => {
+  const s = await opened();
+  redBase(s);
+  s.pr.statusCheckRollup = [PASSED];
+  await s.shipper.poll();
+  assert.equal(merges(s).length, 0);
+  s.store.updateTicket("t-red", { status: "cancelled" });
+  await s.shipper.poll();
+  assert.equal(merges(s).length, 1);
+  assert.equal(s.store.getTicket("t-1")!.status, "merged");
+});
+
+test("a later green commit on the base branch ends the pause", async () => {
+  const s = await opened();
+  redBase(s);
+  s.pr.statusCheckRollup = [PASSED];
+  s.heads.main = "h2";
+  s.commits.h2 = { runs: [run("test (linux)", "failure")], statuses: [] };
+  await s.shipper.poll();
+  assert.equal(merges(s).length, 0, "a red head keeps the pause");
+  s.commits.h2.runs = [run("test (linux)", "success")];
+  await s.shipper.poll();
+  assert.equal(merges(s).length, 1);
+  assert.equal(s.store.getTicket("t-red")!.status, "base_red", "the failure ticket is still open");
+});
+
+test("the pause covers only that repo and branch", async () => {
+  const s = await opened();
+  redBase(s, { base: "develop" });
+  s.pr.statusCheckRollup = [PASSED];
+  await s.shipper.poll();
+  assert.equal(merges(s).length, 1, "a red develop doesn't hold main");
+  const o = await opened();
+  redBase(o, { repo: "/somewhere/else" });
+  o.pr.statusCheckRollup = [PASSED];
+  await o.shipper.poll();
+  assert.equal(merges(o).length, 1, "another repo isn't held");
+  const d = await opened();
+  redBase(d);
+  d.pr.baseRefName = "develop";
+  d.pr.statusCheckRollup = [PASSED];
+  await d.shipper.poll();
+  assert.equal(merges(d).length, 1, "a PR into develop isn't held by a red main");
+});

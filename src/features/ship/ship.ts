@@ -285,6 +285,14 @@ export function createShipper(deps: ShipDeps) {
     }
 
     if (view.isDraft || view.mergeable !== "MERGEABLE") return; // a draft is yours to hold
+    // CI failed on this base branch after a lab merge: hold the lab's own merges until it's green or the ticket is closed.
+    const red = pausedBy(t, view.baseRefName);
+    if (red) {
+      if (!watched(t).some((i) => i.meta.watch === "paused" && i.meta.failure === red)) {
+        note(t, `Merges into ${view.baseRefName} are paused: CI failed there after a lab merge (ticket ${red}).`, { watch: "paused", failure: red });
+      }
+      return;
+    }
     try {
       // Only the commit whose checks passed: a push in between fails it.
       await gh(["pr", "merge", t.prUrl!, "--merge", "--match-head-commit", sha]);
@@ -353,6 +361,7 @@ export function createShipper(deps: ShipDeps) {
       if (checks.state === "passed") {
         set("state = 'passed', last_error = NULL");
         note(t, `CI passed on ${row.base} after the merge (${short}).`, { watch: "base-ci", sha, outcome: "passed" });
+        clearPause(row.repo, row.base);
         return;
       }
       if (checks.state === "failed") {
@@ -389,6 +398,49 @@ export function createShipper(deps: ShipDeps) {
       : seen === "none" && !lastError ? `No CI ran on ${row.base} for the merge commit within ${minutes} minutes: the lab stopped watching.`
       : `CI on ${row.base} didn't finish within ${minutes} minutes: the lab stopped watching.`;
     note(t, lastError ? `${text} The last error reading GitHub: ${lastError}` : text, { watch: "base-ci", outcome: "gave_up" });
+  }
+
+  const CLOSED = new Set(["cancelled", "merged", "pr_closed"]);
+  type FailedRow = { ticket_id: string; repo: string; base: string; merge_sha: string | null; failure_ticket: string };
+
+  /** Failed, uncleared watch rows whose failure ticket is still open (R11, R13b). */
+  function openFailures(repo?: string, base?: string): FailedRow[] {
+    const rows = store.db.prepare("SELECT ticket_id, repo, base, merge_sha, failure_ticket FROM ship_base_watch WHERE state = 'failed' AND cleared_at IS NULL AND failure_ticket IS NOT NULL").all() as FailedRow[];
+    return rows.filter((r) => (repo === undefined || r.repo === repo) && (base === undefined || r.base === base)
+      && !CLOSED.has(store.getTicket(r.failure_ticket)?.status ?? "cancelled"));
+  }
+
+  /** The failure ticket holding merges into this ticket's repo and base branch, if any (not the ticket itself: its fix must land). */
+  function pausedBy(t: ShipTicket, base: string): string | undefined {
+    return openFailures(t.repo, base).find((r) => r.failure_ticket !== t.id)?.failure_ticket;
+  }
+
+  /** The base branch is green again: the pause ends (R13a). */
+  function clearPause(repo: string, base: string): void {
+    store.db.prepare("UPDATE ship_base_watch SET cleared_at = ? WHERE repo = ? AND base = ? AND cleared_at IS NULL").run(clock(), repo, base);
+  }
+
+  /** For each paused branch: a newer head commit whose checks all passed ends the pause (R13a). */
+  async function checkHeads(): Promise<void> {
+    const seen = new Set<string>();
+    for (const r of openFailures()) {
+      const key = `${r.repo}\n${r.base}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      try {
+        const o = githubOrigin(r.repo);
+        if (!o) continue;
+        const repoPath = `repos/${o.owner}/${o.name}`;
+        const gh = (args: string[]) => deps.gh(args, r.repo);
+        const head = (JSON.parse(await gh(["api", `${repoPath}/commits/${r.base}`])) as { sha: string }).sha;
+        const merges = store.db.prepare("SELECT merge_sha FROM ship_base_watch WHERE repo = ? AND base = ? AND state = 'failed' AND cleared_at IS NULL").all(r.repo, r.base) as { merge_sha: string | null }[];
+        if (merges.some((m) => m.merge_sha === head)) continue;
+        const checks = checksOf(commitChecks(JSON.parse(await gh(["api", `${repoPath}/commits/${head}/check-runs?per_page=100`])), JSON.parse(await gh(["api", `${repoPath}/commits/${head}/status?per_page=100`]))));
+        if (checks.state === "passed") clearPause(r.repo, r.base);
+      } catch (e) {
+        console.error(`Reading ${r.base} of ${r.repo}: ${message(e)}`);
+      }
+    }
   }
 
   /** Merge the PR's base branch into the ticket's: a clean merge is pushed, a conflict goes to the agent. */
@@ -515,6 +567,7 @@ export function createShipper(deps: ShipDeps) {
       try {
         const rows = store.db.prepare("SELECT * FROM ship_base_watch WHERE state = 'watching'").all() as BaseRow[];
         for (const row of rows) await watchBase(row).catch((e) => console.error(`Watching CI after the merge of ${row.pr_url}: ${message(e)}`));
+        if (openFailures().length) await checkHeads(); // nothing paused: no extra wait before the PRs
         for (const t of store.listTickets().filter((x) => x.status === "pr_open" || x.status === "pr_needs_you").map((x) => ticket(x.id)!).filter((x) => x.prUrl)) {
           await watch(t).catch((e) => console.error(`Watching ${t.prUrl}: ${message(e)}`)); // offline or gh logged out: next time
         }
