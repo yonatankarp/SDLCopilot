@@ -1,5 +1,5 @@
 import { $, api, duration, el, money, report, stylesheet } from "../core/dom.js";
-import { activityNow, registerItem, registerNow } from "../core/drawer.js";
+import { activityNow, registerHead, registerItem, registerNow } from "../core/drawer.js";
 import { blocks, sections } from "../core/doc.js";
 import { md } from "../core/markdown.js";
 import { state } from "../core/state.js";
@@ -8,8 +8,14 @@ import { state } from "../core/state.js";
 stylesheet("/css/features/gates.css");
 
 // A new ticket starts with the spec unless you untick it (the server's gates feature reads specFirst).
-$("new").querySelector(".dialog-foot").prepend(el("label", { title: "Agree on the requirements (what and why) before the implementation plan (how). Untick for small fixes." },
-  el("input", { type: "checkbox", name: "specFirst", checked: true, defaultChecked: true }), " Spec first"));
+const specFirst = el("label", { title: "Agree on the requirements (what and why) before the implementation plan (how). Untick for small fixes." },
+  el("input", { type: "checkbox", name: "specFirst", checked: true, defaultChecked: true }), " Spec first");
+$("new").querySelector(".dialog-foot").prepend(specFirst);
+// Off unless you tick it, for this ticket only: the spec and plan are approved without you, the agent decides instead of
+// asking, and a command outside the sandbox is denied. Failures still stop for you; a GitHub PR merges when green.
+specFirst.after(el("label", { title: "Run the whole pipeline without stopping for your approval: the spec and plan are approved for you, the agent decides instead of asking, and commands outside the sandbox are denied. Failures still stop for you." },
+  el("input", { type: "checkbox", name: "autoApprove", checked: false, defaultChecked: false }), " Auto-approve"));
+registerHead((t) => (t.autoApprove ? [el("span", { className: "pill tone-neutral", title: "This ticket runs without stopping for your approval" }, "Auto-approve")] : []));
 
 // The spec and the plan in History: always a record. Earlier versions are folded under a one-line summary.
 /** The plan's task list, with each item's check command: you approve the plan and the list together. */
@@ -117,8 +123,14 @@ registerItem("plan", renderDoc, { repeatsAssistant: true });
 // The plan check (step 09): approved the plan for you, or handed it to you with what it found.
 registerItem("plancheck", (it) => {
   if (it.meta.approved) return el("div", { className: "item plancheck pass" }, it.text);
-  const verdict = it.meta.passed ? "Plan check: passed" : "Plan check: needs you";
+  const verdict = it.meta.passed ? "Plan check: passed"
+    : it.meta.next === "revise" ? "Plan check: sent back to the planner"
+    : it.meta.next === "approve" ? "Plan check: problems remain, built anyway"
+    : "Plan check: needs you";
   return el("div", { className: `item plancheck ${it.meta.passed ? "pass" : "fail"}` }, el("strong", {}, verdict), md(it.text));
 });
+
+// Auto-approve's decisions: what it approved without you, and why.
+registerItem("auto", (it) => el("div", { className: "item plancheck pass" }, it.text));
 
 registerNow("plan_checking", activityNow("The plan check"));

@@ -323,6 +323,30 @@ test("Bug form without the spec: the answers are the request, and it goes straig
   await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 });
 });
 
+test("Auto-approve: off by default; ticked, the ticket goes to its PR without stopping for you", async ({ page }) => {
+  const title = unique("Auto");
+  let dialog = await openDialog(page);
+  const box = () => dialog.getByLabel("Auto-approve");
+  await expect(box()).not.toBeChecked();
+  await dialog.getByRole("button", { name: "Blank" }).click();
+  await dialog.getByLabel("Title", { exact: true }).fill(title);
+  await dialog.getByLabel("Intent").fill("add() subtracts.");
+  await box().check();
+  const [req] = await Promise.all([
+    page.waitForRequest((r) => r.url().endsWith("/api/tickets") && r.method() === "POST"),
+    dialog.getByRole("button", { name: "Create ticket" }).click(),
+  ]);
+  expect(req.postDataJSON().autoApprove).toBe(true);
+  await expect(page.locator("#drawer").getByText("Auto-approve", { exact: true })).toBeVisible();
+  // The spec, the plan (the fake check gives no verdict) and the build: no button pressed.
+  await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 });
+  await expect(page.locator("#items")).toContainText("Auto-approved the spec");
+  await expect(page.locator("#items")).toContainText("Auto-approve builds the plan as it is");
+  // The next ticket starts without it again.
+  dialog = await openDialog(page);
+  await expect(box()).not.toBeChecked();
+});
+
 test("from an issue: the Bug form is filled, the issue hears about it and gets the step's label", async ({ page }) => {
   const dialog = await openDialog(page);
   await dialog.getByRole("button", { name: "Start from an issue" }).click();

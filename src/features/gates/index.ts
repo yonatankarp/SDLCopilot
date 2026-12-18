@@ -25,6 +25,10 @@ export const PLAN_TOOLS = ["Read", "Glob", "Grep", "AskUserQuestion"];
 /** The plan check reads and reports: no questions (it decides for you, or hands the plan to you). */
 const CHECK_TOOLS = ["Read", "Glob", "Grep"];
 const strong = { tier: "strong", effort: "high" }; // a strong model decides what and how; a cheaper one builds
+/** Auto-approve: how many times a plan the check flags goes back to the planner before it's built anyway. */
+export const AUTO_PLAN_REVISIONS = 2;
+/** What the spec and plan phases of an auto-approved ticket are told: no one answers, so they decide. */
+export const AUTO_NOTE = `Nobody will answer questions on this ticket: it runs on auto-approve, and your document is approved without a person reading it. Where something is unclear or has real options, take the choice most consistent with the request and the code, and end the document with a "Decided without you" section listing each such choice in one line (or "none").`;
 
 /**
  * Steps 02 and 03c: a ticket starts with a spec (what and why) or a plan (how), read-only, and each waits for you.
@@ -54,7 +58,8 @@ export const gates = (): FeatureFactory => (core) => {
         const out = (msg.structured_output ?? {}) as Partial<SpecOutput>;
         const text = (typeof out.spec === "string" ? out.spec : msg.result).trim() || "(The agent returned no spec text.)";
         addItem(ticketId, { kind: "spec", text, meta });
-        setStatus(ticketId, "spec_review");
+        if (!run.ticket.autoApprove) return void setStatus(ticketId, "spec_review");
+        decide("spec", ticketId, true, "", undefined, { kind: "auto", text: "Auto-approved the spec: this ticket runs without you." });
       } else {
         // The run ends at the plan; approving starts the build in a new session, from the documents.
         const out = (msg.structured_output ?? {}) as Partial<PlanOutput>;
@@ -63,11 +68,12 @@ export const gates = (): FeatureFactory => (core) => {
         // After an approved spec, a fresh reader checks the plan against it instead of you (step 09). Not a plan
         // you sent back: whether your feedback landed is yours to judge. No spec: the plan is all you agree to.
         const spec = approvedSpec(ticketId);
-        const youSentBack = store.listItems(ticketId).some((i) => i.kind === "plan" && i.meta.state === "changes_requested");
+        const youSentBack = store.listItems(ticketId).some((i) => i.kind === "plan" && i.meta.state === "changes_requested" && !i.meta.auto);
         const check = spec && !youSentBack;
         const tasks = parseTasks(out.tasks);
         addItem(ticketId, { kind: "plan", text, meta: { state: check ? "checking" : "pending", checkCommand, tasks, costUsd: meta.costUsd, turns: meta.turns, ...run.model } });
-        if (!check) return void setStatus(ticketId, "plan_review");
+        if (!check && !run.ticket.autoApprove) return void setStatus(ticketId, "plan_review");
+        if (!check) return void decide("plan", ticketId, true, "", undefined, { kind: "auto", text: "Auto-approved the plan: this ticket runs without you, and with no approved spec there is nothing to check it against." });
         enqueue(ticketId, planCheckPrompt(spec.text, spec.note, text, checkCommand, tasks), { phase: "plancheck", label: "plan check" });
       }
     };
@@ -84,16 +90,31 @@ export const gates = (): FeatureFactory => (core) => {
     const ticketId = run.ticket.id;
     const meta = { costUsd: msg.total_cost_usd, turns: msg.num_turns, ...run.model };
     const out = msg.structured_output as Partial<PlanCheckOutput> | undefined;
+    const auto = run.ticket.autoApprove;
     if (typeof out?.summary !== "string" || !Array.isArray(out.criteria) || !Array.isArray(out.problems)) {
-      addItem(ticketId, { kind: "error", text: "The plan check returned no verdict, so the plan waits for you.", meta });
-      return toYou(ticketId);
+      if (!auto) {
+        addItem(ticketId, { kind: "error", text: "The plan check returned no verdict, so the plan waits for you.", meta });
+        return toYou(ticketId);
+      }
+      return void decide("plan", ticketId, true, "", undefined, { kind: "auto", text: "The plan check returned no verdict. Auto-approve builds the plan as it is." });
     }
     const check = { summary: out.summary, criteria: out.criteria, problems: out.problems };
     const passed = check.criteria.length > 0 && check.criteria.every((c) => c.covered) && !check.problems.length;
-    addItem(ticketId, { kind: "plancheck", text: renderPlanCheck(check), meta: { ...meta, passed, criteria: check.criteria, problems: check.problems } });
-    if (!passed) return toYou(ticketId);
-    setStatus(ticketId, "plan_review");
-    decide("plan", ticketId, true, "", undefined, "The plan check approved the plan: it covers every acceptance criterion.");
+    // Auto-approve: a flagged plan goes back to the planner with what the check found, a few times, then it's built.
+    const sentBack = store.listItems(ticketId).filter((i) => i.kind === "plan" && i.meta.auto && i.meta.state === "changes_requested").length;
+    const next = passed || !auto ? undefined : sentBack < AUTO_PLAN_REVISIONS ? "revise" : "approve";
+    const text = renderPlanCheck(check);
+    addItem(ticketId, { kind: "plancheck", text, meta: { ...meta, passed, criteria: check.criteria, problems: check.problems, ...(next && { next }) } });
+    if (next === "revise") {
+      const feedback = `A fresh reader checked the plan against the approved spec and found this:\n\n${text}`;
+      setDocState(ticketId, "plan", "changes_requested", feedback, { auto: true });
+      return void enqueue(ticketId, revisePrompt("plan", feedback), { resume: true });
+    }
+    if (!passed && !auto) return toYou(ticketId);
+    if (!auto) setStatus(ticketId, "plan_review"); // auto-approve never passes through Needs you (no notification, no issue label)
+    decide("plan", ticketId, true, "", undefined, passed
+      ? { kind: "plancheck", text: "The plan check approved the plan: it covers every acceptance criterion." }
+      : { kind: "auto", text: `Auto-approved the plan after ${sentBack} revisions: the plan check still found problems (above), and this ticket runs without you.` });
   }
 
   /** The plan waits for your review after all (the check flagged something, or failed). */
@@ -102,20 +123,23 @@ export const gates = (): FeatureFactory => (core) => {
     setStatus(ticketId, "plan_review");
   }
 
-  /** Your verdict on the spec or the plan (or the plan check's: `by` says so). False: it isn't waiting for one. */
-  function decide(kind: Doc, ticketId: string, approve: boolean, feedback: string, edited?: string, by?: string): boolean {
-    if (store.getTicket(ticketId)?.status !== `${kind}_review`) return false;
+  /** Your verdict on the spec or the plan, or one made without you (`by`: the plan check's, auto-approve's). False: it isn't waiting for one. */
+  function decide(kind: Doc, ticketId: string, approve: boolean, feedback: string, edited?: string, by?: { kind: string; text: string }): boolean {
+    const t = store.getTicket(ticketId);
+    // Waiting for a verdict; or approved without you on an auto-approve ticket, which never waits.
+    if (t?.status !== `${kind}_review` && !(by && t?.autoApprove)) return false;
     if (!approve) {
       setDocState(ticketId, kind, "changes_requested", feedback);
       addItem(ticketId, { kind: "user", text: feedback, meta: {} });
       enqueue(ticketId, revisePrompt(kind, feedback), { resume: true, byYou: true });
       return true;
     }
-    const approved = by ?? (feedback ? `Approved the ${kind}.\n\n${feedback}` : `Approved the ${kind}.`);
+    const approved = feedback ? `Approved the ${kind}.\n\n${feedback}` : `Approved the ${kind}.`;
+    const note = by ? { kind: by.kind, text: by.text, meta: { approved: true } } : { kind: "user", text: approved, meta: {} };
     if (kind === "spec") {
       setDocState(ticketId, "spec", "approved", feedback);
       store.updateTicket(ticketId, { phase: "plan" });
-      addItem(ticketId, { kind: "user", text: approved, meta: {} });
+      addItem(ticketId, note);
       milestone(ticketId, "spec approved");
       enqueue(ticketId, planFromSpecPrompt(feedback), { resume: true, byYou: !by });
     } else {
@@ -124,7 +148,7 @@ export const gates = (): FeatureFactory => (core) => {
       setDocState(ticketId, "plan", "approved", feedback, { checkCommand });
       store.updateTicket(ticketId, { phase: "build" });
       store.db.prepare("UPDATE tickets SET check_command = ? WHERE id = ?").run(checkCommand, ticketId);
-      addItem(ticketId, by ? { kind: "plancheck", text: by, meta: { approved: true } } : { kind: "user", text: approved, meta: {} });
+      addItem(ticketId, note);
       milestone(ticketId, "plan approved");
       const h = handoff(store, ticketId);
       const branch = store.getTicket(ticketId)!.branch;
@@ -157,6 +181,8 @@ export const gates = (): FeatureFactory => (core) => {
         running: "plan_checking", failed: "plan_review", onSuccess: planChecked,
       },
     ],
+    // Auto-approve: the spec and plan decide what they'd have asked (the tool is gone: the runner drops it).
+    session: (r) => (r.ticket.autoApprove && (r.phase.name === "spec" || r.phase.name === "plan") ? { instructions: AUTO_NOTE } : undefined),
     // Requirements first unless you untick it (small fixes): then the plan.
     begin: (_ticket, { prompt, body }) => (body.specFirst !== false ? { phase: "spec", prompt: specPrompt(prompt) } : { phase: "plan", prompt: planPrompt(prompt) }),
     routes: approvalRoutes(core, decide),
@@ -197,7 +223,8 @@ export function renderDoc(t: Ticket, items: Item[], kind: "spec" | "plan"): stri
   if (tasks.length) out.push("", "## Task list", "", renderTasks(tasks));
   // Who approved the plan: the plan check's verdict, when it had one (step 09).
   const check = kind === "plan" ? items.findLast((i) => i.kind === "plancheck" && !i.meta.approved) : undefined;
-  if (check) out.push("", `## Plan check: ${check.meta.passed ? "passed, approved without you" : "handed to you"}`, "", check.text);
+  const verdict = check?.meta.passed ? "passed, approved without you" : check?.meta.next === "approve" ? "problems remain, built anyway (auto-approve)" : check?.meta.next === "revise" ? "sent back to the planner (auto-approve)" : "handed to you";
+  if (check) out.push("", `## Plan check: ${verdict}`, "", check.text);
   if (plans.length > 1) {
     out.push("", "## Earlier versions", "");
     plans.slice(0, -1).forEach((p, i) => {
