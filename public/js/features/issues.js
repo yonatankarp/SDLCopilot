@@ -1,5 +1,7 @@
-import { $, api, el, report, stylesheet } from "../core/dom.js";
+import { $, api, el, loadFailed, loading, report, stylesheet } from "../core/dom.js";
+import { registerSection, renderBoard } from "../core/board.js";
 import { registerHead } from "../core/drawer.js";
+import { repoName, state } from "../core/state.js";
 
 // Issues: for a repo on GitHub, the new-ticket dialog offers its open issues. Picking one fills the request with
 // the issue as the server renders it (you can still edit it), and the ticket is linked: the server comments on
@@ -15,7 +17,8 @@ const list = el("div", { id: "issue-list", ariaLabel: "Open issues", hidden: tru
 list.setAttribute("role", "group");
 const issue = el("input", { type: "hidden", name: "issue" });
 issue.dataset.option = ""; // sent with the ticket (forms.js)
-const row = el("div", { id: "issue-row", hidden: true }, link, chip, issue, list);
+const note = el("span"); // loading, or what failed
+const row = el("div", { id: "issue-row", hidden: true }, link, chip, note, issue, list);
 $("repo-row").after(row);
 let issues = [];
 let pick = 0; // the latest issue pick; one that isn't, when its issue arrives, was taken back (another form, repo, reset, issue)
@@ -26,19 +29,23 @@ function unlink() {
   chip.hidden = true;
   link.hidden = false;
   list.hidden = true;
+  note.replaceChildren(); // what it was loading or failing on is no longer asked for
 }
 
 async function load() {
   const repo = f.repo.value;
-  row.hidden = true;
   list.hidden = true;
   list.replaceChildren(); // another repo's issue number must not go with the ticket, even while this one loads
   issues = [];
-  if (!repo) return unlink();
+  if (!repo) return (row.hidden = true), unlink();
+  link.hidden = true;
+  note.replaceChildren(loading("Looking for open issues…"));
+  row.hidden = false;
   try {
     const { github, issues: open } = await api("GET", `/api/issues?repo=${encodeURIComponent(repo)}`);
     if (f.repo.value !== repo) return; // the repo changed meanwhile: that change unlinked and reloads
-    if (!github) return unlink(); // not on GitHub: no row, so no hidden link either
+    note.replaceChildren();
+    if (!github) return (row.hidden = true), unlink(); // not on GitHub: no row, so no hidden link either
     issues = open;
     list.replaceChildren(...issues.map((i) => {
       const b = el("button", { type: "button" }, `#${i.number} ${i.title}`);
@@ -51,8 +58,10 @@ async function load() {
     chip.hidden = !issue.value;
     row.hidden = false;
   } catch (err) {
-    unlink(); // the row stays hidden, so a link from before must not go with the ticket
-    report(err);
+    if (f.repo.value !== repo) return;
+    unlink(); // a link from before must not go with the ticket
+    link.hidden = true;
+    note.replaceChildren(loadFailed("the issues", err));
   }
 }
 
@@ -69,15 +78,21 @@ list.addEventListener("keydown", (e) => {
   link.focus();
 });
 
-list.addEventListener("click", async (e) => {
+list.addEventListener("click", (e) => {
   const button = e.target.closest("button");
   if (!button) return;
-  const n = button.dataset.number;
-  list.hidden = true;
+  list.hidden = true; // the link stays: another issue can still be picked while this one loads
+  pickIssue(button.dataset.number);
+});
+
+/** Links issue n of the dialog's repo and fills the dialog from it. */
+async function pickIssue(n) {
   const mine = ++pick;
+  note.replaceChildren(loading(`Loading #${n}…`));
   try {
     const found = await api("GET", `/api/issues/${n}?repo=${encodeURIComponent(f.repo.value)}`);
     if (mine !== pick) return; // taken back meanwhile
+    note.replaceChildren();
     issue.value = n;
     label.textContent = `From #${n} ${found.title}`;
     chip.hidden = false;
@@ -88,9 +103,9 @@ list.addEventListener("click", async (e) => {
   } catch (err) {
     if (mine !== pick) return;
     unlink();
-    report(err);
+    note.replaceChildren(loadFailed(`#${n}`, err));
   }
-});
+}
 
 unlinkButton.onclick = () => {
   unlink();
@@ -108,3 +123,61 @@ f.addEventListener("reset", unlink);
 
 // The drawer links the ticket's issue.
 registerHead((t) => (t.issue ? [el("a", { href: t.issue.url, target: "_blank", rel: "noopener noreferrer", title: "The issue this ticket came from" }, `${t.issue.repo}#${t.issue.number} ↗`)] : []));
+
+// The backlog: the open issues of the repos you have tickets in, less those a ticket came from. Read from GitHub when
+// those repos change and each time you open it; nothing is stored or posted until you press Start.
+let backlog = { key: null, loading: false, issues: [] };
+let showBacklog = false;
+
+async function loadBacklog(force = false) {
+  const repos = [...new Set([...state.tickets.values()].map((t) => t.repo))].sort();
+  const key = repos.join("\n");
+  if (backlog.loading || (!force && key === backlog.key)) return;
+  backlog.loading = true;
+  const answers = await Promise.all(repos.map((repo) =>
+    api("GET", `/api/issues?repo=${encodeURIComponent(repo)}`).then((d) => ({ repo, ...d }), (err) => (console.error(err), null))));
+  const seen = new Set();
+  const found = [];
+  for (const a of answers) {
+    if (!a?.github || seen.has(a.github)) continue; // not on GitHub; or a second checkout of one GitHub repo: its issues once
+    seen.add(a.github);
+    found.push(...a.issues.map((i) => ({ ...i, repo: a.repo, github: a.github })));
+  }
+  backlog = { key, loading: false, issues: found };
+  renderBoard();
+}
+
+/** Opens the new-ticket dialog on the issue's repo, with the issue picked: you still read it before Create ticket. */
+async function startFrom(i) {
+  if (![...f.repo.options].some((o) => o.value === i.repo)) return report(new Error(`${repoName(i.repo)} isn't one of the repos you can pick`));
+  if (f.repo.value !== i.repo) {
+    // The new repo's forms first: arriving after the issue, they would replace what it filled in.
+    const loaded = new Promise((done) => f.addEventListener("forms", done, { once: true }));
+    f.repo.value = i.repo;
+    f.repo.dispatchEvent(new Event("change", { bubbles: true }));
+    await loaded;
+  }
+  $("new-open").click();
+  await pickIssue(String(i.number));
+}
+
+function backlogRow(i) {
+  const start = el("button", { type: "button", className: "action" }, "Start");
+  start.onclick = () => startFrom(i);
+  const name = el("a", { className: "row-title", href: `https://github.com/${i.github}/issues/${i.number}`, target: "_blank", rel: "noopener noreferrer" }, `#${i.number} ${i.title}`);
+  return el("div", { className: "row backlog" }, name, el("div", { className: "line" }, [repoName(i.repo), ...i.labels].join(" · ")), start);
+}
+
+registerSection(({ only }) => {
+  void loadBacklog();
+  const taken = new Set([...state.tickets.values()].filter((t) => t.issue).map((t) => `${t.issue.repo}#${t.issue.number}`));
+  const open = backlog.issues.filter((i) => (!only || i.repo === only) && !taken.has(`${i.github}#${i.number}`));
+  if (!open.length) return null;
+  const toggle = el("button", { type: "button", className: "link", ariaExpanded: String(showBacklog) }, `${open.length} open issue${open.length === 1 ? "" : "s"}`);
+  toggle.onclick = () => {
+    showBacklog = !showBacklog;
+    if (showBacklog) void loadBacklog(true); // closed on GitHub since: gone when it answers
+    renderBoard();
+  };
+  return el("section", { className: "inbox-section", ariaLabel: "Backlog" }, el("h2", {}, "Backlog", toggle), ...(showBacklog ? open.map(backlogRow) : []));
+});

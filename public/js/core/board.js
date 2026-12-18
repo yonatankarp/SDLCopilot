@@ -20,6 +20,10 @@ export const ago = (ts) => {
 const SECTIONS = { "Needs you": "needs", Queued: "working", Running: "working", "In review": "github", Done: "done", Stopped: "stopped" };
 const sectionOf = (t) => SECTIONS[status(t).column];
 
+// Sections a feature adds at the end (issues: the backlog). render({ only }) returns a section or null.
+const extra = [];
+export const registerSection = (render) => extra.push(render);
+
 let showAll = false;
 let showStopped = false;
 
@@ -52,7 +56,8 @@ function renderHeader() {
   };
   $("repo-filter").replaceChildren(segment("", "All"), ...repos.map((r) => segment(r, repoName(r))));
   const running = all.filter((t) => status(t).column === "Running").length;
-  $("today").textContent = `${running} running · ${money(state.spentToday)} today`;
+  const spent = state.spentToday === null ? "loading today's cost…" : state.spentToday === undefined ? "today's cost unavailable" : `${money(state.spentToday)} today`;
+  $("today").textContent = `${running} running · ${spent}`;
 }
 
 /** A ticket's row: title (the keyboard target), its line, and extras. The row itself opens the ticket on click. */
@@ -156,6 +161,7 @@ export function renderBoard() {
     const stopped = finished.filter((t) => sectionOf(t) === "stopped");
     if (done.length) sections.push(doneSection(done));
     if (stopped.length) sections.push(stoppedSection(stopped));
+    sections.push(...extra.map((render) => render({ only })).filter(Boolean));
   }
   $("board").replaceChildren(...sections);
   updateTitle(); // all repos, whatever the filter shows
@@ -171,6 +177,7 @@ export async function loadSpend() {
     renderHeader();
   } catch (err) {
     console.error(err);
+    if (state.spentToday === null) (state.spentToday = undefined), renderHeader(); // a later minute tries again
   } finally {
     spendLoading = false;
   }

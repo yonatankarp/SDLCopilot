@@ -15,6 +15,7 @@ Always: it is the front door.
 - **On GitHub:** tickets with an open PR, with the PR number and its state.
 - **Done this week:** merged tickets since Monday as chips (title and cost); "Show all" reveals those past the first 8.
 - **N stopped:** failed, interrupted, cancelled and PR-closed tickets this week, kept apart from done; click to show them.
+- **Backlog · N open issues:** the open GitHub issues of the repos you have tickets in, except those a ticket came from; click to show them ([Starting from a GitHub issue](github-issues.md)).
 - Empty sections are hidden, except Needs you ("Nothing needs you").
 - **Header:** a repository filter (remembered across reloads) and "N running · $X today" (all repositories, spend since midnight).
 - **Ticket drawer:** click a card. The Conversation tab reads like a chat: the agent's work and your approvals in time order, then what is happening now, last (the spec or question waiting for you, with its buttons pinned below). It opens scrolled to that end; a Changes section shows the diff; the Debug tab shows the record of runs ([Debug tab](debug.md)). A follow-up box resumes the session once the run stops.

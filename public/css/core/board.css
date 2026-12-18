@@ -15,6 +15,7 @@ header #repo-filter { margin-left: var(--space-3); }
 #board { flex: 1; min-height: 0; overflow: auto; padding: var(--space-4) var(--space-5) var(--space-5); }
 #board > * { max-width: 920px; margin: 0 auto var(--space-5); }
 #board > .calm { padding: var(--space-5) 0; text-align: center; }
+#board > :is(.loading, .load-failed) { justify-content: center; padding: var(--space-5) 0; text-align: center; }
 .inbox-section h2 { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-2); font-size: var(--text-md); font-weight: 600; color: var(--label-2); }
 .count { min-width: 20px; padding: 0 6px; border-radius: var(--r-pill); background: var(--fill); font-size: var(--text-xs); text-align: center; color: var(--label); }
 .count.tone-attention, .count.tone-danger { background: var(--tone); color: var(--on-tone); }

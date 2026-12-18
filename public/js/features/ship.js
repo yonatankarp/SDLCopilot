@@ -1,4 +1,4 @@
-import { api, el, report, stylesheet, $ } from "../core/dom.js";
+import { api, el, loadFailed, loading, report, stylesheet, $ } from "../core/dom.js";
 import { activityNow, costLine, focusReply, registerHead, registerItem, registerNow, select } from "../core/drawer.js";
 import { ago } from "../core/board.js";
 import { md } from "../core/markdown.js";
@@ -18,13 +18,13 @@ registerItem("ship", (it) => el("div", { className: "item ship" }, it.text, ...(
 
 async function openDiff() {
   const box = $("diff-dialog").querySelector("pre");
-  box.textContent = "Loading…";
+  box.replaceChildren(loading("Loading the diff…"));
   $("diff-dialog").showModal();
   try {
     const { diff } = await api("GET", `/api/tickets/${state.selectedId}/diff`);
     box.replaceChildren(...(diff ? diff.split("\n").map((l) => el("span", { className: /^\+(?!\+\+)/.test(l) ? "add" : /^-(?!--)/.test(l) ? "del" : /^@@/.test(l) ? "hunk" : "" }, l + "\n")) : ["No changes."]));
   } catch (err) {
-    box.textContent = err.message;
+    box.replaceChildren(loadFailed("the diff", err));
   }
 }
 
