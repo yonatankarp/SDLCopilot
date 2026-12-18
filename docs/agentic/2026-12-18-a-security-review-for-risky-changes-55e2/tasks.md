@@ -1,12 +1,12 @@
 # Tasks: A security review for risky changes
 
-Progress: 2 of 4 done
+Progress: 3 of 4 done
 
 | # | Item | Status | Commit | Check |
 |---|---|---|---|---|
 | 1 | Security patterns and prompts (pure) | done | 3ec2b23 | passed |
 | 2 | General review reports security relevance | done | 22d4638 | passed |
-| 3 | Security feature, wiring and integration tests | in progress | - | - |
+| 3 | Security feature, wiring and integration tests | done | 543de17 | passed |
 | 4 | Show security items in the UI | pending | - | - |
 
 ## Notes
@@ -27,3 +27,7 @@ The general review now reports whether a change is security-relevant, and its fi
 ## Decided without you
 - `keep` is typed to return `Record<string, number>`. The inferred type didn't fit the job's counters type.
 - I added `REVIEW_SCHEMA` to the test file's imports.
+
+### Item 3: Security feature, wiring and integration tests
+
+That notification is about my first test run, the one that hung on the old version of the cancel test. The system stopped it at its time limit. I replaced that test and re-ran the file: all 16 tests pass and `tsc` is clean, so I'm not restarting the old command.
