@@ -15,11 +15,13 @@ test("listIssues: one GraphQL query; open GitHub links and body references, with
     assert.deepEqual(args.slice(0, 2), ["api", "graphql"]);
     assert.ok(args.includes("owner=o") && args.includes("name=r"));
     return JSON.stringify({ data: { repository: { issues: { nodes: [{
-      number: 7, title: "T", body: "Blocked by #2 and #7", createdAt: "2026-01-01T00:00:00Z", author: { login: "ana" }, labels: { nodes: [{ name: "bug" }] },
+      number: 7, title: "T", body: "Blocked by #2 and #7", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-02T00:00:00Z", author: { login: "ana" }, labels: { nodes: [{ name: "bug" }] },
       blockedBy: { nodes: [{ number: 2, state: "OPEN", repository: { nameWithOwner: "o/r" } }, { number: 1, state: "CLOSED", repository: { nameWithOwner: "o/r" } }, { number: 9, state: "OPEN", repository: { nameWithOwner: "x/y" } }] },
     }] } } } });
   };
-  assert.deepEqual(await listIssues(gh, "o/r", "/r"), [{ number: 7, title: "T", author: "ana", labels: ["bug"], createdAt: "2026-01-01T00:00:00Z", blockedBy: ["o/r#2", "x/y#9"] }]);
+  assert.deepEqual(await listIssues(gh, "o/r", "/r"), [{
+    number: 7, title: "T", author: "ana", labels: ["bug"], createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-02T00:00:00Z", body: "Blocked by #2 and #7", blockedBy: ["o/r#2", "x/y#9"],
+  }]);
 });
 
 const issue = (n: number, blockedBy: number[] = [], extra: { labels?: string[]; createdAt?: string } = {}) =>

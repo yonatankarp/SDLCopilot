@@ -17,15 +17,17 @@ export interface Issue extends IssueSummary {
   comments: { author: string; association: string; body: string }[];
 }
 
-/** A backlog issue: when it was opened, and the open issues it waits for, as "owner/name#n". */
+/** A backlog issue: when it was opened and last changed, its body, and the open issues it waits for, as "owner/name#n". */
 export interface BacklogIssue extends IssueSummary {
   createdAt: string;
+  updatedAt: string;
+  body: string;
   blockedBy: string[];
 }
 
 const BACKLOG_QUERY = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {
   issues(states: OPEN, first: 100, orderBy: { field: CREATED_AT, direction: DESC }) { nodes {
-    number title body createdAt author { login } labels(first: 20) { nodes { name } }
+    number title body createdAt updatedAt author { login } labels(first: 20) { nodes { name } }
     blockedBy(first: 50) { nodes { number state repository { nameWithOwner } } }
   } } } }`;
 
@@ -37,7 +39,8 @@ export async function listIssues(gh: Gh, repo: string, cwd: string): Promise<Bac
     const linked = (i.blockedBy?.nodes ?? []).filter((b: any) => b.state === "OPEN").map((b: any) => `${b.repository.nameWithOwner}#${b.number}`);
     const self = `${repo}#${i.number}`;
     return {
-      number: i.number, title: i.title, author: i.author?.login ?? "", labels: (i.labels?.nodes ?? []).map((l: any) => l.name), createdAt: i.createdAt,
+      number: i.number, title: i.title, author: i.author?.login ?? "", labels: (i.labels?.nodes ?? []).map((l: any) => l.name),
+      createdAt: i.createdAt, updatedAt: i.updatedAt, body: i.body ?? "",
       blockedBy: [...new Set([...linked, ...bodyBlockers(repo, i.body ?? "")])].filter((b) => b !== self),
     };
   });

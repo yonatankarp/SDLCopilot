@@ -1,11 +1,13 @@
 import { PRODUCT_NAME } from "../../core/product.ts";
 import type { FeatureFactory } from "../../core/feature.ts";
 import { type Gh, githubOrigin } from "../../core/git.ts";
-import { HttpError, type Route } from "../../core/http.ts";
+import { HttpError, readJson, type Route } from "../../core/http.ts";
+import type { QueryFn } from "../../core/runner.ts";
 import type { StatusInfo } from "../../core/statuses.ts";
 import type { Ticket } from "../../core/store.ts";
 import { formSections, getIssue, listIssues, renderIssue } from "./github.ts";
 import { prefillFrom, type PrefillForm } from "./prefill.ts";
+import { fingerprint, type Link as Suggestion, SUGGEST_SCHEMA, type SuggestIssue, suggestPrompt, validLinks } from "./suggest.ts";
 
 /** The step a status shows on the issue, as a label; null: none (merged, the issue is closed). */
 export function labelFor(status: string, info: StatusInfo | undefined, phase: string): string | null {
@@ -27,6 +29,8 @@ export interface IssueSettings {
   gh: Gh;
   /** Is this a repo the lab offers (the tickets feature's rule)? Issues are only read for those. */
   allowed: (repo: string) => boolean;
+  /** For the backlog's suggested dependencies; without it there are none. */
+  query?: QueryFn;
 }
 
 interface Link {
@@ -40,7 +44,7 @@ interface Link {
  * gh (the agent gets text, not tracker tools), comments when the ticket starts and when its PR opens, and the PR
  * says "Closes" so GitHub closes the issue on merge.
  */
-export const issues = ({ gh, allowed }: IssueSettings): FeatureFactory => (core) => {
+export const issues = ({ gh, allowed, query }: IssueSettings): FeatureFactory => (core) => {
   const { store } = core;
   const linkOf = (ticketId: string): Link | undefined => {
     const r = store.db.prepare("SELECT repo, number, url FROM ticket_issues WHERE ticket_id = ?").get(ticketId) as Link | undefined;
@@ -83,6 +87,54 @@ export const issues = ({ gh, allowed }: IssueSettings): FeatureFactory => (core)
     queues.set(t.id, p);
   };
 
+  // Suggested dependencies (#126): one model call over the backlog proposes links the issues don't state. Each waits
+  // for you: accepted, it orders the backlog like a GitHub link (in this lab only); dismissed, it isn't proposed again.
+  const accepted = () => store.db.prepare("SELECT issue_key, blocker_key FROM issue_links WHERE state = 'accepted'").all() as { issue_key: string; blocker_key: string }[];
+  const pending = (): Suggestion[] => store.db.prepare("SELECT issue_key AS issue, blocker_key AS blockedBy, reason FROM issue_links WHERE state = 'pending' ORDER BY rowid").all().map((r) => ({ ...r })) as unknown as Suggestion[];
+  const githubRepos = (repos: unknown): { name: string; cwd: string }[] => {
+    const out = new Map<string, string>();
+    for (const repo of Array.isArray(repos) ? repos : []) {
+      const o = typeof repo === "string" && allowed(repo) ? githubOrigin(repo) : null;
+      if (o && !out.has(`${o.owner}/${o.name}`)) out.set(`${o.owner}/${o.name}`, repo);
+    }
+    return [...out].map(([name, cwd]) => ({ name, cwd }));
+  };
+  let running: Promise<{ links: Suggestion[]; costUsd: number }> | null = null;
+  async function suggest(repos: unknown): Promise<{ links: Suggestion[]; costUsd: number }> {
+    if (!query) throw new HttpError(501, "Suggestions need the agent, which this server doesn't have");
+    const lists = await Promise.all(githubRepos(repos).map(({ name, cwd }) => listIssues(gh, name, cwd).then((l) => l.map((i): SuggestIssue => ({ ...i, key: `${name}#${i.number}`.toLowerCase() })))));
+    const backlog = lists.flat();
+    const fp = fingerprint(backlog);
+    const last = store.db.prepare("SELECT fingerprint FROM issue_suggest_runs").get() as { fingerprint: string } | undefined;
+    if (backlog.length < 2 || last?.fingerprint === fp) return { links: pending(), costUsd: 0 }; // nothing changed since: no new call
+    for (const a of accepted()) backlog.find((i) => i.key === a.issue_key)?.blockedBy.push(a.blocker_key);
+    // shortcut: the balanced tier with no phase of its own (a phase would add a picker to every ticket); add one if it needs its own setting.
+    const options = { model: core.models.tiers.balanced, effort: "medium", tools: [], maxTurns: 2, outputFormat: { type: "json_schema", schema: SUGGEST_SCHEMA }, settingSources: [] } as never;
+    let got: { out: any; cost: number } | undefined;
+    for await (const msg of query({ prompt: suggestPrompt(backlog), options })) {
+      if (msg.type !== "result") continue;
+      if (msg.subtype !== "success") throw new Error(`the model ended with ${msg.subtype}`);
+      got = { out: msg.structured_output, cost: msg.total_cost_usd ?? 0 };
+    }
+    if (!got) throw new Error("the model returned no result");
+    // Its cost counts in today's spend, under an id no ticket has.
+    if (got.cost > 0) store.db.prepare("INSERT INTO cost_log VALUES (?, ?, ?)").run("issues:suggest", got.cost, Date.now());
+    const decided = new Set((store.db.prepare("SELECT issue_key, blocker_key FROM issue_links WHERE state != 'pending'").all() as { issue_key: string; blocker_key: string }[]).map((r) => `${r.issue_key} ${r.blocker_key}`));
+    const links = validLinks(got.out?.links, backlog, decided);
+    store.db.exec("BEGIN");
+    try {
+      store.db.prepare("DELETE FROM issue_links WHERE state = 'pending'").run(); // the last run's, made from an older backlog
+      for (const l of links) store.db.prepare("INSERT INTO issue_links (issue_key, blocker_key, reason, state) VALUES (?, ?, ?, 'pending')").run(l.issue, l.blockedBy, l.reason);
+      store.db.prepare("DELETE FROM issue_suggest_runs").run();
+      store.db.prepare("INSERT INTO issue_suggest_runs VALUES (?)").run(fp);
+      store.db.exec("COMMIT");
+    } catch (e) {
+      store.db.exec("ROLLBACK");
+      throw e;
+    }
+    return { links, costUsd: got.cost };
+  }
+
   const routes: Route[] = [
     {
       method: "GET",
@@ -92,7 +144,31 @@ export const issues = ({ gh, allowed }: IssueSettings): FeatureFactory => (core)
         const o = allowed(repo) ? githubOrigin(repo) : null;
         if (!o) return { github: null, issues: [] }; // not on GitHub: the dialog shows no picker
         const name = `${o.owner}/${o.name}`;
-        return { github: name, issues: await listIssues(gh, name, repo) };
+        const extra = new Map<string, string[]>();
+        for (const a of accepted()) extra.set(a.issue_key, [...(extra.get(a.issue_key) ?? []), a.blocker_key]);
+        const list = (await listIssues(gh, name, repo)).map(({ body, ...i }) => ({ ...i, blockedBy: [...i.blockedBy, ...(extra.get(`${name}#${i.number}`.toLowerCase()) ?? [])] }));
+        return { github: name, issues: list };
+      },
+    },
+    { method: "GET", path: "/api/issues/suggestions", handle: () => ({ links: pending(), available: !!query }) },
+    {
+      method: "POST",
+      path: "/api/issues/suggestions",
+      handle: async ({ req }) => {
+        const { repos } = await readJson(req);
+        // One run at a time: a second click while it runs gets the same answer.
+        running ??= suggest(repos).finally(() => (running = null));
+        return running;
+      },
+    },
+    {
+      method: "POST",
+      path: "/api/issues/suggestions/decide",
+      handle: async ({ req }) => {
+        const { issue, blockedBy, accept } = await readJson(req);
+        const r = store.db.prepare("UPDATE issue_links SET state = ? WHERE issue_key = ? AND blocker_key = ? AND state = 'pending'").run(accept === true ? "accepted" : "dismissed", String(issue), String(blockedBy));
+        if (!r.changes) throw new HttpError(404, "No such suggestion waiting for a decision");
+        return { links: pending() };
       },
     },
     {
@@ -118,7 +194,13 @@ export const issues = ({ gh, allowed }: IssueSettings): FeatureFactory => (core)
   return {
     name: "issues",
     // label: the agent label the issue has now
-    migrations: ["CREATE TABLE ticket_issues (ticket_id TEXT PRIMARY KEY, repo TEXT NOT NULL, number INTEGER NOT NULL, url TEXT NOT NULL, label TEXT)"],
+    migrations: [
+      "CREATE TABLE ticket_issues (ticket_id TEXT PRIMARY KEY, repo TEXT NOT NULL, number INTEGER NOT NULL, url TEXT NOT NULL, label TEXT)",
+      // Suggested dependencies: "owner/name#n" keys in lower case; state pending, accepted or dismissed. The runs table
+      // holds what the last run was made from.
+      `CREATE TABLE issue_links (issue_key TEXT NOT NULL, blocker_key TEXT NOT NULL, reason TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY (issue_key, blocker_key));
+       CREATE TABLE issue_suggest_runs (fingerprint TEXT NOT NULL);`,
+    ],
     routes,
     fields: (t) => ({ issue: linkOf(t.id) ?? null }),
     on: {

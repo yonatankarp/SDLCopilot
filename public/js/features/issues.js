@@ -1,4 +1,4 @@
-import { $, api, el, loadFailed, loading, report, stylesheet } from "../core/dom.js";
+import { $, api, el, loadFailed, loading, money, report, stylesheet } from "../core/dom.js";
 import { registerSection, renderBoard } from "../core/board.js";
 import { registerHead } from "../core/drawer.js";
 import { repoName, state } from "../core/state.js";
@@ -150,6 +150,59 @@ async function loadBacklog(force = false) {
   renderBoard();
 }
 
+// Suggested dependencies: the agent reads the backlog and proposes links it doesn't state; each waits for Accept or
+// Dismiss. An accepted one orders the backlog in this lab (GitHub's issue isn't changed).
+let suggested = { available: false, links: [], busy: false, note: "" };
+
+async function loadSuggestions() {
+  try {
+    const { links, available } = await api("GET", "/api/issues/suggestions");
+    suggested = { ...suggested, links, available };
+  } catch (err) {
+    console.error(err);
+  }
+  renderBoard();
+}
+
+async function suggest() {
+  suggested = { ...suggested, busy: true, note: "" };
+  renderBoard();
+  try {
+    const repos = [...new Set(backlog.issues.map((i) => i.repo))];
+    const { links, costUsd } = await api("POST", "/api/issues/suggestions", { repos });
+    const n = links.length;
+    suggested = { ...suggested, links, note: `${n ? `${n} suggestion${n === 1 ? "" : "s"}` : "No new dependencies found"}${costUsd ? ` · ${money(costUsd)}` : " · nothing changed since the last run"}` };
+  } catch (err) {
+    suggested = { ...suggested, note: `Couldn't suggest: ${err.message}` };
+  }
+  suggested.busy = false;
+  renderBoard();
+}
+
+async function decide(link, accept) {
+  try {
+    const { links } = await api("POST", "/api/issues/suggestions/decide", { ...link, accept });
+    suggested = { ...suggested, links };
+    if (accept) await loadBacklog(true); // it orders the backlog now
+    renderBoard();
+  } catch (err) {
+    report(err);
+  }
+}
+
+function suggestionRow(link) {
+  const issue = backlog.issues.find((i) => i.key === link.issue);
+  const ref = (key) => (issue ? refText(issue, key) : key);
+  const accept = el("button", { type: "button", className: "action" }, "Accept");
+  accept.onclick = () => decide(link, true);
+  const dismiss = el("button", { type: "button", className: "link-button" }, "Dismiss");
+  dismiss.onclick = () => decide(link, false);
+  return el("div", { className: "row backlog suggestion" },
+    el("div", { className: "row-title" }, `${ref(link.issue)} waits on ${ref(link.blockedBy)}`),
+    el("div", { className: "line" }, link.reason),
+    el("div", { className: "action" }, dismiss, accept));
+}
+
 /** Opens the new-ticket dialog on the issue's repo, with the issue picked: you still read it before Create ticket. */
 async function startFrom(i) {
   if (![...f.repo.options].some((o) => o.value === i.repo)) return report(new Error(`${repoName(i.repo)} isn't one of the repos you can pick`));
@@ -180,8 +233,10 @@ function backlogRow(i, anyBlocked) {
   return el("div", { className: "row backlog" }, name, el("div", { className: "line" }, ...deps, [repoName(i.repo), ...i.labels].join(" · ")), start);
 }
 
+let suggestionsAsked = false;
 registerSection(({ only }) => {
   void loadBacklog();
+  if (!suggestionsAsked) (suggestionsAsked = true), void loadSuggestions();
   const taken = new Set([...state.tickets.values()].filter((t) => t.issue).map((t) => `${t.issue.repo}#${t.issue.number}`));
   const open = backlog.issues.filter((i) => (!only || i.repo === only) && !taken.has(`${i.github}#${i.number}`));
   if (!open.length) return null;
@@ -191,5 +246,18 @@ registerSection(({ only }) => {
     if (showBacklog) void loadBacklog(true); // closed on GitHub since: gone when it answers
     renderBoard();
   };
-  return el("section", { className: "inbox-section", ariaLabel: "Backlog" }, el("h2", {}, "Backlog", toggle), ...(showBacklog ? open.map((i) => backlogRow(i, open.some((o) => o.blockers.length))) : []));
+  if (!showBacklog) return el("section", { className: "inbox-section", ariaLabel: "Backlog" }, el("h2", {}, "Backlog", toggle));
+  // Suggestions between issues still in the backlog (one closed since drops out).
+  const keys = new Set(backlog.issues.map((i) => i.key));
+  const links = suggested.links.filter((l) => keys.has(l.issue) && keys.has(l.blockedBy));
+  const tools = [];
+  if (suggested.available && backlog.issues.length > 1) {
+    const button = el("button", { type: "button", className: "link-button", disabled: suggested.busy }, suggested.busy ? "Suggesting…" : "Suggest dependencies");
+    button.onclick = suggest;
+    tools.push(button);
+  }
+  if (suggested.note) tools.push(el("span", { className: "suggest-note", role: "status" }, suggested.note));
+  return el("section", { className: "inbox-section", ariaLabel: "Backlog" }, el("h2", {}, "Backlog", toggle), ...(tools.length ? [el("div", { className: "suggest-bar" }, ...tools)] : []),
+    ...(links.length ? [el("div", { role: "group", ariaLabel: "Suggested dependencies" }, ...links.map(suggestionRow))] : []),
+    ...open.map((i) => backlogRow(i, open.some((o) => o.blockers.length))));
 });
