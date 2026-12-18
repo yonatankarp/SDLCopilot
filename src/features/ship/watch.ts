@@ -143,3 +143,61 @@ ${files.map((f) => `- \`${f}\``).join("\n")}
 
 Resolve each conflict in the files: keep what both sides meant (your change, and what \`${base}\` changed since), and remove every conflict marker. Don't run git to add, commit or abort: the lab commits the merge when you're done. Then summarize how you resolved each file.`;
 }
+
+/** GitHub's REST answers for a commit's check runs and statuses, as the `Check` shape the PR rules already read. */
+export function commitChecks(runs: { check_runs?: any[] }, status: { statuses?: any[] }): Check[] {
+  const fromRuns: Check[] = (runs.check_runs ?? []).map((r) => ({
+    __typename: "CheckRun",
+    name: r.name,
+    status: String(r.status ?? "").toUpperCase(),
+    conclusion: String(r.conclusion ?? "").toUpperCase(),
+    detailsUrl: r.details_url ?? r.html_url,
+  }));
+  const fromStatuses: Check[] = (status.statuses ?? []).map((s) => ({
+    __typename: "StatusContext",
+    context: s.context,
+    state: String(s.state ?? "").toUpperCase(),
+    targetUrl: s.target_url,
+  }));
+  return [...fromRuns, ...fromStatuses];
+}
+
+export type Before = "also failed before" | "passed before" | "unknown";
+
+/** Whether a check of the same name also failed on the commit before the merge. */
+export function beforeOf(name: string, parent: Check[] | null): Before {
+  const c = parent?.find((p) => (p.name ?? p.context) === name);
+  if (!c || !done(c)) return "unknown";
+  return ok(c) ? "passed before" : "also failed before";
+}
+
+export const baseFailureTitle = (base: string, mergedTitle: string): string => `CI failed on ${base} after merging "${mergedTitle}"`.slice(0, 200);
+
+export function baseFailurePrompt(x: {
+  base: string;
+  merged: { id: string; title: string };
+  prUrl: string;
+  sha: string;
+  commitUrl: string;
+  failed: { name: string; url?: string; log: string; before: Before }[];
+}): string {
+  const checks = x.failed.map((f) => `### ${f.name}
+
+- Link: ${f.url ?? "(none)"}
+- Before the merge: ${f.before}
+
+\`\`\`text
+${f.log}
+\`\`\``).join("\n\n");
+  return `CI failed on \`${x.base}\` after the lab merged a pull request.
+
+- Merged ticket: ${x.merged.id} "${x.merged.title}"
+- Pull request: ${x.prUrl}
+- Merge commit: [${x.sha}](${x.commitUrl})
+
+## Failed checks
+
+${checks}
+
+The lab has not reverted anything. Reply to ask the agent to fix forward or to revert.`;
+}

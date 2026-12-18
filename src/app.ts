@@ -26,6 +26,8 @@ import { report } from "./features/report/index.ts";
 import { readInstructions } from "./features/retro/instructions.ts";
 import { retro } from "./features/retro/index.ts";
 import { review } from "./features/review/index.ts";
+import { security } from "./features/security/index.ts";
+import { parsePatterns } from "./features/security/patterns.ts";
 import { tasks } from "./features/tasks/index.ts";
 import { shipping } from "./features/ship/index.ts";
 import { ticketForms } from "./features/tickets/feature.ts";
@@ -115,6 +117,9 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
   /** A ticket's change since it started, without the audit trail: what the reviewer reads, ships and the diff view shows. */
   const changeOf = (t: Ticket) => reviewDiff(t.repo, t.worktree, baseRef(t.repo, repos), undefined, [ARTIFACTS_ROOT]);
 
+  const ciWatchMin = Number(env.MAIN_CI_WATCH_MIN ?? 120);
+  if (!Number.isFinite(ciWatchMin) || ciWatchMin <= 0) throw new Error("MAIN_CI_WATCH_MIN must be a positive number of minutes");
+
   const retroSetting = env.RETRO ?? "on";
   if (retroSetting !== "on" && retroSetting !== "off") throw new Error("RETRO must be on or off");
   // The retro opens its proposal tickets through the lab it is part of: set once the lab exists.
@@ -149,8 +154,9 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
       }),
       tasks(),
       review({ maxRounds: Number(env.MAX_REVIEW_ROUNDS ?? 2), diff: changeOf }),
+      security({ maxRounds: Number(env.MAX_SECURITY_ROUNDS ?? 2), diff: changeOf, patterns: parsePatterns(env.SECURITY_PATTERNS) }),
       artifacts(),
-      shipping({ gh, diff: changeOf, pollMin: Number(env.PR_POLL_MIN ?? 3), maxPrRuns: Number(env.MAX_PR_RUNS ?? 3) }),
+      shipping({ gh, diff: changeOf, pollMin: Number(env.PR_POLL_MIN ?? 3), maxPrRuns: Number(env.MAX_PR_RUNS ?? 3), ciWatchMin, open: (x) => open(x) }),
       // After a merge: propose changes to the repo's own instructions from the ticket's record (you approve them).
       retro({ enabled: retroSetting === "on", query, open: (x) => open(x), readInstructions, baseRef: (repo) => baseRef(repo, repos) }),
       // The intent forms, for other features (issues fills one in from an issue form).
@@ -166,7 +172,7 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
   lab.restarted(interrupted);
 
   // The routes: the core's, the lab's front door (tickets, repos), then the features'. The first match wins.
-  const groups = [staticFiles(), eventStream(events), settings(lab.core.models, lab.statuses, lab.core.store), repoPicker(repos, targetRepo), tickets({ lab, repos, worktreeRoot }), requests(lab)];
+  const groups = [staticFiles(), eventStream(events), settings(lab.core.models, lab.statuses, lab.core.store, lab.weekly), repoPicker(repos, targetRepo), tickets({ lab, repos, worktreeRoot }), requests(lab)];
   const route = router([...groups.flatMap((g) => g.routes), ...lab.routes()]);
 
   handle = async (req, res) => {

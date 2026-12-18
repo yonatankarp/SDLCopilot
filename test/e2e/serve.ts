@@ -66,6 +66,8 @@ const query: QueryFn = ({ prompt, options }) => (async function* () {
   const text = String(prompt);
   const props = (options.outputFormat as { schema?: { properties?: Record<string, unknown> } } | undefined)?.schema?.properties ?? {};
   const ask = (tool: string, input: Record<string, unknown>) => options.canUseTool!(tool, input, { signal: options.abortController!.signal } as never);
+  // What a plan login's CLI sends at the start of a run: the header's weekly figure.
+  yield { type: "rate_limit_event", rate_limit_info: { status: "allowed", rateLimitType: "seven_day", unifiedWindows: { seven_day: { utilization: 0.19, resetsAt: Date.now() / 1000 + 3 * 86400 } } }, session_id: "s-e2e" } as never;
   if ("spec" in props) {
     if (text.includes("Shorter, please")) yield result({ spec: "## Problem\nadd() subtracts (revised)." }) as never;
     else if (text.includes("[asks]")) {

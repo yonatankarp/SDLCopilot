@@ -69,6 +69,8 @@ export function createLab(deps: LabDeps) {
   const held = new Map<string, Job>();
   const pending = new Map<string, Pending>();
   const active = new Map<string, { abort: AbortController; running: string }>();
+  // shortcut: in memory, from the last run's rate_limit_event; after a restart it's unknown until a run starts. Persist it if that bothers.
+  let weekly: Weekly | null = null;
 
   const statuses: Record<string, StatusInfo> = { ...CORE_STATUSES };
   const phases = new Map<string, PhaseDef>([["build", BUILD]]);
@@ -223,11 +225,13 @@ export function createLab(deps: LabDeps) {
     let success: SDKResultSuccess | null = null;
     let failure: string | null = null;
     let capped = false; // the run's budget was cut down to what was left under the ticket's cap
+    let failedStatus = "failed"; // the phase's own failed state, once the phase is known
 
     try {
       // A phase no installed feature runs fails the run: running it as a build would hand a read-only phase write tools.
       const phase = phases.get(job.phase ?? ticket.phase);
       if (!phase) throw new Error(`No installed feature runs the "${job.phase ?? ticket.phase}" phase`);
+      failedStatus = phase.failed ?? "failed";
       const side = !!phase.ownSession;
       slot.running = phase.running ?? "running";
       setStatus(ticket.id, slot.running);
@@ -307,6 +311,7 @@ export function createLab(deps: LabDeps) {
           store.updateTicket(ticket.id, { sessionId });
         }
         hook("message", r, msg);
+        if (msg.type === "rate_limit_event") weekly = weeklyOf(msg) ?? weekly;
         const delta = toDelta(msg);
         if (delta) events.emit("delta", { ticketId: ticket.id, ...delta });
         // A phase that ends in its own outcome (a document, findings) doesn't also say "Completed."
@@ -359,7 +364,7 @@ export function createLab(deps: LabDeps) {
         setStatus(ticket.id, "cancelled");
       } else if (failure) {
         addItem(ticket.id, { kind: "error", text: failure, meta: {} });
-        setStatus(ticket.id, "failed");
+        setStatus(ticket.id, failedStatus);
       }
       const status = store.getTicket(ticket.id)!.status;
       if (statuses[status].recorded) milestone(ticket.id, status.replace("_", " "));
@@ -471,7 +476,23 @@ export function createLab(deps: LabDeps) {
     /** Background work (ship's PR polling), once the server listens. */
     start: () => features.forEach((f) => f.start?.()),
     feature: core.feature,
+    /** The plan's 7-day window as the last run saw it; null: no run has reported it (or not on a plan). */
+    weekly: () => weekly,
   };
+}
+
+/** The plan's 7-day window: share used (0-1), when it resets (epoch ms), and when we heard it. */
+export interface Weekly {
+  used: number;
+  resetsAt: number | null;
+  at: number;
+}
+
+/** The 7-day window of a rate_limit_event. It sits in `unifiedWindows`, which the SDK's type doesn't list. */
+export function weeklyOf(msg: SDKMessage): Weekly | null {
+  const w = (msg as { rate_limit_info?: { unifiedWindows?: { seven_day?: { utilization?: number; resetsAt?: number } } } }).rate_limit_info?.unifiedWindows?.seven_day;
+  if (typeof w?.utilization !== "number") return null;
+  return { used: w.utilization, resetsAt: typeof w.resetsAt === "number" ? w.resetsAt * 1000 : null, at: Date.now() };
 }
 
 /** A "## Needs you" section with something in it: what a fix run couldn't settle without you (its prompt asks for it). */

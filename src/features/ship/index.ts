@@ -16,6 +16,12 @@ export interface ShipSettings {
   maxPrRuns?: number;
   /** Undoes a merge in progress (git merge --abort); tests pass one that fails. */
   abortMerge?: (worktree: string) => void;
+  /** Opens the ticket for a failed base-branch CI, resting in a status (tickets' openTicket). */
+  open?: (input: { repo: string; title: string; prompt: string; body: Record<string, unknown>; status: string; phase: string }) => Ticket;
+  /** Minutes to watch a merge commit's CI before giving up (default 120). */
+  ciWatchMin?: number;
+  /** The clock (ms); tests pass one. */
+  now?: () => number;
 }
 
 /**
@@ -23,8 +29,8 @@ export interface ShipSettings {
  * ticket's base branch and PR (fields), the ship statuses, the diff view, and the PR polling.
  * done → shipping → pr_open → merged | pr_closed (GitHub), or done → merged (a local merge).
  */
-export const shipping = ({ gh, diff, pollMin, maxPrRuns, abortMerge }: ShipSettings): FeatureFactory => (core) => {
-  const shipper = createShipper({ core, gh, diff, maxPrRuns, abortMerge });
+export const shipping = ({ gh, diff, pollMin, maxPrRuns, abortMerge, open, ciWatchMin, now }: ShipSettings): FeatureFactory => (core) => {
+  const shipper = createShipper({ core, gh, diff, maxPrRuns, abortMerge, open, ciWatchMin, now });
   const ticketOf = (id: string) => found(core.store.getTicket(id), "No such ticket");
   /** "Review passed · CI 3 of 4 · merges when green": what is known of the PR; unknown parts are left out. */
   const REVIEWS: Record<string, string> = { APPROVED: "Review passed", CHANGES_REQUESTED: "Changes requested", REVIEW_REQUIRED: "Review pending" };
@@ -48,12 +54,16 @@ export const shipping = ({ gh, diff, pollMin, maxPrRuns, abortMerge }: ShipSetti
       pr_needs_you: status("Needs you", "PR needs you", "danger", { step: "ship", followUp: true }),
       merged: status("Done", "Merged", "merged", { step: "finished" }), // merged and pr_closed: the worktree is gone
       pr_closed: status("Stopped", "PR closed", "neutral", { step: "ship" }),
+      // CI failed on the base branch after a lab merge: waits for you, nothing runs until you send a message.
+      base_red: status("Needs you", "Base CI failed", "danger", { followUp: true, resting: true, cancellable: true, recorded: true }),
     },
     migrations: [
       // What the polling last read of a PR, and when it opened (the home screen's "Review passed · CI 3 of 4").
       "CREATE TABLE ship_pr (ticket_id TEXT PRIMARY KEY, opened_at INTEGER, review TEXT, ci_passed INTEGER, ci_total INTEGER, auto_merge INTEGER NOT NULL DEFAULT 0)",
       // The CI result per check, as the PR screen shows it, and whether the PR is held (a draft).
       "CREATE TABLE ship_ci (ticket_id TEXT PRIMARY KEY, checks TEXT NOT NULL, read_at INTEGER NOT NULL, draft INTEGER NOT NULL DEFAULT 0);",
+      // One row per lab merge: the CI watch on the merge commit (state: watching | passed | failed | gave_up).
+      "CREATE TABLE ship_base_watch (ticket_id TEXT PRIMARY KEY, repo TEXT NOT NULL, base TEXT NOT NULL, pr_url TEXT NOT NULL, merged_at INTEGER NOT NULL, merge_sha TEXT, state TEXT NOT NULL DEFAULT 'watching', failure_ticket TEXT, last_error TEXT, cleared_at INTEGER)",
     ],
     summary: (t) => ({
       done: { line: "the work is ready to merge", action: "Merge" },
@@ -61,6 +71,7 @@ export const shipping = ({ gh, diff, pollMin, maxPrRuns, abortMerge }: ShipSetti
       ship_failed: { line: "shipping failed", action: "See what failed" },
       pr_needs_you: { line: "the pull request needs you", action: "Open PR" },
       pr_open: { line: prLine(t.id) },
+      base_red: { line: "CI failed on the base branch after a merge", action: "Decide" },
     })[t.status],
     fields: (t) => ({ ...shipFields(core, t.id), prOpenedAt: prState(core, t.id)?.openedAt ?? null }),
     detail: (t) => {
