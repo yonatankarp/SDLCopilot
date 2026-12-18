@@ -115,6 +115,9 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
   /** A ticket's change since it started, without the audit trail: what the reviewer reads, ships and the diff view shows. */
   const changeOf = (t: Ticket) => reviewDiff(t.repo, t.worktree, baseRef(t.repo, repos), undefined, [ARTIFACTS_ROOT]);
 
+  const ciWatchMin = Number(env.MAIN_CI_WATCH_MIN ?? 120);
+  if (!Number.isFinite(ciWatchMin) || ciWatchMin <= 0) throw new Error("MAIN_CI_WATCH_MIN must be a positive number of minutes");
+
   const retroSetting = env.RETRO ?? "on";
   if (retroSetting !== "on" && retroSetting !== "off") throw new Error("RETRO must be on or off");
   // The retro opens its proposal tickets through the lab it is part of: set once the lab exists.
@@ -150,7 +153,7 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
       tasks(),
       review({ maxRounds: Number(env.MAX_REVIEW_ROUNDS ?? 2), diff: changeOf }),
       artifacts(),
-      shipping({ gh, diff: changeOf, pollMin: Number(env.PR_POLL_MIN ?? 3), maxPrRuns: Number(env.MAX_PR_RUNS ?? 3) }),
+      shipping({ gh, diff: changeOf, pollMin: Number(env.PR_POLL_MIN ?? 3), maxPrRuns: Number(env.MAX_PR_RUNS ?? 3), ciWatchMin, open: (x) => open(x) }),
       // After a merge: propose changes to the repo's own instructions from the ticket's record (you approve them).
       retro({ enabled: retroSetting === "on", query, open: (x) => open(x), readInstructions, baseRef: (repo) => baseRef(repo, repos) }),
       // The intent forms, for other features (issues fills one in from an issue form).

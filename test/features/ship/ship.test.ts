@@ -29,7 +29,7 @@ const write = (dir: string, file: string, text: string) => {
  * A repo whose origin reads as GitHub, while pushes land in a local bare repo (insteadOf rewrites the URL). A
  * hooks folder that the repo tracks, like .githooks: once the agent edits it, its files would be the hooks.
  */
-function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrRuns?: number; abortMerge?: (worktree: string) => void; more?: FeatureFactory[]; maxTicketUsd?: number; costUsd?: number } = {}) {
+function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrRuns?: number; abortMerge?: (worktree: string) => void; more?: FeatureFactory[]; maxTicketUsd?: number; costUsd?: number; ciWatchMin?: number } = {}) {
   const root = tmp();
   const bare = path.join(root, "github.git");
   git(root, "init", "-q", "--bare", "-b", "main", bare);
@@ -64,14 +64,26 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
   const lines: Comment[] = [];
   let mergeFails = "";
   let readyFails = "";
+  let clock = 0;
+  /** The CI of commits on GitHub (REST shape), the parent each has, and where each branch points. */
+  const commits: Record<string, { runs: any[]; statuses: any[]; parent?: string }> = {};
+  const heads: Record<string, string> = {};
+  const opened: { repo: string; title: string; prompt: string; body: Record<string, unknown>; status: string; phase: string }[] = [];
   const gh: Gh = async (args) => {
     calls.push(args);
     if (args[0] === "issue" || args[0] === "label") return "";
     if (args[0] === "pr" && args[1] === "create") return "Creating pull request…\nhttps://github.com/octo/repo/pull/7\n";
-    if (args[0] === "pr" && args[1] === "view") return JSON.stringify({ ...pr, headRefOid: git(bare, "rev-parse", `refs/heads/${branch}`) });
+    if (args[0] === "pr" && args[1] === "view") return JSON.stringify({ ...pr, mergeCommit: { oid: "m1" }, headRefOid: git(bare, "rev-parse", `refs/heads/${branch}`) });
     if (args[0] === "pr" && args[1] === "ready") {
       if (readyFails) throw Object.assign(new Error("gh failed"), { stderr: readyFails });
       return "";
+    }
+    if (args[0] === "api" && /\/commits\/[^/]+\/check-runs\?/.test(args[1])) return JSON.stringify({ check_runs: commits[args[1].split("/commits/")[1].split("/")[0]]?.runs ?? [] });
+    if (args[0] === "api" && /\/commits\/[^/]+\/status\?/.test(args[1])) return JSON.stringify({ statuses: commits[args[1].split("/commits/")[1].split("/")[0]]?.statuses ?? [] });
+    if (args[0] === "api" && /\/commits\/[^/?]+$/.test(args[1])) {
+      const ref = args[1].split("/commits/")[1];
+      const sha = heads[ref] ?? ref;
+      return JSON.stringify({ sha, parents: commits[sha]?.parent ? [{ sha: commits[sha].parent }] : [] });
     }
     if (args[0] === "api" && args[1].endsWith("/check-runs/33")) return JSON.stringify({ output: { title: "1 new alert including 1 high severity security vulnerability", summary: "### New alerts in code changed by this pull request" } });
     if (args[0] === "api" && args[1].endsWith("/check-runs/33/annotations"))
@@ -88,7 +100,13 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
   const events = new EventEmitter();
   events.on("item", (it: Item) => items.push(it));
   const lab = makeLab({ store, events, query: opts.query, maxTicketUsd: opts.maxTicketUsd, more: [
-    shipping({ gh, diff: (t) => reviewDiff(t.repo, t.worktree, "HEAD", undefined, [ARTIFACTS_ROOT]), pollMin: 0, maxPrRuns: opts.maxPrRuns, abortMerge: opts.abortMerge }),
+    shipping({ gh, diff: (t) => reviewDiff(t.repo, t.worktree, "HEAD", undefined, [ARTIFACTS_ROOT]), pollMin: 0, maxPrRuns: opts.maxPrRuns, abortMerge: opts.abortMerge, ciWatchMin: opts.ciWatchMin, now: () => clock,
+      open: (x) => {
+        opened.push(x);
+        const id = `t-fail-${opened.length}`;
+        createTicket(store, { id, repo: x.repo, title: x.title, prompt: x.prompt, models: MODELS, status: x.status, phase: x.phase as "build", branch: "", worktree: x.repo, sessionId: null, checkCommand: "", costUsd: 0, priorCostUsd: 0, createdAt: 0 } as TestTicket);
+        return store.getTicket(id)!;
+      } }),
     ...(opts.issue ? [issues({ gh, allowed: () => true })] : []),
     ...(opts.more ?? []),
   ] });
@@ -111,7 +129,8 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
     git(repo, "push", "-q", "origin", "main");
   };
   return {
-    root, bare, repo, worktree, branch, marker, store, lab, items, calls, shipper, settled, rested, pr, lines, mainMoves,
+    root, bare, repo, worktree, branch, marker, store, lab, items, calls, shipper, settled, rested, pr, lines, mainMoves, commits, heads, opened,
+    tick: (ms: number) => (clock += ms),
     setPrState: (s: string) => (pr.state = s), failMerge: (why: string) => (mergeFails = why), failReady: (why: string) => (readyFails = why),
   };
 }
@@ -725,4 +744,140 @@ test("decisions() collects the lines of several item summaries (items 1 and 3)",
     { kind: "assistant", text: "Item 3 done.\n\n## Decided without you\n- Chose C." },
   ];
   assert.equal(decisions(items), "- Chose C.\n- Chose A.");
+});
+
+// ---- Watching the base branch's CI after a lab merge ----
+
+const run = (name: string, conclusion: string | null, extra: Record<string, unknown> = {}) => ({ name, status: conclusion ? "completed" : "in_progress", conclusion, details_url: `https://github.com/octo/repo/actions/runs/9/job/${name === "test (windows)" ? 77 : 78}`, ...extra });
+const noteOf = (s: ReturnType<typeof setup>, outcome: string) => s.items.filter((i) => i.kind === "ship" && i.meta.watch === "base-ci" && i.meta.outcome === outcome);
+const watchRows = (s: ReturnType<typeof setup>) => s.store.db.prepare("SELECT * FROM ship_base_watch").all() as Record<string, any>[];
+/** The lab merges the PR (all green); the merge commit is m1, its parent p0. */
+async function labMerged(opts: Parameters<typeof setup>[0] = {}) {
+  const s = await opened(opts);
+  s.pr.statusCheckRollup = [PASSED];
+  s.commits.p0 = { runs: [run("test (windows)", "success"), run("test (linux)", "success")], statuses: [] };
+  s.commits.m1 = { runs: [], statuses: [], parent: "p0" };
+  await s.shipper.poll();
+  assert.equal(s.store.getTicket("t-1")!.status, "merged");
+  return s;
+}
+
+test("after the lab merges, a green base CI notes it on the merged ticket", async () => {
+  const s = await labMerged();
+  assert.equal(watchRows(s)[0].base, "main");
+  s.commits.m1.runs = [run("test (windows)", "success"), run("lint", "skipped")];
+  s.commits.m1.statuses = [{ context: "ci/x", state: "success" }];
+  await s.shipper.poll();
+  assert.equal(noteOf(s, "passed").length, 1);
+  assert.match(noteOf(s, "passed")[0].text, /CI passed on main after the merge \(m1\)/);
+  assert.equal(s.opened.length, 0);
+  assert.equal(watchRows(s)[0].state, "passed");
+  const before = s.calls.length;
+  await s.shipper.poll();
+  assert.ok(!s.calls.slice(before).some((c) => c[0] === "api"), "no longer looked at");
+  assert.equal(s.store.getTicket("t-1")!.status, "merged");
+});
+
+test("a failed base CI opens one waiting ticket with links, logs and before-labels", async () => {
+  const a = agent();
+  const s = await labMerged({ query: a.query });
+  s.commits.m1.runs = [run("test (windows)", "failure"), run("test (linux)", "success")];
+  await s.shipper.poll();
+  assert.equal(s.opened.length, 1);
+  const o = s.opened[0];
+  assert.equal(o.status, "base_red");
+  assert.match(o.title, /CI failed on main after merging "Fix add"/);
+  assert.match(o.prompt, /t-1/);
+  assert.match(o.prompt, /https:\/\/github.com\/octo\/repo\/pull\/7/);
+  assert.match(o.prompt, /m1\]\(https:\/\/github.com\/octo\/repo\/commit\/m1\)/);
+  assert.match(o.prompt, /test \(windows\)[\s\S]*actions\/runs\/9\/job\/77[\s\S]*Before the merge: passed before[\s\S]*expected 5, got -1/);
+  assert.ok(!/test \(linux\)/.test(o.prompt));
+  assert.equal(s.store.getTicket("t-fail-1")!.status, "base_red");
+  assert.equal(noteOf(s, "failed")[0].meta.failure, "t-fail-1");
+  assert.match(noteOf(s, "failed")[0].text, /opened ticket t-fail-1/);
+  assert.equal(a.prompts.length, 0, "no agent run");
+  assert.equal(s.store.getTicket("t-1")!.status, "merged");
+});
+
+test("a failed base CI opens no second ticket on later polls or a new shipper on the same store", async () => {
+  const s = await labMerged();
+  s.commits.m1.runs = [run("test (windows)", "failure")];
+  await s.shipper.poll();
+  await s.shipper.poll();
+  assert.equal(s.opened.length, 1);
+  const again = makeLab({ store: s.store, more: [shipping({ gh: async () => { throw new Error("no gh"); }, diff: () => "", pollMin: 0, open: () => { throw new Error("no second ticket"); } })] });
+  await again.feature<{ poll: () => Promise<void> }>("ship")!.poll();
+  assert.equal(s.opened.length, 1);
+  assert.equal(watchRows(s)[0].failure_ticket, "t-fail-1");
+});
+
+test("pending checks hold the decision even when one has failed", async () => {
+  const s = await labMerged();
+  s.commits.m1.runs = [run("test (windows)", "failure"), run("test (linux)", null)];
+  await s.shipper.poll();
+  assert.equal(s.opened.length, 0);
+  assert.equal(watchRows(s)[0].state, "watching");
+  s.commits.m1.runs = [run("test (windows)", "failure"), run("test (linux)", "success")];
+  await s.shipper.poll();
+  assert.equal(s.opened.length, 1);
+});
+
+test("no CI on the merge commit gives up after the default 120 minutes", async () => {
+  const s = await labMerged();
+  s.tick(119 * 60_000);
+  await s.shipper.poll();
+  assert.equal(watchRows(s)[0].state, "watching");
+  s.tick(2 * 60_000);
+  await s.shipper.poll();
+  assert.equal(watchRows(s)[0].state, "gave_up");
+  assert.match(noteOf(s, "gave_up")[0].text, /No CI ran on main for the merge commit within 120 minutes/);
+  assert.equal(s.opened.length, 0);
+});
+
+test("a custom watch limit gives up on pending checks with a note", async () => {
+  const s = await labMerged({ ciWatchMin: 30 });
+  s.commits.m1.runs = [run("test (linux)", null)];
+  s.tick(31 * 60_000);
+  await s.shipper.poll();
+  assert.match(noteOf(s, "gave_up")[0].text, /CI on main didn't finish within 30 minutes/);
+  assert.equal(s.opened.length, 0);
+});
+
+test("a gave-up watch after GitHub errors says the last error", async () => {
+  const s = await labMerged({ ciWatchMin: 30 });
+  s.store.db.prepare("UPDATE ship_base_watch SET last_error = 'boom'").run();
+  s.tick(31 * 60_000);
+  await s.shipper.poll();
+  assert.match(noteOf(s, "gave_up")[0].text, /The last error reading GitHub: boom/);
+});
+
+test("a PR merged on GitHub by you is not watched, nor is a local merge", async () => {
+  const s = await opened();
+  s.pr.state = "MERGED";
+  s.store.updateTicket("t-1", { status: "pr_needs_you" });
+  await s.shipper.poll();
+  assert.equal(s.store.getTicket("t-1")!.status, "merged");
+  assert.equal(watchRows(s).length, 0);
+  assert.equal(noteOf(s, "passed").length + noteOf(s, "failed").length, 0);
+  const l = setup({ github: false });
+  write(l.worktree, "math.js", "export const add = (a, b) => a + b;\n");
+  await l.shipper.ship("t-1");
+  assert.equal(l.store.getTicket("t-1")!.status, "merged");
+  assert.equal(watchRows(l).length, 0);
+});
+
+test("the lab never pushes to the base branch or opens a revert PR; the failure ticket takes a message like any ticket", async () => {
+  const a = agent();
+  const s = await labMerged({ query: a.query });
+  const main = git(s.bare, "rev-parse", "refs/heads/main");
+  const creates = s.calls.filter((c) => c[0] === "pr" && c[1] === "create").length;
+  s.commits.m1.runs = [run("test (windows)", "failure")];
+  await s.shipper.poll();
+  assert.equal(git(s.bare, "rev-parse", "refs/heads/main"), main);
+  assert.equal(s.calls.filter((c) => c[0] === "pr" && c[1] === "create").length, creates);
+  assert.equal(a.prompts.length, 0);
+  assert.equal(s.lab.statuses.base_red.followUp, true);
+  s.lab.enqueue("t-fail-1", "revert it", { resume: true, byYou: true });
+  for (let i = 0; i < 200 && s.store.getTicket("t-fail-1")!.status === "base_red"; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.notEqual(s.store.getTicket("t-fail-1")!.status, "base_red");
 });
