@@ -57,7 +57,12 @@ function renderHeader() {
   $("repo-filter").replaceChildren(segment("", "All"), ...repos.map((r) => segment(r, repoName(r))));
   const running = all.filter((t) => status(t).column === "Running").length;
   const spent = state.spentToday === null ? "loading today's cost…" : state.spentToday === undefined ? "today's cost unavailable" : `${money(state.spentToday)} today`;
-  $("today").textContent = `${running} running · ${spent}`;
+  const w = state.weekly;
+  const week = w ? ` · ${Math.max(0, Math.round((1 - w.used) * 100))}% of weekly plan left` : "";
+  $("today").textContent = `${running} running · ${spent}${week}`;
+  const heard = w && ago(w.at);
+  const resets = w?.resetsAt && new Date(w.resetsAt).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+  $("today").title = w ? `As of the last run (${heard === "just now" ? heard : `${heard} ago`})${resets ? `; resets ${resets}` : ""}` : "";
 }
 
 /** A ticket's row: title (the keyboard target), its line, and extras. The row itself opens the ticket on click. */
@@ -205,6 +210,7 @@ export async function loadSpend() {
   spendLoading = true;
   try {
     state.spentToday = (await api("GET", `/api/spend?since=${midnight()}`)).usd;
+    state.weekly = (await api("GET", "/api/plan")).weekly;
     renderHeader();
   } catch (err) {
     console.error(err);

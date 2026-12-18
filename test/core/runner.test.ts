@@ -326,3 +326,17 @@ test("checks still run while the review is held", async () => {
   assert.equal(s.store.getTicket("t-1")!.status, "cost_cap");
   assert.match(s.runner.view(s.store.getTicket("t-1")!).held as string, /review/);
 });
+
+test("the plan's weekly window: the last run's 7-day rate_limit_event; other windows leave it", async () => {
+  const { runner, statusIs } = setup(async function* () {
+    yield msg({ type: "rate_limit_event", rate_limit_info: { status: "allowed", rateLimitType: "seven_day", unifiedWindows: { seven_day: { utilization: 0.19, resetsAt: 1798131600 } } }, session_id: "s-1" });
+    yield msg({ type: "rate_limit_event", rate_limit_info: { status: "allowed", rateLimitType: "five_hour", unifiedWindows: { five_hour: { utilization: 0.5 } } }, session_id: "s-1" });
+    yield result(0.01);
+  });
+  assert.equal(runner.weekly(), null, "unknown before any run");
+  const done = statusIs("done");
+  runner.enqueue("t-1", "p");
+  await done;
+  const w = runner.weekly()!;
+  assert.deepEqual({ used: w.used, resetsAt: w.resetsAt }, { used: 0.19, resetsAt: 1798131600_000 });
+});

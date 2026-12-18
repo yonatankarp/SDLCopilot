@@ -13,6 +13,8 @@ export const state = {
   missingRepos: [], // folders tickets point to that are gone
   /** What the agent cost since local midnight (GET /api/spend). */
   spentToday: null, // null: not loaded yet; undefined: it failed
+  /** The plan's 7-day window as the last run saw it (GET /api/plan): { used: 0-1, resetsAt, at }, or null: not known. */
+  weekly: null,
   selectedId: null,
   /** The selected ticket's GET /api/tickets/:id answer: ticket, items, and what features add (github, timeline…). */
   detail: null,
