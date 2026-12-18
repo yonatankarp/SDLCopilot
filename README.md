@@ -4,7 +4,22 @@
 
 A local kanban board where Claude agents take each ticket through intent → spec → plan → build → checks → review → ship. You approve at the gates: the spec, the plan, and anything the agent asks to run.
 
-![The board: tickets in Needs you and In review columns with status pills](docs/images/board.png)
+![Demo walkthrough: a new ticket, its spec approved at the gate, parallel builds, a pull request, a CI failure the agent fixes, and the merge](docs/images/demo.gif)
+
+```mermaid
+flowchart TD
+  intent["Intent"] --> spec["Spec"] --> specGate{{"You approve<br/>the spec"}} --> plan["Plan"] --> planCheck{"Plan check"}
+  planCheck --> build["Build in its<br/>own worktree"]
+  planCheck -.->|misses a criterion| planGate{{"You approve<br/>the plan"}} -.-> build
+  build --> checks["Checks in<br/>a sandbox"] --> review["Fresh-context<br/>review"] --> pr["Pull request"] --> merge["Merge"]
+  checks -.->|failures| build
+  review -.->|blocking findings| build
+  pr -.->|failed CI or review comments| build
+  classDef human fill:#fff3bf,stroke:#9a6700,color:#1f2328,stroke-width:2px
+  class specGate,planGate human
+```
+
+Yellow hexagons are where you decide; dotted arrows send work back to the agent. How each step works, and what it protects you from: [How SDLCopilot works](docs/architecture.md).
 
 ## Requirements
 
@@ -25,7 +40,7 @@ npm start                          # repos are found under ~/Projects
 REPO_ROOTS=~/code,~/work npm start # look somewhere else
 ```
 
-The first start prints a `http://localhost:3457/#token=…` link, once. Open it; your browser keeps the token.
+The first start prints a `http://localhost:3457/#token=…` link, once. Open it; your browser keeps the token. A new browser, or one that lost its key: run `npm run link`, which makes a new key and opens the lab with it.
 
 ## Your first ticket
 
@@ -56,6 +71,7 @@ All of them: [configuration reference](docs/guide/configuration.md).
 
 ## Documentation
 
+- [How SDLCopilot works](docs/architecture.md): the pipeline and its safety boundaries
 - [User guide](docs/guide/README.md)
 - [Upgrading from Agentic SDLC Lab](docs/guide/upgrading.md)
 - [Developer docs](docs/development.md)

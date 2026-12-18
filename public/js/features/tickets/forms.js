@@ -1,4 +1,4 @@
-import { $, api, el, report, stylesheet } from "../../core/dom.js";
+import { $, api, el, loading, report, stylesheet } from "../../core/dom.js";
 import { select } from "../../core/drawer.js";
 import { chosenModels } from "../../core/models.js";
 import { state } from "../../core/state.js";
@@ -88,15 +88,36 @@ const options = (f) => ({
   ...Object.fromEntries([...f.querySelectorAll("[data-option]")].filter((i) => i.value).map((i) => [i.name, i.value])),
 });
 
+/** Blank alone: no repo, or its forms couldn't be read. */
+export function noForms() {
+  forms = [];
+  formErrors = [];
+  formId = null;
+  renderPicker();
+  renderFields();
+}
+
+// A feature that prefills waits for this after changing the repo (issues: Start), loaded or not.
+const formsLoaded = () => $("new").dispatchEvent(new Event("forms"));
+
 export async function loadForms() {
   const repo = $("new").repo.value;
-  if (!repo) return;
-  const { forms: list, errors } = await api("GET", `/api/intent-forms?repo=${encodeURIComponent(repo)}`);
+  if (!repo) return noForms();
+  $("pick").replaceChildren(loading("Loading forms…"));
+  let list, errors;
+  try {
+    ({ forms: list, errors } = await api("GET", `/api/intent-forms?repo=${encodeURIComponent(repo)}`));
+  } catch (err) {
+    noForms();
+    formsLoaded();
+    throw err;
+  }
   forms = list;
   formErrors = errors;
   if (!forms.some((f) => f.id === formId)) formId = (forms.find((f) => f.id === "feature") ?? forms[0])?.id ?? null;
   renderPicker();
   renderFields();
+  formsLoaded();
 }
 
 // What you typed stays when you close the dialog; a ticket created resets it.

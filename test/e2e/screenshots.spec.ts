@@ -58,11 +58,9 @@ test("README screenshots", async ({ page }) => {
   await page.getByRole("button", { name: "Approve and build" }).click();
   await expect(page.locator("#now-body .request")).toBeVisible({ timeout: 20_000 });
 
-  // The board.
+  // Back to the board.
   await page.locator("#d-close").click();
   await expect(page.locator("#drawer")).toBeHidden();
-  await noPrivate(page);
-  await page.screenshot({ path: out("board.png") });
 
   // The new-ticket dialog.
   const dialog = await openDialog(page);
@@ -115,7 +113,7 @@ test("Now screens", async ({ page }) => {
     await noPrivate(page);
     await page.screenshot({ path: out(`now-${name}.png`) });
   }
-  await page.getByRole("tab", { name: "History" }).click();
+  await page.locator("#chat").evaluate((e) => (e.scrollTop = 0)); // the conversation above the decision
   await noPrivate(page);
   await page.screenshot({ path: out("now-long-ticket-history.png") });
 

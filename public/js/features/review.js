@@ -32,5 +32,5 @@ registerNow("review_failed", (t) => {
   reply.onclick = focusReply;
   const cancel = el("button", { className: "danger", type: "button" }, "Cancel");
   cancel.onclick = () => api("POST", `/api/tickets/${t.id}/cancel`).catch(report);
-  return { turn: "you", say: "the review failed", next: "reply to send the agent back", body, bar: el("div", { className: "actions" }, reply, cancel) };
+  return { turn: "you", say: "the review failed", item: it, next: "reply to send the agent back", body, bar: el("div", { className: "actions" }, reply, cancel) };
 });

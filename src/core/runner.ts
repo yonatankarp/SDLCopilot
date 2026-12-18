@@ -47,6 +47,10 @@ interface Pending {
 }
 
 /** The core's own phase: do the work. It may change code; it ends in the after-build steps, then done. */
+/** What an auto-approved ticket's agent hears when a call would have asked you. */
+export const AUTO_DENIED = "Denied without asking: this ticket runs on auto-approve and no one is watching. Do without it and say in your summary what you couldn't do.";
+/** What an auto-approved ticket's fix runs hear after their prompt: a "Needs you" section has no reader. */
+export const AUTO_FIX_NOTE = `\n\nThis ticket runs on auto-approve: nobody will read a "Needs you" section or answer one. Decide what it would have listed yourself, as the spec and plan allow, and say so in your summary; what you can't do at all, leave out and say why.`;
 const BUILD: PhaseDef = { name: "build", order: 30, tools: TOOLS, model: { tier: "balanced", effort: "medium" } };
 
 export type Lab = ReturnType<typeof createLab>;
@@ -65,6 +69,8 @@ export function createLab(deps: LabDeps) {
   const held = new Map<string, Job>();
   const pending = new Map<string, Pending>();
   const active = new Map<string, { abort: AbortController; running: string }>();
+  // shortcut: in memory, from the last run's rate_limit_event; after a restart it's unknown until a run starts. Persist it if that bothers.
+  let weekly: Weekly | null = null;
 
   const statuses: Record<string, StatusInfo> = { ...CORE_STATUSES };
   const phases = new Map<string, PhaseDef>([["build", BUILD]]);
@@ -219,11 +225,13 @@ export function createLab(deps: LabDeps) {
     let success: SDKResultSuccess | null = null;
     let failure: string | null = null;
     let capped = false; // the run's budget was cut down to what was left under the ticket's cap
+    let failedStatus = "failed"; // the phase's own failed state, once the phase is known
 
     try {
       // A phase no installed feature runs fails the run: running it as a build would hand a read-only phase write tools.
       const phase = phases.get(job.phase ?? ticket.phase);
       if (!phase) throw new Error(`No installed feature runs the "${job.phase ?? ticket.phase}" phase`);
+      failedStatus = phase.failed ?? "failed";
       const side = !!phase.ownSession;
       slot.running = phase.running ?? "running";
       setStatus(ticket.id, slot.running);
@@ -237,7 +245,8 @@ export function createLab(deps: LabDeps) {
       const sessionCostBefore = fresh ? 0 : ticket.costUsd - ticket.priorCostUsd; // total_cost_usd counts the whole session
       const r: Run = { ticket, job, phase, fresh, model: ran, sessionCostBefore, signal: abort.signal };
       hook("runStart", r);
-      const decided = (id: string, how: string) => (res: PermissionResult) => (hook("decision", r, id, res.behavior === "allow" ? how : `${how}: denied`), res);
+      const decided = (id: string, how: string) => (res: PermissionResult) =>
+        (hook("decision", r, id, res.behavior === "allow" ? how : res.message === AUTO_DENIED ? "auto-approve: denied without asking" : `${how}: denied`), res);
 
       // What features add to this session: none (the usual case without CLAUDE.md or skills) leaves the options as they were.
       const named = features.flatMap((f) => { try { const add = f.session?.(r); return add ? [{ feature: f.name, add }] : []; } catch (err) { console.error(`Feature ${f.name}: session:`, err); return []; } });
@@ -250,13 +259,14 @@ export function createLab(deps: LabDeps) {
       const left = maxTicketUsd == null ? Infinity : maxTicketUsd - store.getTicket(ticket.id)!.costUsd;
       capped = !job.byYou && left < phaseBudget;
       const messages = query({
-        prompt: job.prompt,
+        prompt: ticket.autoApprove && job.fix ? job.prompt + AUTO_FIX_NOTE : job.prompt,
         options: {
           cwd: ticket.worktree,
           model: model.model,
           effort: model.effort,
           resume: fresh ? undefined : ticket.sessionId!,
-          tools: [...new Set([...phase.tools, ...adds.flatMap((a) => a.tools ?? [])])],
+          // Auto-approve: nobody answers, so no questions (the spec and plan decide instead, as the build does).
+          tools: [...new Set([...phase.tools, ...adds.flatMap((a) => a.tools ?? [])])].filter((t) => !(ticket.autoApprove && t === "AskUserQuestion")),
           ...(instructions && { systemPrompt: instructions }),
           ...(skills.length && { skills, plugins: adds.flatMap((a) => a.plugins ?? []) }),
           // Bash in a sandbox: what it may do runs without asking; a command that leaves it still asks you.
@@ -301,6 +311,7 @@ export function createLab(deps: LabDeps) {
           store.updateTicket(ticket.id, { sessionId });
         }
         hook("message", r, msg);
+        if (msg.type === "rate_limit_event") weekly = weeklyOf(msg) ?? weekly;
         const delta = toDelta(msg);
         if (delta) events.emit("delta", { ticketId: ticket.id, ...delta });
         // A phase that ends in its own outcome (a document, findings) doesn't also say "Completed."
@@ -332,7 +343,11 @@ export function createLab(deps: LabDeps) {
       if (!gotResult) failure = "Agent stopped without a result.";
       // Inside the run's slot: Cancel still reaches what a phase or a step does next (checks run here).
       if (success && phase.onSuccess) await phase.onSuccess(r, success);
-      else if (success && job.fix && leftForYou(success.result)) {
+      else if (success && job.fix && leftForYou(success.result) && ticket.autoApprove) {
+        // Auto-approve: nobody reads it, so the ticket goes on; a fix that really can't be made runs out of rounds.
+        addItem(ticket.id, { kind: "auto", text: "The fix run listed something for you. Auto-approve goes on: the checks and review run again.", meta: {} });
+        await stepsFrom(0, { ticket: store.getTicket(ticket.id)!, job, signal: abort.signal });
+      } else if (success && job.fix && leftForYou(success.result)) {
         // A fix run can't ask you: what it couldn't settle stops here, instead of going round the checks and review again.
         addItem(ticket.id, { kind: "error", text: "The fix run left something for you: see its \"Needs you\" section. Reply to send it back to work.", meta: {} });
         setStatus(ticket.id, "needs_decision");
@@ -349,7 +364,7 @@ export function createLab(deps: LabDeps) {
         setStatus(ticket.id, "cancelled");
       } else if (failure) {
         addItem(ticket.id, { kind: "error", text: failure, meta: {} });
-        setStatus(ticket.id, "failed");
+        setStatus(ticket.id, failedStatus);
       }
       const status = store.getTicket(ticket.id)!.status;
       if (statuses[status].recorded) milestone(ticket.id, status.replace("_", " "));
@@ -362,6 +377,11 @@ export function createLab(deps: LabDeps) {
   function ask(ticketId: string, tool: string, input: Record<string, unknown>, signal: AbortSignal, why = ""): Promise<PermissionResult> {
     const id = randomUUID();
     const text = why ? `${why}. ${describe(tool, input)}` : describe(tool, input);
+    // Auto-approve never waits for you: what would ask is denied, and the request stays on record (Debug, the audit).
+    if (store.getTicket(ticketId)?.autoApprove) {
+      addItem(ticketId, { kind: "request", text, meta: { tool, input, state: "denied", auto: true, ...(why && { why }) } }, id);
+      return Promise.resolve({ behavior: "deny", message: AUTO_DENIED });
+    }
     const request = addItem(ticketId, { kind: "request", text, meta: { tool, input, state: "pending", ...(why && { why }) } }, id);
     setStatus(ticketId, "needs_input");
     queueMicrotask(pump); // its slot is free while it waits (after pending has it)
@@ -456,7 +476,23 @@ export function createLab(deps: LabDeps) {
     /** Background work (ship's PR polling), once the server listens. */
     start: () => features.forEach((f) => f.start?.()),
     feature: core.feature,
+    /** The plan's 7-day window as the last run saw it; null: no run has reported it (or not on a plan). */
+    weekly: () => weekly,
   };
+}
+
+/** The plan's 7-day window: share used (0-1), when it resets (epoch ms), and when we heard it. */
+export interface Weekly {
+  used: number;
+  resetsAt: number | null;
+  at: number;
+}
+
+/** The 7-day window of a rate_limit_event. It sits in `unifiedWindows`, which the SDK's type doesn't list. */
+export function weeklyOf(msg: SDKMessage): Weekly | null {
+  const w = (msg as { rate_limit_info?: { unifiedWindows?: { seven_day?: { utilization?: number; resetsAt?: number } } } }).rate_limit_info?.unifiedWindows?.seven_day;
+  if (typeof w?.utilization !== "number") return null;
+  return { used: w.utilization, resetsAt: typeof w.resetsAt === "number" ? w.resetsAt * 1000 : null, at: Date.now() };
 }
 
 /** A "## Needs you" section with something in it: what a fix run couldn't settle without you (its prompt asks for it). */

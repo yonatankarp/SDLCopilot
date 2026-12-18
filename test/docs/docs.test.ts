@@ -16,6 +16,17 @@ const read = (f: string) => fs.readFileSync(path.join(root, f), "utf8").replace(
 const OLD = [["agentic", "sdlc", "lab"].join("-"), ["agentic", "sdlc", "lab"].join(" "), ["agentic", "lab"].join("-")];
 const OLD_TITLE = ["Upgrading from Agentic", "SDLC Lab"].join(" ");
 
+const mermaid = (text: string) => [...text.matchAll(/```mermaid\n([\s\S]*?)\n```/g)].map((m) => m[1]);
+// No forced theme, and every class sets its own text colour, so the diagram reads in GitHub's light and dark modes.
+function assertMermaidThemeSafe(block: string) {
+  assert.ok(!block.includes("%%{init"));
+  for (const l of block.split("\n").filter((l) => /^\s*classDef /.test(l))) {
+    for (const p of ["fill:", "stroke:", "color:"]) assert.ok(l.includes(p), `${p} in ${l}`);
+  }
+  assert.ok(block.includes("{{"));
+  assert.ok(block.includes("-.->"));
+}
+
 test("relative links in Markdown point at existing files", () => {
   const broken: string[] = [];
   // docs/agentic/ is skipped on purpose: past audit trails are not rewritten, so their links are not checked.
@@ -43,6 +54,12 @@ test("the old name appears only in the design notes, the upgrade note, eval resu
   const lock = JSON.parse(read("package-lock.json"));
   assert.equal(lock.name, "sdlcopilot");
   assert.equal(lock.packages[""].name, "sdlcopilot");
+});
+
+test("the repository has a LICENSE and declares it in package.json", () => {
+  assert.ok(fs.existsSync(path.join(root, "LICENSE")), "LICENSE exists");
+  assert.equal(JSON.parse(read("package.json")).license, "MIT");
+  assert.equal(JSON.parse(read("package-lock.json")).packages[""].license, "MIT");
 });
 
 test("package.json is named sdlcopilot", () => {
@@ -81,13 +98,55 @@ test("README: sections in order, badges, screenshots, no developer content", () 
   const idx = badges.map((u) => badgeLine.indexOf(u));
   assert.ok(idx.every((v, i) => v >= 0 && (i === 0 || v > idx[i - 1])), "badges on one line, license last");
   assert.ok(!/img\.shields\.io\/(npm|github\/license|codecov|coveralls)/.test(readme));
-  for (const n of ["board.png", "new-ticket.png", "approval.png", "review-ship.png"]) {
+  for (const n of ["new-ticket.png", "approval.png", "review-ship.png"]) {
     assert.match(readme, new RegExp(`!\\[[^\\]]+\\]\\(docs/images/${n.replace(".", "\\.")}\\)`), n);
     assert.ok(fs.statSync(path.join(root, "docs/images", n)).size > 0, n);
   }
-  assert.ok(readme.indexOf("docs/images/board.png") < readme.indexOf("## Install and first start"));
+  // A GIF, inline: GitHub plays no video kept in the repo.
+  assert.match(readme, /!\[[^\]]+\]\(docs\/images\/demo\.gif\)/);
+  assert.ok(!/demo\.(mp4|png)/.test(readme));
+  const gif = fs.statSync(path.join(root, "docs/images/demo.gif")).size;
+  assert.ok(gif > 0 && gif < 10 * 1024 * 1024);
+  assert.ok(readme.indexOf("docs/images/demo.gif") < readme.indexOf("```mermaid"));
+  assert.ok(readme.indexOf("```mermaid") < readme.indexOf("## Install and first start"));
+  assert.ok(!readme.includes("board.png"));
+  assert.ok(!fs.existsSync(path.join(root, "docs/images/board.png")));
   for (const s of ["npm test", "npm run e2e", "npm run check", "| Step |", "src/core/"]) assert.ok(!readme.includes(s), s);
-  for (const l of ["docs/guide/README.md", "docs/development.md", "docs/design-notes/README.md"]) assert.ok(readme.includes(`](${l})`), l);
+  for (const l of ["docs/guide/README.md", "docs/development.md", "docs/design-notes/README.md", "docs/architecture.md"]) assert.ok(readme.includes(`](${l})`), l);
+  const blocks = mermaid(readme);
+  assert.equal(blocks.length, 1);
+  assert.ok(readme.indexOf("```mermaid") < readme.indexOf("## Requirements"));
+  assertMermaidThemeSafe(blocks[0]);
+});
+
+test("architecture doc: pipeline diagram and one paragraph per problem, each linked to a design note", () => {
+  const t = read("docs/architecture.md");
+  assert.equal(t.split("\n")[0], "# How SDLCopilot works");
+  const blocks = mermaid(t);
+  assert.equal(blocks.length, 1);
+  const d = blocks[0];
+  assertMermaidThemeSafe(d);
+  let last = -1;
+  for (const s of ["Intent", "Spec", "You approve the spec", "Plan", "Plan check", "Build in the ticket's own worktree", "Checks in the sandbox",
+    "Review with fresh context", "Pull request", "CI and review comments", "Merge"]) {
+    const i = d.indexOf(s, last);
+    assert.ok(i > last, s);
+    last = i;
+  }
+  assert.ok(d.includes("class specGate,planGate,askGate human"));
+  assert.ok(d.includes("ci -.->|failed CI or review comments| build"));
+  const heads = ["Worktree isolation", "Spec and plan gates", "Sandboxed verification", "Review loop", "PR babysitting"];
+  let pos = -1;
+  for (const h of heads) {
+    const i = t.indexOf(`### ${h}`);
+    assert.ok(i > pos, h);
+    pos = i;
+    const rest = t.slice(i + 4);
+    const end = rest.indexOf("\n### ");
+    const section = end < 0 ? rest : rest.slice(0, end);
+    assert.ok(section.includes("Without it") || section.includes("Without them"), h);
+    assert.match(section, /\]\(design-notes\/steps\/[^)]+\.md\)/, h);
+  }
 });
 
 test("the user guide covers every topic", () => {
@@ -96,7 +155,7 @@ test("the user guide covers every topic", () => {
   const index = read("docs/guide/README.md");
   for (const p of pages) assert.ok(index.includes(`](${p}.md)`), p);
   const config = read("docs/guide/configuration.md");
-  for (const v of "REPO_ROOTS, TARGET_REPO, DATA_DIR, PORT, OPEN_BROWSER, MAX_TURNS, MAX_BUDGET_USD, MAX_BUILD_BUDGET_USD, MAX_TICKET_USD, MAX_PARALLEL, VERIFY_ALLOWED_DOMAINS, CHECK_TIMEOUT_MIN, MAX_FIX_ROUNDS, TIER_SPEC, TIER_PLAN, TIER_BUILD, TIER_REVIEW, PR_POLL_MIN, MAX_REVIEW_ROUNDS, TEST_PATTERNS, MODEL_STRONG, MODEL_BALANCED, MODEL_FAST".split(", ")) {
+  for (const v of "REPO_ROOTS, TARGET_REPO, DATA_DIR, PORT, OPEN_BROWSER, MAX_TURNS, MAX_BUDGET_USD, MAX_BUILD_BUDGET_USD, MAX_TICKET_USD, MAX_PARALLEL, VERIFY_ALLOWED_DOMAINS, CHECK_TIMEOUT_MIN, MAX_FIX_ROUNDS, TIER_SPEC, TIER_PLAN, TIER_BUILD, TIER_REVIEW, PR_POLL_MIN, MAIN_CI_WATCH_MIN, MAX_REVIEW_ROUNDS, TEST_PATTERNS, MODEL_STRONG, MODEL_BALANCED, MODEL_FAST".split(", ")) {
     assert.ok(config.includes(v), v);
   }
   assert.ok(config.includes("~/.sdlcopilot"));
@@ -149,5 +208,19 @@ test("the UI redesign rules cover every shared requirement", () => {
 
 test("developer doc has layout, commands and screenshots", () => {
   const t = read("docs/development.md");
-  for (const s of ["src/core/", "npm test", "npm run e2e", "npx playwright install chromium", "npm run check", "npm run screenshots"]) assert.ok(t.includes(s), s);
+  for (const s of ["src/core/", "npm test", "npm run e2e", "npx playwright install chromium", "npm run check", "npm run screenshots", "npm run demo", "ffmpeg"]) assert.ok(t.includes(s), s);
+});
+
+test("demo segments: idle sped up to fit, too much normal time is an error", async () => {
+  const { segments } = await import("../e2e/record-demo.ts");
+  const total = (segs: { from: number; to: number; speed: number }[]) => segs.reduce((s, x) => s + (x.to - x.from) / x.speed, 0);
+  const segs = segments([[10_000, 70_000]], 100_000);
+  assert.ok(typeof segs !== "string");
+  assert.equal(segs.length, 3);
+  assert.ok(segs[1].speed >= 4);
+  assert.ok(total(segs) <= 110);
+  assert.equal(typeof segments([], 200_000), "string");
+  const merged = segments([[10_000, 40_000], [30_000, 70_000]], 100_000);
+  assert.ok(typeof merged !== "string");
+  assert.equal(merged.length, 3);
 });

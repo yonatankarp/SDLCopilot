@@ -1,4 +1,4 @@
-import { api, el, report, stylesheet, $ } from "../core/dom.js";
+import { api, el, loadFailed, loading, report, stylesheet, $ } from "../core/dom.js";
 import { activityNow, costLine, focusReply, registerHead, registerItem, registerNow, select } from "../core/drawer.js";
 import { ago } from "../core/board.js";
 import { md } from "../core/markdown.js";
@@ -18,13 +18,13 @@ registerItem("ship", (it) => el("div", { className: "item ship" }, it.text, ...(
 
 async function openDiff() {
   const box = $("diff-dialog").querySelector("pre");
-  box.textContent = "Loading…";
+  box.replaceChildren(loading("Loading the diff…"));
   $("diff-dialog").showModal();
   try {
     const { diff } = await api("GET", `/api/tickets/${state.selectedId}/diff`);
     box.replaceChildren(...(diff ? diff.split("\n").map((l) => el("span", { className: /^\+(?!\+\+)/.test(l) ? "add" : /^-(?!--)/.test(l) ? "del" : /^@@/.test(l) ? "hunk" : "" }, l + "\n")) : ["No changes."]));
   } catch (err) {
-    box.textContent = err.message;
+    box.replaceChildren(loadFailed("the diff", err));
   }
 }
 
@@ -60,7 +60,7 @@ function prRows() {
   const ci = state.detail?.ci;
   const ciCell = !ci ? "not checked yet"
     : !ci.checks.length ? "No CI: the lab won't merge; merge it on GitHub"
-    : el("ul", { className: "ci" }, ...ci.checks.map((c) => el("li", {}, `${c.name} `, el("span", { className: `pill tone-${c.state === "passed" ? "success" : c.state === "failed" ? "danger" : c.state === "pending" ? "attention" : "neutral"}` }, ciText(c.state)))), el("li", { className: "muted" }, `read ${ago(ci.readAt)} ago`));
+    : el("ul", { className: "ci" }, ...ci.checks.map((c) => el("li", {}, `${c.name} `, el("span", { className: `pill tone-${c.state === "passed" ? "success" : c.state === "failed" ? "danger" : c.state === "pending" ? "active" : "neutral"}` }, ciText(c.state)))), el("li", { className: "muted" }, `read ${ago(ci.readAt)} ago`));
   const row = (k, v) => [el("dt", {}, k), el("dd", {}, v)];
   return el("dl", { className: "pr-rows" }, ...row("Checks", checkItem ? (checkItem.meta.passed ? "passed" : "failed") : "no checks"), ...row("Review", reviewText), ...row("CI", ciCell));
 }

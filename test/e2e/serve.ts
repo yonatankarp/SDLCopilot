@@ -59,10 +59,15 @@ const QUESTIONS = [
   { question: "Which files?", header: "Files", multiSelect: true, options: [{ label: "math.js", description: "" }, { label: "README.md", description: "" }, { label: "package.json", description: "" }] },
 ];
 
+// E2E_DEMO=1 switches on the behaviours the demo recording needs (npm run demo). Unset, nothing here changes.
+const demo = process.env.E2E_DEMO === "1";
+
 const query: QueryFn = ({ prompt, options }) => (async function* () {
   const text = String(prompt);
   const props = (options.outputFormat as { schema?: { properties?: Record<string, unknown> } } | undefined)?.schema?.properties ?? {};
   const ask = (tool: string, input: Record<string, unknown>) => options.canUseTool!(tool, input, { signal: options.abortController!.signal } as never);
+  // What a plan login's CLI sends at the start of a run: the header's weekly figure.
+  yield { type: "rate_limit_event", rate_limit_info: { status: "allowed", rateLimitType: "seven_day", unifiedWindows: { seven_day: { utilization: 0.19, resetsAt: Date.now() / 1000 + 3 * 86400 } } }, session_id: "s-e2e" } as never;
   if ("spec" in props) {
     if (text.includes("Shorter, please")) yield result({ spec: "## Problem\nadd() subtracts (revised)." }) as never;
     else if (text.includes("[asks]")) {
@@ -82,14 +87,22 @@ const query: QueryFn = ({ prompt, options }) => (async function* () {
     yield result({ summary: "Matches the plan.", findings: [], criteria, tests: [] }) as never;
   }
   // The plan check: no verdict, so the plan waits for you (the tests approve it).
-  else if ("problems" in props) yield result(undefined) as never;
-  else {
+  // In the demo (E2E_DEMO=1) it passes, so the build starts without anyone approving the plan.
+  else if ("problems" in props) {
+    if (demo) {
+      const ids = [...new Set(text.match(/\bAC\d+\b/g) ?? [])];
+      yield result({ summary: "The plan covers every acceptance criterion.", criteria: ids.map((id) => ({ id, covered: true, how: "Step 1 and the tests." })), problems: [] }) as never;
+    } else yield result(undefined) as never;
+  } else {
+    // The demo's builds take a while, so that several tickets build at once on screen.
+    if (demo) await new Promise((r) => setTimeout(r, Number(process.env.E2E_BUILD_MS ?? 6000)));
     if (text.includes("[asks]")) {
       // As the SDK asks only for a command that leaves the sandbox: in it, Bash runs without asking.
       const run = await ask("Bash", { command: "touch built.txt", dangerouslyDisableSandbox: true });
       if (run?.behavior === "allow") fs.writeFileSync(path.join(options.cwd!, "built.txt"), "");
     }
     if (text.includes("[also]")) fs.writeFileSync(path.join(options.cwd!, "sub.js"), "export const sub = (a, b) => a - b;\n");
+    else if (demo && text.includes("The pull request's CI failed")) fs.writeFileSync(path.join(options.cwd!, "math.js"), "export const add = (a, b) => Number(a) + Number(b);\n");
     else fs.writeFileSync(path.join(options.cwd!, "math.js"), "export const add = (a, b) => a + b;\n");
     yield result(undefined) as never;
   }
@@ -101,14 +114,65 @@ const ISSUE = {
   comments: [{ author: { login: "octo" }, authorAssociation: "OWNER", body: "Keep the signature." }],
 };
 
+// An issue no test starts a ticket from: it stays in the backlog.
+const ISSUE_6 = {
+  number: 6, title: "Docs: explain mul()", url: "https://github.com/octo/demo/issues/6", author: { login: "ana" }, labels: [{ name: "docs" }],
+  body: "mul() has no doc comment.", comments: [],
+};
+
 const gh: Gh = async (args) => {
   fs.appendFileSync(path.join(dir, "gh-calls.jsonl"), `${JSON.stringify(args)}\n`);
   const [cmd, sub] = args;
-  if (cmd === "issue" && sub === "list") return JSON.stringify([ISSUE]);
-  if (cmd === "issue" && sub === "view") return JSON.stringify(ISSUE);
+  if (cmd === "issue" && sub === "list") return JSON.stringify([ISSUE, ISSUE_6]);
+  if (cmd === "issue" && sub === "view") return JSON.stringify(args[2] === "6" ? ISSUE_6 : ISSUE);
   if (cmd === "pr" && sub === "create") return "https://github.com/octo/demo/pull/1\n";
   if (cmd === "pr" && sub === "view") return args.includes("state") ? JSON.stringify({ state: "OPEN" }) : "OPEN\n"; // the poll can't read "OPEN\n": it does nothing
   return ""; // comments, labels
+};
+
+// The demo's gh: a pull request per ticket whose first CI run fails (on the first commit of a "Fix add()" ticket)
+// and passes after the agent's fix; merging it makes it MERGED.
+const prs = new Map<string, { branch: string; title: string; firstSha?: string; seen: Set<string>; merged: boolean }>();
+let prCount = 0;
+const CHECK = { __typename: "CheckRun", name: "test (ubuntu)", detailsUrl: "https://github.com/octo/demo/actions/runs/1/job/11" };
+const demoGh: Gh = async (args) => {
+  fs.appendFileSync(path.join(dir, "gh-calls.jsonl"), `${JSON.stringify(args)}\n`);
+  const [cmd, sub] = args;
+  const after = (flag: string) => args[args.indexOf(flag) + 1];
+  if (cmd === "issue" && sub === "list") return JSON.stringify([ISSUE, ISSUE_6]);
+  if (cmd === "issue" && sub === "view") return JSON.stringify(args[2] === "6" ? ISSUE_6 : ISSUE);
+  if (cmd === "pr" && sub === "create") {
+    const url = `https://github.com/octo/demo/pull/${++prCount}`;
+    prs.set(url, { branch: after("--head"), title: after("--title"), seen: new Set(), merged: false });
+    return `${url}\n`;
+  }
+  if (cmd === "pr" && sub === "view") {
+    const pr = prs.get(args[2]);
+    const fields = after("--json") ?? "";
+    if (!pr) return fields === "state" ? JSON.stringify({ state: "OPEN" }) : "OPEN\n";
+    const state = pr.merged ? "MERGED" : "OPEN";
+    if (!fields.includes("statusCheckRollup")) return JSON.stringify({ state });
+    const sha = execFileSync("git", ["rev-parse", `refs/heads/${pr.branch}`], { cwd: path.join(dir, "github.git"), stdio: "pipe" }).toString().trim();
+    pr.firstSha ??= sha;
+    let check: Record<string, unknown>;
+    if (!pr.seen.has(sha)) {
+      pr.seen.add(sha);
+      check = { ...CHECK, status: "IN_PROGRESS" };
+    } else if (sha === pr.firstSha && /^Fix add\(\)/.test(pr.title)) check = { ...CHECK, status: "COMPLETED", conclusion: "FAILURE" };
+    else check = { ...CHECK, status: "COMPLETED", conclusion: "SUCCESS" };
+    return JSON.stringify({
+      state, isDraft: false, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", headRefOid: sha, baseRefName: "main",
+      reviewDecision: "", comments: [], reviews: [], statusCheckRollup: [check],
+    });
+  }
+  if (cmd === "pr" && sub === "merge") {
+    const pr = prs.get(args[2]);
+    if (pr) pr.merged = true;
+    return "";
+  }
+  if (cmd === "run" && sub === "view") return "FAIL math.test.js\n  add('2', 3): expected 5, received '23'\n";
+  if (cmd === "api") return "[]";
+  return "";
 };
 
 const realSdk = process.env.E2E_MODEL === "1";
@@ -120,9 +184,9 @@ if (realSdk) {
   delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
 }
 const { token } = await startServer({
-  env: { ...process.env, DATA_DIR: path.join(dir, "data"), REPO_ROOTS: path.join(dir, "repos"), PORT: process.env.E2E_PORT, PR_POLL_MIN: "60" },
+  env: { ...process.env, DATA_DIR: path.join(dir, "data"), REPO_ROOTS: path.join(dir, "repos"), PORT: process.env.E2E_PORT, PR_POLL_MIN: demo ? "0.05" : "60", MAX_PARALLEL: "3" },
   query: realSdk ? sdkQuery : query,
-  gh,
+  gh: demo ? demoGh : gh,
   ...(!realSdk && { runCheck: async () => ({ exitCode: 0, output: "ok", timedOut: false, durationMs: 1 }) }),
 });
 fs.writeFileSync(path.join(dir, "token"), token!);
@@ -173,6 +237,7 @@ if (process.env.E2E_SEED === "1") {
   seed("failed", "Seed failed", "failed", { items: (add) => add("error", "Something broke in the build", { costUsd: 0.1, turns: 3 }) });
   seed("interrupted", "Seed interrupted", "interrupted");
   seed("merged", "Seed merged", "merged", { prUrl: pr, items: reviewed });
+  seed("renamed", "Seed renamed folder", "merged", { prUrl: pr, items: reviewed, repoPath: path.join(dir, "repos", "old-name") }); // a folder you renamed
   seed("queued", "Seed queued", "queued");
   seed("running", "Seed running", "running", { items: (add) => add("tool", "Bash: npm test", { tool: "Bash", toolUseId: "u1", input: { command: "npm test" } }) });
   seed("checks", "Seed checks failed", "checks_failed", {

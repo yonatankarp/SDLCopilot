@@ -9,6 +9,7 @@ import type { CheckResult, RunCheck } from "../src/features/checks/sandbox.ts";
 import { debug } from "../src/features/debug/index.ts";
 import { gates } from "../src/features/gates/index.ts";
 import { tasks } from "../src/features/tasks/index.ts";
+import { security as securityFeature, type SecuritySettings } from "../src/features/security/index.ts";
 import { review, type ReviewSettings } from "../src/features/review/index.ts";
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 
@@ -21,6 +22,8 @@ export interface TestLab {
   maxFixRounds?: number;
   /** The reviewer; none: a passing build is done (as without the feature). */
   review?: ReviewSettings;
+  /** The security review; installed after review. */
+  security?: SecuritySettings;
   /** Stands in for writing and committing the audit trail. */
   record?: (store: Store, ticketId: string, milestone: string) => void;
   /** Features after these (ship, debug, a test's own). */
@@ -49,6 +52,7 @@ export function makeLab(t: TestLab) {
       checks({ runCheck: t.runCheck ?? (async () => ({ exitCode: 0, output: "", timedOut: false, durationMs: 1 })), maxFixRounds: t.maxFixRounds ?? 3, lastRoundModel: "plan", agentSandbox: t.agentSandbox }),
       tasks(),
       ...(t.review ? [review(t.review)] : []),
+      ...(t.security ? [securityFeature(t.security)] : []),
       artifacts({ record: t.record ?? (() => false) }),
       ...(t.more ?? []),
       debug(),
@@ -81,8 +85,9 @@ export function setup(
   phase: Phase = "build",
   {
     checkCommand = null as string | null, checks = [] as CheckResult[], runCheck = undefined as RunCheck | undefined, maxFixRounds = 3,
-    review = undefined as ReviewSettings | undefined, worktree = "/tmp/wt-t-1",
+    review = undefined as ReviewSettings | undefined, security = undefined as SecuritySettings | undefined, worktree = "/tmp/wt-t-1",
     maxBuildBudgetUsd = undefined as number | undefined, maxTicketUsd = undefined as number | undefined, costUsd = 0,
+    autoApprove = false,
   } = {},
 ) {
   const store = openStore(":memory:");
@@ -102,10 +107,10 @@ export function setup(
   };
   const recorded: string[] = [];
   const record = (_s: unknown, _id: string, milestone: string) => void recorded.push(milestone);
-  const runner = makeLab({ store, events, query, runCheck: runCheck ?? fakeCheck, maxFixRounds, record, review, maxBuildBudgetUsd, maxTicketUsd });
+  const runner = makeLab({ store, events, query, runCheck: runCheck ?? fakeCheck, maxFixRounds, record, review, security, maxBuildBudgetUsd, maxTicketUsd });
   const ticket: TestTicket = { statusSince: 0,
     id: "t-1", repo: "/tmp/repo", baseBranch: "main", prUrl: null, title: "t", prompt: "p", models: MODELS, status: "queued", phase, branch: "agent/t-1",
-    worktree, sessionId: null, checkCommand, costUsd, priorCostUsd: 0, createdAt: 0,
+    worktree, sessionId: null, checkCommand, costUsd, priorCostUsd: 0, createdAt: 0, autoApprove,
   };
   createTicket(store, ticket);
   const deltas: unknown[] = [];
@@ -134,7 +139,9 @@ export const specResult = (spec: string) =>
 export const planCheck = (covered: boolean) =>
   msg({ type: "result", subtype: "success", result: "", structured_output: { summary: "Checked.", criteria: [{ id: "AC1", covered, how: covered ? "step 1, test add" : "no test" }], problems: [] }, total_cost_usd: 0.02, num_turns: 2, session_id: "s-check" });
 
-export const isReview = (o: Options) => Boolean((o.outputFormat as any)?.schema?.properties?.findings);
+export const isSecurity = (o: Options) => Boolean((o.outputFormat as any)?.schema?.properties?.findings?.items?.properties?.exploit);
+
+export const isReview = (o: Options) => Boolean((o.outputFormat as any)?.schema?.properties?.findings) && !isSecurity(o);
 
 export const verdict = (findings: unknown[], cost = 0.03) =>
   msg({ type: "result", subtype: "success", result: "", structured_output: { summary: "Checked against the plan.", findings }, total_cost_usd: cost, num_turns: 3, session_id: "s-review" });
@@ -142,3 +149,11 @@ export const verdict = (findings: unknown[], cost = 0.03) =>
 export const BLOCKING = { severity: "blocking", file: "math.js", title: "Negatives not handled", detail: "AC2 says add(-1, 1) is 0." };
 
 export const SUGGESTION = { severity: "suggestion", file: "math.js", title: "Name the constant", detail: "Optional." };
+
+export const secVerdict = (findings: unknown[], followUps: unknown[] = [], cost = 0.04) =>
+  msg({ type: "result", subtype: "success", result: "", structured_output: { summary: "Read the change for exploits.", findings, followUps }, total_cost_usd: cost, num_turns: 3, session_id: "s-sec" });
+
+export const SEC_BLOCKING = { severity: "blocking", file: "math.js", line: 3, title: "Shell injection", exploit: "a branch name with ; runs a command", fix: "use execFile" };
+
+export const verdictFlag = (findings: unknown[], relevant: boolean, reason: string) =>
+  msg({ type: "result", subtype: "success", result: "", structured_output: { summary: "Checked against the plan.", findings, security: { relevant, reason } }, total_cost_usd: 0.03, num_turns: 3, session_id: "s-review" });

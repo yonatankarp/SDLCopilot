@@ -52,6 +52,8 @@ export interface ReviewOutput {
   followUps?: FollowUp[];
   /** Set by judge: every previous finding and what became of it. */
   previous?: FollowedUp[];
+  /** Whether the change is security-relevant, and why in one line: a separate security review may follow. */
+  security?: { relevant: boolean; reason: string };
 }
 const ROWS = (what: string) => ({
   type: "array",
@@ -87,6 +89,15 @@ export const REVIEW_SCHEMA = {
     },
     criteria: ROWS("Every acceptance criterion in the spec, in order, by its id (AC1, AC2, ...); empty if there is no spec"),
     tests: ROWS("Every test the plan says to add or change, by its name or file; empty if the plan names none"),
+    security: {
+      type: "object",
+      properties: {
+        relevant: { type: "boolean" },
+        reason: { type: "string", description: "One line" },
+      },
+      required: ["relevant", "reason"],
+      additionalProperties: false,
+    },
     followUps: {
       type: "array",
       description: "One per finding of the previous round, title copied exactly; empty in round 1",
@@ -103,7 +114,7 @@ export const REVIEW_SCHEMA = {
       },
     },
   },
-  required: ["summary", "findings", "criteria", "tests", "followUps"],
+  required: ["summary", "findings", "criteria", "tests", "security", "followUps"],
   additionalProperties: false,
 };
 
@@ -174,7 +185,7 @@ export function judge(spec: string | undefined, out: ReviewOutput, prev?: Previo
   }
   for (const p of previous)
     if (p.status === "still open" || p.status === "not followed up") p.severity = findings.find((f) => f.title === p.title)?.severity ?? p.severity;
-  return { summary: out.summary, criteria, tests, findings, previous };
+  return { summary: out.summary, criteria, tests, findings, previous, security: out.security };
 }
 /**
  * The reviewer starts fresh, like the build: the documents and the diff, nothing from the conversations that
@@ -188,6 +199,8 @@ export function reviewPrompt(h: Handoff, diff: string, checkCommand: string, pre
 First go through every acceptance criterion in the ${source} (AC1, AC2, ...) and every test the plan says to add or change, one row each: met, missing, or changed (there, but doing less or something else), with where you found it. Read the code; don't take the build's word. A criterion or test that is missing or changed blocks, and so does one you leave out.
 
 Blocking: the change misses or breaks something the ${source} requires (an acceptance criterion, an error case), departs from the plan without reason, has a bug or a security problem, lacks a test the plan named, or weakens a test: a test may change how it runs (paths, line endings, platform), never what it checks. A test the plan names is never a suggestion: if it is missing or changed, it blocks. Suggestion: anything that would be better but isn't wrong. No findings is a fine answer: don't invent problems, and don't report style the codebase doesn't already follow.
+
+Also say whether the change is security-relevant (it touches permissions, the sandbox, shell commands, file paths, auth, secrets or network access), with a one-line reason: a separate security review then reads it.
 
 ${checks}
 ${prev ? previousBlock(prev) : ""}

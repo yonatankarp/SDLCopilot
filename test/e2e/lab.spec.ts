@@ -95,6 +95,34 @@ test("a browser without the key is told how to get one, not shown an empty page"
   expect(alerts).toEqual([]);
 });
 
+test("each part shows while its data loads, and says so in place when it fails", async ({ page }) => {
+  let releaseList!: () => void;
+  const listHeld = new Promise<void>((r) => (releaseList = r));
+  await page.route(/\/api\/tickets$/, async (route) => (await listHeld, route.continue()));
+  await page.route(/\/api\/models$/, (route) => route.fulfill({ status: 500, json: { error: "models down" } }));
+  await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
+  await expect(page.locator("#board").getByRole("status")).toHaveText("Loading tickets…");
+  // The dialog works meanwhile; the models say why they're missing instead of an alert.
+  await page.getByRole("button", { name: "New ticket" }).click();
+  await page.locator("#models summary").click();
+  await expect(page.locator("#model-rows").getByRole("alert")).toContainText("Couldn't load the models (tickets use the server's defaults): models down");
+  await page.getByRole("button", { name: "Close" }).click();
+  releaseList();
+  const row = page.locator("#board .row").first();
+  await expect(row).toBeVisible();
+  // A ticket opens at once from the board's copy; its conversation loads, then fails in place.
+  let failDetail!: () => void;
+  const detailHeld = new Promise<void>((r) => (failDetail = r));
+  await page.route(/\/api\/tickets\/[^/?]+$/, async (route) => (await detailHeld, route.fulfill({ status: 500, json: { error: "detail down" } })));
+  await row.locator(".row-title").click();
+  await expect(page.locator("#drawer")).toBeVisible();
+  await expect(page.locator("#items").getByRole("status")).toHaveText("Loading the conversation…");
+  failDetail();
+  await expect(page.locator("#items").getByRole("alert")).toHaveText("Couldn't load the conversation: detail down");
+  await page.getByRole("tab", { name: "Debug" }).click();
+  await expect(page.locator("#debug").getByRole("alert")).toHaveText("Couldn't load the runs: detail down");
+});
+
 test("the page is titled SDLCopilot", async ({ page }) => {
   await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
   await expect(page).toHaveTitle(/^(\(\d+\) )?SDLCopilot$/); // the count of tickets waiting for you comes first
@@ -110,9 +138,8 @@ test("Blank, spec first: approve the spec and the plan, the ticket ends as an op
   await dialog.getByRole("button", { name: "Create ticket" }).click();
   await expect(dialog).toBeHidden(); // created: the dialog closes and the drawer opens on the ticket
   // The repo has a package-lock.json: its dependencies are installed into the worktree before the agent starts.
-  await page.getByRole("tab", { name: "History" }).click();
   await expect(page.locator(".item.setup").last()).toHaveText("Installed dependencies: npm ci --ignore-scripts --no-audit --no-fund");
-  await page.getByRole("tab", { name: "Now" }).click();
+  await page.getByRole("tab", { name: "Conversation" }).click();
 
   await page.getByRole("button", { name: "Approve and plan" }).click();
   await page.getByRole("button", { name: "Approve and build" }).click();
@@ -129,7 +156,7 @@ test("Blank, spec first: approve the spec and the plan, the ticket ends as an op
   await page.locator("#diff-close").click(); // the diff's own Close (the drawer has one too)
   await page.getByRole("tab", { name: "Debug" }).click();
   await expect(page.getByRole("tabpanel")).toContainText("build");
-  await page.getByRole("tab", { name: "History" }).click();
+  await page.getByRole("tab", { name: "Conversation" }).click();
 
   // A follow-up resumes the session; its commits go to the same pull request.
   await page.getByLabel("Follow-up message").fill("[also] add sub() too.");
@@ -182,10 +209,9 @@ test("the agent's requests: the spec asks questions, the build asks to run a com
   const now = page.locator("#now-body");
   await expect(now).toContainText("Operator: +");
   await expect(now).toContainText("Files: math.js, README.md");
-  await page.getByRole("tab", { name: "History" }).click();
   await expect(page.locator("#items")).toContainText("→ +");
   await expect(page.locator("#items")).toContainText("→ math.js, README.md");
-  await page.getByRole("tab", { name: "Now" }).click();
+  await page.getByRole("tab", { name: "Conversation" }).click();
 
   await page.getByRole("button", { name: "Approve and plan" }).click();
   await page.getByRole("button", { name: "Approve and build" }).click();
@@ -196,7 +222,6 @@ test("the agent's requests: the spec asks questions, the build asks to run a com
   await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeInViewport();
   await page.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 });
-  await page.getByRole("tab", { name: "History" }).click();
   await expect(page.locator("#items .request", { hasText: "Which operator?" })).toHaveCount(1); // the spec's only
 });
 
@@ -215,7 +240,7 @@ test("Cancel on a ticket waiting for you closes it", async ({ page }) => {
   await expect(card(page, title)).toContainText(/waiting (just now|\d+ min)/);
   await card(page, title).getByRole("button", { name: "Review spec" }).click();
   // The drawer opens on Now, with what waits for you in view.
-  await expect(page.getByRole("tab", { name: "Now" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Conversation" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("button", { name: "Approve and plan" })).toBeInViewport();
   await expect(page.getByLabel("Spec feedback")).toBeInViewport();
 
@@ -258,7 +283,7 @@ test("keyboard only: Enter on a row's title opens the ticket; its button, with S
   await page.keyboard.press("Space");
   await expect(page.locator("#drawer")).toBeVisible();
   // On Now, with what waits for you in view and the cursor on it.
-  await expect(page.getByRole("tab", { name: "Now" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Conversation" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("button", { name: "Approve and plan" })).toBeInViewport();
   await expect(page.getByLabel("Spec feedback")).toBeFocused();
 
@@ -266,7 +291,7 @@ test("keyboard only: Enter on a row's title opens the ticket; its button, with S
   await page.locator("#d-cancel").click();
 });
 
-test("accessibility: the board, the dialog and the drawer pass axe's WCAG A/AA rules", async ({ page }) => {
+test("accessibility: the board, the dialog, the drawer (Debug too) and the Report screen pass axe's WCAG A/AA rules", async ({ page }) => {
   const scan = async (include: string) => (await new AxeBuilder({ page }).include(include).withTags(["wcag2a", "wcag2aa"]).analyze()).violations.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(" ")).join(", ")})`);
   const dialog = await openDialog(page);
   expect(await scan("#new-dialog")).toEqual([]);
@@ -279,6 +304,20 @@ test("accessibility: the board, the dialog and the drawer pass axe's WCAG A/AA r
   await page.emulateMedia({ colorScheme: "dark" });
   expect(await scan("#board")).toEqual([]);
   expect(await scan("#drawer")).toEqual([]);
+  // The charts: the Debug tab and the Report screen, in both modes.
+  await page.getByRole("tab", { name: "Debug" }).click();
+  await expect(page.locator("#debug .time-card")).toBeVisible();
+  for (const scheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    expect(await scan("#debug")).toEqual([]);
+  }
+  await page.locator("#d-close").click();
+  await page.getByRole("button", { name: "Report" }).click();
+  await expect(page.locator("#report .viz-tiles")).toBeVisible();
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    expect(await scan("#report")).toEqual([]);
+  }
 });
 
 test("Bug form without the spec: the answers are the request, and it goes straight to the plan", async ({ page }) => {
@@ -292,11 +331,34 @@ test("Bug form without the spec: the answers are the request, and it goes straig
   await dialog.getByRole("button", { name: "Create ticket" }).click();
   await expect(dialog).toBeHidden();
 
-  await page.getByRole("tab", { name: "History" }).click(); // the request is the first message of the conversation
   await expect(page.locator("#drawer")).toContainText("What happens");
-  await page.getByRole("tab", { name: "Now" }).click();
+  await page.getByRole("tab", { name: "Conversation" }).click();
   await page.getByRole("button", { name: "Approve and build" }).click();
   await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 });
+});
+
+test("Auto-approve: off by default; ticked, the ticket goes to its PR without stopping for you", async ({ page }) => {
+  const title = unique("Auto");
+  let dialog = await openDialog(page);
+  const box = () => dialog.getByLabel("Auto-approve");
+  await expect(box()).not.toBeChecked();
+  await dialog.getByRole("button", { name: "Blank" }).click();
+  await dialog.getByLabel("Title", { exact: true }).fill(title);
+  await dialog.getByLabel("Intent").fill("add() subtracts.");
+  await box().check();
+  const [req] = await Promise.all([
+    page.waitForRequest((r) => r.url().endsWith("/api/tickets") && r.method() === "POST"),
+    dialog.getByRole("button", { name: "Create ticket" }).click(),
+  ]);
+  expect(req.postDataJSON().autoApprove).toBe(true);
+  await expect(page.locator("#drawer").getByText("Auto-approve", { exact: true })).toBeVisible();
+  // The spec, the plan (the fake check gives no verdict) and the build: no button pressed.
+  await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 });
+  await expect(page.locator("#items")).toContainText("Auto-approved the spec");
+  await expect(page.locator("#items")).toContainText("Auto-approve builds the plan as it is");
+  // The next ticket starts without it again.
+  dialog = await openDialog(page);
+  await expect(box()).not.toBeChecked();
 });
 
 test("from an issue: the Bug form is filled, the issue hears about it and gets the step's label", async ({ page }) => {
@@ -320,6 +382,50 @@ test("from an issue: the Bug form is filled, the issue hears about it and gets t
   await expect(page.getByRole("link", { name: "octo/demo#5 ↗" })).toBeVisible();
   await expect.poll(() => ghCalls().some((c) => c[0] === "issue" && c[1] === "comment" && c[2] === "5")).toBe(true);
   await expect.poll(() => ghCalls().some((c) => c[1] === "edit" && c.includes("agent: spec"))).toBe(true);
+});
+
+test("the backlog: open issues without a ticket, and Start fills the dialog without starting anything", async ({ page }) => {
+  // After the test above: #5 has a ticket, #6 has none.
+  await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
+  const backlog = page.getByRole("region", { name: "Backlog" });
+  const toggle = backlog.getByRole("button", { name: "1 open issue" });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(backlog.getByText("#6 Docs: explain mul()")).toBeHidden();
+  await toggle.click();
+  await expect(backlog.getByRole("link", { name: "#6 Docs: explain mul()" })).toHaveAttribute("href", "https://github.com/octo/demo/issues/6");
+  await expect(backlog).toContainText("demo · docs");
+  await expect(backlog).not.toContainText("#5");
+
+  const comments = ghCalls().filter((c) => c[1] === "comment").length;
+  await backlog.getByRole("button", { name: "Start" }).click();
+  const dialog = page.getByRole("dialog", { name: "New ticket" });
+  await expect(dialog.getByText("From #6 Docs: explain mul()")).toBeVisible();
+  await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue("Docs: explain mul()");
+  await expect(dialog.locator("input[name=issue]")).toHaveValue("6");
+  // Nothing made and nothing posted until Create ticket.
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toBeHidden();
+  expect(ghCalls().filter((c) => c[1] === "comment").length).toBe(comments);
+  await expect(backlog.getByRole("link", { name: "#6 Docs: explain mul()" })).toBeVisible();
+});
+
+test("Start from the backlog while the dialog is on another repo: the issue's text survives the forms loading late", async ({ page }) => {
+  const dialog = await openDialog(page);
+  await dialog.getByLabel("Repository", { exact: true }).selectOption({ label: "local" });
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await page.route(/\/api\/intent-forms/, async (route) => (await new Promise((r) => setTimeout(r, 800)), route.continue()));
+  const backlog = page.getByRole("region", { name: "Backlog" });
+  const toggle = backlog.getByRole("button", { name: "1 open issue" });
+  if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+  await backlog.getByRole("button", { name: "Start" }).click();
+  await expect(dialog.getByLabel("Repository", { exact: true })).toHaveValue(/demo$/);
+  await expect(dialog.getByText("From #6 Docs: explain mul()")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Blank" })).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog.getByLabel("Intent")).toHaveValue(/mul\(\) has no doc comment/);
+  await page.waitForTimeout(1000); // past the delayed forms: nothing replaces the text after
+  await expect(dialog.getByLabel("Intent")).toHaveValue(/mul\(\) has no doc comment/);
+  await expect(dialog.locator("input[name=issue]")).toHaveValue("6");
+  await dialog.getByRole("button", { name: "Close" }).click();
 });
 
 test("the dialog asks only what it needs", async ({ page }) => {
@@ -493,16 +599,13 @@ test.describe("an issue that loads late", () => {
     await expect(issueInput(dialog)).toHaveValue("");
   });
 
-  test("the current pick failing unlinks and says why", async ({ page }) => {
+  test("the current pick failing unlinks and says why, in place", async ({ page }) => {
     const release = await holdIssue(page, 5, { fail: true });
     const dialog = await openDialog(page);
     await pickFive(dialog);
-    const alert = page.waitForEvent("dialog");
-    const released = release(); // the page's alert() blocks it until dismissed, so release() can't finish first
-    const d = await alert;
-    expect(d.message()).toBe("GitHub is down");
-    await d.dismiss();
-    await released;
+    await expect(dialog.getByRole("status")).toHaveText("Loading #5…");
+    await release();
+    await expect(dialog.getByRole("alert")).toHaveText("Couldn't load #5: GitHub is down");
     await expect(dialog.getByRole("button", { name: "Start from an issue" })).toBeVisible();
     await expect(dialog.getByText("From #5")).toBeHidden();
     await expect(issueInput(dialog)).toHaveValue("");
@@ -575,7 +678,7 @@ test("a half-answered question keeps its place, choices and Other text through r
   };
   await kept();
   await page.getByRole("tab", { name: "Debug" }).click();
-  await page.getByRole("tab", { name: "Now" }).click();
+  await page.getByRole("tab", { name: "Conversation" }).click();
   await kept();
   await page.getByRole("button", { name: "Back" }).click();
   await expect(page.getByText("1 of 2 ·")).toBeVisible();
@@ -584,10 +687,9 @@ test("a half-answered question keeps its place, choices and Other text through r
   await expect(page.getByText("2 of 2 ·")).toBeVisible();
   await page.getByRole("button", { name: "Send answers" }).click();
   await expect(page.locator("#now-body")).toContainText("Operator: +");
-  await page.getByRole("tab", { name: "History" }).click();
   await expect(page.locator("#items")).toContainText("→ +");
   await expect(page.locator("#items")).toContainText("→ foo");
-  await page.getByRole("tab", { name: "Now" }).click();
+  await page.getByRole("tab", { name: "Conversation" }).click();
   await page.getByRole("button", { name: "Approve and plan" }).click();
   await page.getByRole("button", { name: "Approve and build" }).click();
   await expect(page.locator("#now-body .request")).toContainText("touch built.txt");
@@ -605,7 +707,6 @@ test("leaving the ticket forgets a half-answered question", async ({ page }) => 
   await expect(page.getByText("1 of 2 ·")).toBeVisible();
   await expect(page.getByRole("radio", { name: "+" })).not.toBeChecked();
   await page.getByRole("button", { name: "Decline" }).click();
-  await page.getByRole("tab", { name: "History" }).click();
   await expect(page.locator("#items")).toContainText("(no answer)");
 });
 
@@ -630,7 +731,7 @@ test("a waiting plan keeps its feedback, edited check command and cursor through
   await page.locator("#d-cancel").click(); // so the checks never run
 });
 
-test("a ticket opens on Now, whatever tab was open before; History has no tool calls and Debug does", async ({ page }) => {
+test("a ticket opens on the conversation, whatever tab was open before; it has no tool calls and Debug does", async ({ page }) => {
   const title = unique("Opens on Now");
   const dialog = await openDialog(page);
   await dialog.getByRole("button", { name: "Blank" }).click();
@@ -645,15 +746,19 @@ test("a ticket opens on Now, whatever tab was open before; History has no tool c
   await expect(page.getByRole("tab", { name: "Debug" })).toHaveAttribute("aria-selected", "true");
   await page.locator("#d-close").click();
   await card(page, title).click();
-  await expect(page.getByRole("tab", { name: "Now" })).toHaveAttribute("aria-selected", "true");
-  await page.getByRole("tab", { name: "History" }).click();
+  await expect(page.getByRole("tab", { name: "Conversation" })).toHaveAttribute("aria-selected", "true");
   await expect(page.locator("#items .item.tool")).toHaveCount(0);
 });
 
-test("the long ticket: the decision is in view on Now without scrolling; History folds the old spec and has no tool calls; Debug lists them", async ({ page }) => {
+test("the long ticket: the decision is in view without scrolling; the conversation above folds the old spec and has no tool calls; Debug lists them", async ({ page }) => {
   await open(page, "Long ticket");
   await expect(page.locator("#d-turn")).toContainText("Your turn: approve the plan");
   await expect(page.getByRole("button", { name: "Approve and build" })).toBeInViewport();
+  // The history above is announced, and the line jumps to its start.
+  const earlier = page.getByRole("button", { name: /^↑ \d+ earlier messages?$/ });
+  await expect(earlier).toBeInViewport();
+  await earlier.click();
+  await expect(page.locator("#items > *").first()).toBeInViewport();
   await expect(page.getByRole("button", { name: "Show 9 more" })).toBeVisible();
   await expect(page.locator("ol.criteria li:visible")).toHaveCount(5);
   await expect(page.getByLabel("Check command")).toHaveValue("npm test");
@@ -661,12 +766,11 @@ test("the long ticket: the decision is in view on Now without scrolling; History
   await page.getByRole("button", { name: "Show 9 more" }).click();
   await expect(page.locator("ol.criteria li:visible")).toHaveCount(14);
   await expect(page.getByRole("button", { name: /Show \d+ more/ })).toHaveCount(0);
-  await page.getByRole("tab", { name: "History" }).click();
   await expect(page.locator("#items .old-doc")).toHaveCount(1);
   await expect(page.locator("#items .old-doc summary")).toHaveText("Spec v1 · sent back: Be shorter");
   await expect(page.locator("#items .item.tool")).toHaveCount(0);
   await page.getByRole("tab", { name: "Debug" }).click();
-  await expect(page.getByRole("tabpanel")).toContainText("calls"); // the tool calls are listed here, not in History
+  await expect(page.getByRole("tabpanel")).toContainText("calls"); // the tool calls are listed here, not in the conversation
   await expect(page.getByRole("tabpanel")).toContainText("lab/long"); // the branch left the header, it is here
 });
 
@@ -685,11 +789,10 @@ test("spec review: whose turn, compact criteria with Show more, a bar that stays
   await expect(page.locator("ol.criteria li").first().locator("code")).toHaveText("AC1");
   await page.getByRole("button", { name: "Show 36 more" }).click();
   await expect(page.locator("ol.criteria li:visible")).toHaveCount(41);
-  await page.locator("#now-body").evaluate((e) => (e.scrollTop = 0));
+  await page.locator("#chat").evaluate((e) => (e.scrollTop = e.scrollHeight)); // scrolled to the end, the bar is still there
   await expect(page.getByRole("button", { name: "Approve and plan" })).toBeInViewport();
   await expect(page.getByLabel("Spec feedback")).toBeInViewport();
   await expect(page.getByLabel("Follow-up message")).toBeHidden();
-  await page.getByRole("tab", { name: "History" }).click();
   await expect(page.getByLabel("Follow-up message")).toBeHidden();
 });
 
@@ -705,7 +808,6 @@ test("plan review: the check command is editable and the approved one is kept", 
   await page.getByLabel("Check command").fill("echo plan-screen");
   await page.getByRole("button", { name: "Approve and build" }).click();
   await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 });
-  await page.getByRole("tab", { name: "History" }).click();
   await expect(page.locator("#items .item.plan")).toContainText("echo plan-screen");
 });
 
@@ -713,7 +815,7 @@ test("checks failed: the command, the last 20 lines, the full output, the reply 
   await open(page, "Seed checks failed");
   await expect(page.locator("#d-turn")).toContainText("Your turn: the checks failed");
   await expect(page.locator("#now-body")).toContainText("npm test");
-  await expect(page.locator("#now-body")).toContainText("exit 1");
+  await expect(page.locator("#now-body")).toContainText("Exit 1");
   await expect(page.locator("#now-body .tail")).toContainText("output line 200");
   await expect(page.locator("#now-body .tail")).toContainText("output line 181");
   await expect(page.locator("#now-body .tail")).not.toContainText(/output line 180(?!\d)/);
@@ -794,7 +896,20 @@ test("running shows the current activity; queued says it waits for a slot; merge
   await expect(page.getByLabel("Follow-up message")).toBeHidden();
 });
 
-test("the Now tab is marked when it becomes your turn while you are on History", async ({ page }) => {
+test("a renamed folder: its tab says the folder is gone, and Move tickets puts them under the folder it is now", async ({ page }) => {
+  await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
+  const tabs = page.getByRole("group", { name: "Show tickets of" });
+  await tabs.getByRole("button", { name: "old-name" }).click();
+  const note = page.getByRole("note");
+  await expect(note).toContainText("isn't there any more");
+  await note.getByLabel("Its folder now").selectOption({ label: "local" });
+  await note.getByRole("button", { name: "Move tickets" }).click();
+  await expect(tabs.getByRole("button", { name: "old-name" })).toHaveCount(0);
+  await expect(tabs.getByRole("button", { name: "local", pressed: true })).toBeVisible();
+  await expect(page.getByRole("note")).toHaveCount(0);
+});
+
+test("the Conversation tab is marked when it becomes your turn while you are on Debug", async ({ page }) => {
   const title = unique("Marker");
   const dialog = await openDialog(page);
   await dialog.getByRole("button", { name: "Blank" }).click();
@@ -802,15 +917,15 @@ test("the Now tab is marked when it becomes your turn while you are on History",
   await dialog.getByLabel("Intent").fill("add() subtracts.");
   await dialog.getByRole("button", { name: "Create ticket" }).click();
   await expect(page.getByRole("button", { name: "Approve and plan" })).toBeVisible();
-  await page.getByRole("tab", { name: "History" }).click();
+  await page.getByRole("tab", { name: "Debug" }).click();
   const token = fs.readFileSync(path.join(dir, "token"), "utf8");
   const headers = { "X-SDLCopilot-Token": token };
   const { tickets: list } = (await (await page.request.get("/api/tickets", { headers })).json()) as { tickets: { id: string; title: string }[] };
   const id = list.find((t) => t.title === title)!.id;
   await page.request.post(`/api/tickets/${id}/spec`, { headers, data: { approve: true, feedback: "" } });
   await expect(page.locator("#tab-now")).toHaveClass(/unseen/, { timeout: 20_000 });
-  await expect(page.getByRole("tab", { name: "History" })).toHaveAttribute("aria-selected", "true"); // the tab stayed
-  await page.getByRole("tab", { name: /^Now/ }).click();
+  await expect(page.getByRole("tab", { name: "Debug" })).toHaveAttribute("aria-selected", "true"); // the tab stayed
+  await page.getByRole("tab", { name: /^Conversation/ }).click();
   await expect(page.locator("#tab-now")).not.toHaveClass(/unseen/);
   await expect(page.locator("#d-turn")).toContainText("Your turn: approve the plan");
 });
@@ -886,7 +1001,6 @@ test("a tool request is denied on Now, and the build goes on", async ({ page }) 
   await expect(page.locator("#now-body .request")).toContainText("touch built.txt");
   await page.getByRole("button", { name: "Deny", exact: true }).click();
   await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 }); // the build asks nothing else
-  await page.getByRole("tab", { name: "History" }).click();
   await expect(page.locator("#items .request").first()).toContainText("denied");
   await expect(page.locator("#items .request")).toHaveCount(1);
 });

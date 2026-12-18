@@ -13,21 +13,21 @@
 <body>
   <main>
     <header><h1>SDLCopilot</h1><div id="repo-filter" class="segmented" role="group" aria-label="Show tickets of"></div><span id="today" class="muted"></span><button type="button" id="report-open">Report</button><button class="primary" type="button" id="new-open">New ticket</button></header>
-    <div id="board"></div>
+    <div id="board"><p class="loading" role="status">Loading tickets…</p></div>
     <section id="report" hidden aria-label="Report"></section>
   </main>
   <dialog id="new-dialog" aria-labelledby="new-heading">
     <form id="new">
       <div class="dialog-head"><h2 id="new-heading">New ticket</h2><button type="button" id="new-close" aria-label="Close">✕</button></div>
       <div id="repo-row">
-        <select name="repo" required aria-label="Repository"></select>
+        <select name="repo" required aria-label="Repository"><option value="" disabled selected>Loading…</option></select>
         <span id="repo-add" hidden><input name="github" placeholder="owner/name or github.com link" aria-label="GitHub repository to add"><button type="button" id="clone">Add</button><button type="button" id="clone-cancel">Cancel</button></span>
-        <span id="repo-hint" class="muted"></span>
+        <span id="repo-hint" class="muted"><span class="loading" role="status">Loading repositories…</span></span>
       </div>
-      <div id="pick" role="group" aria-label="Kind of ticket"></div>
+      <div id="pick" role="group" aria-label="Kind of ticket"><p class="loading" role="status">Loading forms…</p></div>
       <input name="title" placeholder="Title (optional)" aria-label="Title">
       <div id="fields"></div>
-      <details id="models"><summary>More</summary><div class="muted">Models per phase</div><div id="model-rows"></div></details>
+      <details id="models"><summary>More</summary><div class="muted">Models per phase</div><div id="model-rows"><p class="loading" role="status">Loading…</p></div></details>
       <div class="dialog-foot">
         <button class="primary" type="submit">Create ticket</button>
       </div>
@@ -45,16 +45,17 @@
         <button id="d-close" class="icon" type="button" aria-label="Close">✕</button>
       </div>
       <div id="tabs" class="segmented" role="tablist" aria-label="Ticket view">
-        <button type="button" role="tab" id="tab-now" aria-selected="true" aria-controls="now">Now</button>
-        <button type="button" role="tab" id="tab-history" aria-selected="false" aria-controls="history">History</button>
+        <button type="button" role="tab" id="tab-now" aria-selected="true" aria-controls="now">Conversation</button>
       </div>
     </div>
     <div id="now" role="tabpanel" aria-labelledby="tab-now">
-      <div id="now-body" tabindex="0" role="region" aria-label="What to do now"></div>
+      <!-- One scroll, in time order like a chat: what happened, then what waits for you, last. -->
+      <div id="chat" tabindex="0">
+        <div id="items" aria-live="polite" role="region" aria-label="Conversation"></div>
+        <button type="button" id="earlier" class="link" hidden></button>
+        <div id="now-body" role="region" aria-label="What to do now"></div>
+      </div>
       <div id="now-bar" hidden></div>
-    </div>
-    <div id="history" role="tabpanel" aria-labelledby="tab-history" hidden>
-      <div id="items" aria-live="polite" tabindex="0" role="region" aria-label="Conversation"></div>
     </div>
     <form id="followup" aria-label="Follow-up">
       <textarea name="prompt" rows="1" placeholder="Follow up (resumes the same session). Enter sends, Shift+Enter for a new line" aria-label="Follow-up message"></textarea>
