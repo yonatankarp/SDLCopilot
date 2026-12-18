@@ -882,6 +882,19 @@ test("running shows the current activity; queued says it waits for a slot; merge
   await expect(page.getByLabel("Follow-up message")).toBeHidden();
 });
 
+test("a renamed folder: its tab says the folder is gone, and Move tickets puts them under the folder it is now", async ({ page }) => {
+  await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
+  const tabs = page.getByRole("group", { name: "Show tickets of" });
+  await tabs.getByRole("button", { name: "old-name" }).click();
+  const note = page.getByRole("note");
+  await expect(note).toContainText("isn't there any more");
+  await note.getByLabel("Its folder now").selectOption({ label: "local" });
+  await note.getByRole("button", { name: "Move tickets" }).click();
+  await expect(tabs.getByRole("button", { name: "old-name" })).toHaveCount(0);
+  await expect(tabs.getByRole("button", { name: "local", pressed: true })).toBeVisible();
+  await expect(page.getByRole("note")).toHaveCount(0);
+});
+
 test("the Conversation tab is marked when it becomes your turn while you are on Debug", async ({ page }) => {
   const title = unique("Marker");
   const dialog = await openDialog(page);

@@ -1,4 +1,5 @@
 import { $, api, el, loadFailed, report } from "../../core/dom.js";
+import { renderBoard } from "../../core/board.js";
 import { repoName, state } from "../../core/state.js";
 import { loadForms, noForms } from "./forms.js";
 
@@ -19,6 +20,7 @@ function renderRepos(selected) {
 async function fetchRepos(selected) {
   const { repos: list, selected: serverSelected, roots } = await api("GET", "/api/repos");
   state.repos = list;
+  renderBoard(); // a gone folder's note lists them
   renderRepos(selected ?? localStorage.getItem("repo") ?? serverSelected);
   $("repo-hint").textContent = state.repos.length ? "" : `No git repositories in ${roots.join(", ") || "REPO_ROOTS"}: choose "Add a repo…" in the menu, or set REPO_ROOTS.`;
 }
