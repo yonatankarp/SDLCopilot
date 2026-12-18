@@ -1,35 +1,38 @@
 # Report: Add an open-source LICENSE and a license badge
 
-As of 2026-12-14 11:24:27 UTC (in progress)
+As of 2026-12-18 22:28:20 UTC (in progress)
 
 ## Time in each status
 
 | Status | Time | Entries |
 |---|---|---|
-| Queued | 9s | 5 |
-| Running | 1m | 4 |
+| Queued | 9s | 9 |
+| Running | 2m | 6 |
 | Answer needed | 2m | 1 |
 | Approve spec | 3m | 1 |
 | Checking the plan | 25s | 1 |
 | Approve plan | 0s | 1 |
-| Running checks | 34s | 1 |
-| Reviewing | 19s | 1 |
-| Ready to merge | 0s | 1 |
+| Running checks | 3m | 3 |
+| Reviewing | 1m | 3 |
+| Ready to merge | 0s | 2 |
+| Shipping | 12s | 2 |
+| Ship failed | 106h 59m | 1 |
+| PR open | 22s | 1 |
 
 ## Where the time went
 
 |  | Time | Share |
 |---|---|---|
-| Agent working | 2m | 29% |
-| Lab working | 34s | 8% |
-| Waiting for you | 5m | 61% |
-| Waiting for CI | 0s | 0% |
-| Queued | 9s | 2% |
-| Total | 7m | 100% |
+| Agent working | 4m | 0% |
+| Lab working | 3m | 0% |
+| Waiting for you | 107h 04m | 100% |
+| Waiting for CI | 22s | 0% |
+| Queued | 9s | 0% |
+| Total | 107h 11m | 100% |
 
 ## Asks
 
-Needed you 4 times: 1 tool asks, 3 gates.
+Needed you 6 times: 1 tool asks, 5 gates.
 
 ### Tool asks
 
@@ -41,9 +44,10 @@ Needed you 4 times: 1 tool asks, 3 gates.
 
 | Reason | Count |
 |---|---|
+| Ready to merge | 2 |
 | Approve spec | 1 |
 | Approve plan | 1 |
-| Ready to merge | 1 |
+| Ship failed | 1 |
 
 ## Runs and cost per phase
 
@@ -52,7 +56,7 @@ Needed you 4 times: 1 tool asks, 3 gates.
 | spec | 1 | 0 | strong (high), opus | $0.20 |
 | plan | 1 | 0 | strong (high), opus | $0.25 |
 | plancheck | 1 | 0 | strong (high), opus | $0.24 |
-| build | 1 | 0 | balanced (medium), sonnet | $0.11 |
-| review | 1 | 0 | strong (high), opus | $0.15 |
+| build | 3 | 0 | balanced (medium), sonnet | $0.28 |
+| review | 3 | 0 | strong (high), opus | $0.60 |
 
-Total: 5 runs, $0.96
+Total: 9 runs, $1.57
