@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Ticket } from "../../../src/core/store.ts";
-import { AUTO_DENIED } from "../../../src/core/runner.ts";
+import { AUTO_DENIED, AUTO_FIX_NOTE } from "../../../src/core/runner.ts";
 import { AUTO_NOTE, AUTO_PLAN_REVISIONS, renderDoc } from "../../../src/features/gates/index.ts";
-import { planCheck, planResult, result, setup, SPEC, specResult } from "../../lab.ts";
+import { msg, PASS, planCheck, planResult, result, setup, SPEC, specResult } from "../../lab.ts";
 
 /** Every status the ticket passed through, in order. */
 function statuses(events: import("node:events").EventEmitter): string[] {
@@ -125,4 +125,22 @@ test("auto-approve is off unless the ticket was made with it", async () => {
   runner.enqueue("t-1", "spec it");
   await review;
   assert.equal(store.getTicket("t-1")!.autoApprove, false);
+});
+
+test("auto-approve: a fix run that leaves something for you doesn't stop the ticket; the checks run again", async () => {
+  let builds = 0;
+  const FAIL = { exitCode: 1, output: "1 test failed", timedOut: false, durationMs: 5 };
+  const { store, events, runner, prompts, checkCalls, statusIs } = setup(async function* () {
+    yield ++builds === 1 ? result(0.01)
+      : msg({ type: "result", subtype: "success", result: "Fixed it.\n\n## Needs you\n\n- Should negatives wrap?", total_cost_usd: 0.01, num_turns: 2, session_id: "s-1" });
+  }, "build", { checkCommand: "npm test", checks: [FAIL, PASS], autoApprove: true });
+  const seen = statuses(events);
+  const done = statusIs("done");
+  runner.enqueue("t-1", "build");
+  await done;
+  assert.ok(prompts[1].endsWith(AUTO_FIX_NOTE), "the fix run is told nobody reads a Needs you section");
+  assert.ok(!prompts[0].endsWith(AUTO_FIX_NOTE), "only fix runs");
+  assert.ok(!seen.includes("needs_decision"));
+  assert.equal(checkCalls.length, 2, "checked again after the fix");
+  assert.match(store.listItems("t-1").findLast((i) => i.kind === "auto")!.text, /Auto-approve goes on/);
 });

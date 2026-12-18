@@ -49,6 +49,8 @@ interface Pending {
 /** The core's own phase: do the work. It may change code; it ends in the after-build steps, then done. */
 /** What an auto-approved ticket's agent hears when a call would have asked you. */
 export const AUTO_DENIED = "Denied without asking: this ticket runs on auto-approve and no one is watching. Do without it and say in your summary what you couldn't do.";
+/** What an auto-approved ticket's fix runs hear after their prompt: a "Needs you" section has no reader. */
+export const AUTO_FIX_NOTE = `\n\nThis ticket runs on auto-approve: nobody will read a "Needs you" section or answer one. Decide what it would have listed yourself, as the spec and plan allow, and say so in your summary; what you can't do at all, leave out and say why.`;
 const BUILD: PhaseDef = { name: "build", order: 30, tools: TOOLS, model: { tier: "balanced", effort: "medium" } };
 
 export type Lab = ReturnType<typeof createLab>;
@@ -239,7 +241,8 @@ export function createLab(deps: LabDeps) {
       const sessionCostBefore = fresh ? 0 : ticket.costUsd - ticket.priorCostUsd; // total_cost_usd counts the whole session
       const r: Run = { ticket, job, phase, fresh, model: ran, sessionCostBefore, signal: abort.signal };
       hook("runStart", r);
-      const decided = (id: string, how: string) => (res: PermissionResult) => (hook("decision", r, id, res.behavior === "allow" ? how : `${how}: denied`), res);
+      const decided = (id: string, how: string) => (res: PermissionResult) =>
+        (hook("decision", r, id, res.behavior === "allow" ? how : res.message === AUTO_DENIED ? "auto-approve: denied without asking" : `${how}: denied`), res);
 
       // What features add to this session: none (the usual case without CLAUDE.md or skills) leaves the options as they were.
       const named = features.flatMap((f) => { try { const add = f.session?.(r); return add ? [{ feature: f.name, add }] : []; } catch (err) { console.error(`Feature ${f.name}: session:`, err); return []; } });
@@ -252,7 +255,7 @@ export function createLab(deps: LabDeps) {
       const left = maxTicketUsd == null ? Infinity : maxTicketUsd - store.getTicket(ticket.id)!.costUsd;
       capped = !job.byYou && left < phaseBudget;
       const messages = query({
-        prompt: job.prompt,
+        prompt: ticket.autoApprove && job.fix ? job.prompt + AUTO_FIX_NOTE : job.prompt,
         options: {
           cwd: ticket.worktree,
           model: model.model,
@@ -335,7 +338,11 @@ export function createLab(deps: LabDeps) {
       if (!gotResult) failure = "Agent stopped without a result.";
       // Inside the run's slot: Cancel still reaches what a phase or a step does next (checks run here).
       if (success && phase.onSuccess) await phase.onSuccess(r, success);
-      else if (success && job.fix && leftForYou(success.result)) {
+      else if (success && job.fix && leftForYou(success.result) && ticket.autoApprove) {
+        // Auto-approve: nobody reads it, so the ticket goes on; a fix that really can't be made runs out of rounds.
+        addItem(ticket.id, { kind: "auto", text: "The fix run listed something for you. Auto-approve goes on: the checks and review run again.", meta: {} });
+        await stepsFrom(0, { ticket: store.getTicket(ticket.id)!, job, signal: abort.signal });
+      } else if (success && job.fix && leftForYou(success.result)) {
         // A fix run can't ask you: what it couldn't settle stops here, instead of going round the checks and review again.
         addItem(ticket.id, { kind: "error", text: "The fix run left something for you: see its \"Needs you\" section. Reply to send it back to work.", meta: {} });
         setStatus(ticket.id, "needs_decision");
