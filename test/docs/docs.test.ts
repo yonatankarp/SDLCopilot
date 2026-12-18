@@ -16,6 +16,17 @@ const read = (f: string) => fs.readFileSync(path.join(root, f), "utf8").replace(
 const OLD = [["agentic", "sdlc", "lab"].join("-"), ["agentic", "sdlc", "lab"].join(" "), ["agentic", "lab"].join("-")];
 const OLD_TITLE = ["Upgrading from Agentic", "SDLC Lab"].join(" ");
 
+const mermaid = (text: string) => [...text.matchAll(/```mermaid\n([\s\S]*?)\n```/g)].map((m) => m[1]);
+// No forced theme, and every class sets its own text colour, so the diagram reads in GitHub's light and dark modes.
+function assertMermaidThemeSafe(block: string) {
+  assert.ok(!block.includes("%%{init"));
+  for (const l of block.split("\n").filter((l) => /^\s*classDef /.test(l))) {
+    for (const p of ["fill:", "stroke:", "color:"]) assert.ok(l.includes(p), `${p} in ${l}`);
+  }
+  assert.ok(block.includes("{{"));
+  assert.ok(block.includes("-.->"));
+}
+
 test("relative links in Markdown point at existing files", () => {
   const broken: string[] = [];
   // docs/agentic/ is skipped on purpose: past audit trails are not rewritten, so their links are not checked.
@@ -68,7 +79,41 @@ test("README: sections in order, badges, screenshots, no developer content", () 
   }
   assert.ok(readme.indexOf("docs/images/board.png") < readme.indexOf("## Install and first start"));
   for (const s of ["npm test", "npm run e2e", "npm run check", "| Step |", "src/core/"]) assert.ok(!readme.includes(s), s);
-  for (const l of ["docs/guide/README.md", "docs/development.md", "docs/design-notes/README.md"]) assert.ok(readme.includes(`](${l})`), l);
+  for (const l of ["docs/guide/README.md", "docs/development.md", "docs/design-notes/README.md", "docs/architecture.md"]) assert.ok(readme.includes(`](${l})`), l);
+  const blocks = mermaid(readme);
+  assert.equal(blocks.length, 1);
+  assert.ok(readme.indexOf("```mermaid") < readme.indexOf("## Requirements"));
+  assertMermaidThemeSafe(blocks[0]);
+});
+
+test("architecture doc: pipeline diagram and one paragraph per problem, each linked to a design note", () => {
+  const t = read("docs/architecture.md");
+  assert.equal(t.split("\n")[0], "# How SDLCopilot works");
+  const blocks = mermaid(t);
+  assert.equal(blocks.length, 1);
+  const d = blocks[0];
+  assertMermaidThemeSafe(d);
+  let last = -1;
+  for (const s of ["Intent", "Spec", "You approve the spec", "Plan", "Plan check", "Build in the ticket's own worktree", "Checks in the sandbox",
+    "Review with fresh context", "Pull request", "CI and review comments", "Merge"]) {
+    const i = d.indexOf(s, last);
+    assert.ok(i > last, s);
+    last = i;
+  }
+  assert.ok(d.includes("class specGate,planGate,askGate human"));
+  assert.ok(d.includes("ci -.->|failed CI or review comments| build"));
+  const heads = ["Worktree isolation", "Spec and plan gates", "Sandboxed verification", "Review loop", "PR babysitting"];
+  let pos = -1;
+  for (const h of heads) {
+    const i = t.indexOf(`### ${h}`);
+    assert.ok(i > pos, h);
+    pos = i;
+    const rest = t.slice(i + 4);
+    const end = rest.indexOf("\n### ");
+    const section = end < 0 ? rest : rest.slice(0, end);
+    assert.ok(section.includes("Without it") || section.includes("Without them"), h);
+    assert.match(section, /\]\(design-notes\/steps\/[^)]+\.md\)/, h);
+  }
 });
 
 test("the user guide covers every topic", () => {
