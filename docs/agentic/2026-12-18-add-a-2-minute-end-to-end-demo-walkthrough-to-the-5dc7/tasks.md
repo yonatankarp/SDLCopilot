@@ -1,12 +1,12 @@
 # Tasks: Add a 2-minute end-to-end demo walkthrough to the README
 
-Progress: 2 of 4 done
+Progress: 3 of 4 done
 
 | # | Item | Status | Commit | Check |
 |---|---|---|---|---|
 | 1 | Demo mode in the e2e server | done | aef7d00 | passed |
 | 2 | Demo spec, config and recorder | done | e8361f9 | passed |
-| 3 | Drop the board screenshot, update README, docs and docs test | in progress | - | - |
+| 3 | Drop the board screenshot, update README, docs and docs test | done | fa91b70 | passed |
 | 4 | Record and commit the demo | pending | - | - |
 
 ## Notes
@@ -32,3 +32,12 @@ Decided without you
 - Poster frame: `-sseof -1` takes the last second of the video, which is the final "Merged" pause.
 - `main()` deletes the temp output folder before recording, so a stale `marks.json` can't pass for a fresh one.
 - `segments` clamps idle intervals to `[0, total]` and drops any idle part shorter than 0.3 s into normal speed (it is removed, not kept), as the plan says.
+
+### Item 3: Drop the board screenshot, update README, docs and docs test
+
+Item 3 is done, but I haven't run `npm run check` or `npm test`. The README test will fail until item 4 records and commits `docs/images/demo.mp4` and `demo.png`.
+
+## Decided without you
+- The new "Demo video" section sits between "Screenshots" and "Design notes".
+- I added a sentence to it saying `npm run screenshots` does not retake the demo, and that the recording fails if a token link or your home-folder path shows on screen.
+- The alt text is checked only as non-empty, since the regex requires at least one character.
