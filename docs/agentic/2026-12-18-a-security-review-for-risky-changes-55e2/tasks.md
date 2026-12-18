@@ -7,7 +7,7 @@ Progress: 3 of 4 done
 | 1 | Security patterns and prompts (pure) | done | 3ec2b23 | passed |
 | 2 | General review reports security relevance | done | 22d4638 | passed |
 | 3 | Security feature, wiring and integration tests | done | 543de17 | passed |
-| 4 | Show security items in the UI | pending | - | - |
+| 4 | Show security items in the UI | in progress | - | - |
 
 ## Notes
 
