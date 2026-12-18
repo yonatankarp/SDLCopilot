@@ -45,6 +45,12 @@ test("the old name appears only in the design notes, the upgrade note, eval resu
   assert.equal(lock.packages[""].name, "sdlcopilot");
 });
 
+test("the repository has a LICENSE and declares it in package.json", () => {
+  assert.ok(fs.existsSync(path.join(root, "LICENSE")), "LICENSE exists");
+  assert.equal(JSON.parse(read("package.json")).license, "MIT");
+  assert.equal(JSON.parse(read("package-lock.json")).packages[""].license, "MIT");
+});
+
 test("package.json is named sdlcopilot", () => {
   assert.equal(JSON.parse(read("package.json")).name, "sdlcopilot");
 });
@@ -60,7 +66,9 @@ test("README: sections in order, badges, screenshots, no developer content", () 
     "https://img.shields.io/badge/node-24%2B-339933?logo=node.js&logoColor=white",
     "https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows%20%28alpha%29-lightgrey",
     "https://img.shields.io/badge/built%20with-Claude%20Agent%20SDK-D97757",
+    "https://img.shields.io/badge/license-MIT-blue",
   ]) assert.ok(readme.includes(url), url);
+  assert.ok(readme.includes("[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)"), "license badge links to LICENSE");
   assert.ok(!/img\.shields\.io\/(npm|github\/license|codecov|coveralls)/.test(readme));
   for (const n of ["board.png", "new-ticket.png", "approval.png", "review-ship.png"]) {
     assert.match(readme, new RegExp(`!\\[[^\\]]+\\]\\(docs/images/${n.replace(".", "\\.")}\\)`), n);

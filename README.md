@@ -1,6 +1,6 @@
 # SDLCopilot
 
-[![test](https://github.com/yonatankarp/sdlcopilot/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/yonatankarp/sdlcopilot/actions/workflows/test.yml) ![Node 24+](https://img.shields.io/badge/node-24%2B-339933?logo=node.js&logoColor=white) ![macOS | Linux | Windows (alpha)](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows%20%28alpha%29-lightgrey) [![Built with the Claude Agent SDK](https://img.shields.io/badge/built%20with-Claude%20Agent%20SDK-D97757)](https://code.claude.com/docs/en/agent-sdk/overview)
+[![test](https://github.com/yonatankarp/sdlcopilot/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/yonatankarp/sdlcopilot/actions/workflows/test.yml) ![Node 24+](https://img.shields.io/badge/node-24%2B-339933?logo=node.js&logoColor=white) ![macOS | Linux | Windows (alpha)](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows%20%28alpha%29-lightgrey) [![Built with the Claude Agent SDK](https://img.shields.io/badge/built%20with-Claude%20Agent%20SDK-D97757)](https://code.claude.com/docs/en/agent-sdk/overview) [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 A local kanban board where Claude agents take each ticket through intent → spec → plan → build → checks → review → ship. You approve at the gates: the spec, the plan, and anything the agent asks to run.
 
