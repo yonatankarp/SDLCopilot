@@ -17,6 +17,18 @@ Untick "Spec first" in the dialog to skip the spec and start at the plan; with n
 
 During the build the agent can't ask questions: it decides open details and lists them under "Decided without you" in the pull request.
 
+## Auto-approve
+
+Tick **Auto-approve** in the dialog to let one ticket run the whole pipeline without stopping for your approval. It is off by default and applies only to the ticket you make with it.
+
+- **Spec:** approved as soon as it's written.
+- **Plan:** the plan check still reads it. A plan it flags goes back to the planner with what the check found, up to 2 times, then it is built anyway; the plan check's card says which. A plan check with no verdict, or a plan with no spec to check against, is built as it is.
+- **Questions:** the spec and plan can't ask. Like the build, they decide and list each choice under "Decided without you".
+- **Commands outside the sandbox** (and anything else that would ask you) are denied without asking. The agent is told to do without and say what it couldn't do; Debug and the conversation keep the request, marked "denied without asking: auto-approve".
+- **Shipping:** as for any ticket, a GitHub repo gets its pull request and the lab merges it once CI and the review pass. A repo without GitHub still waits for you to merge into your checkout.
+
+Failures still stop for you: checks that keep failing, a failed review, the cost cap, a PR that needs you. The ticket shows **Auto-approve** in its header, and the conversation says what was approved without you.
+
 ## Settings
 
 `TIER_SPEC`, `TIER_PLAN`. See [Models and effort](models.md).

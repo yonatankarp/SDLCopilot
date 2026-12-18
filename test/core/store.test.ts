@@ -33,13 +33,14 @@ test("a step-01 database is migrated in place: old tickets become build phase", 
   assert.equal(store.getTicket("old")!.repo, "/repos/r", "found from its worktree");
   assert.equal(view().baseBranch, null, "unknown: its PR targets GitHub's default branch");
   assert.equal(view().prUrl, null);
+  assert.equal(store.getTicket("old")!.autoApprove, false, "older tickets never ran on auto-approve");
   store.updateTicket("old", { status: "running" });
   store.updateTicket("old", { status: "running" }); // no change: not logged twice
   store.markInterrupted(lab.statuses);
   assert.deepEqual(store.listStatusLog("old").map((s) => s.status), ["running", "interrupted"], "logged from step 06 on, restarts included");
   openStore(file); // opening again runs nothing twice
   const v = new DatabaseSync(file).prepare("PRAGMA user_version").get() as { user_version: number };
-  assert.equal(v.user_version, 8);
+  assert.equal(v.user_version, 9);
 });
 
 test("a feature's own tables: its migrations run once each, in order, tracked per feature", () => {

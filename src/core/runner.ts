@@ -47,6 +47,8 @@ interface Pending {
 }
 
 /** The core's own phase: do the work. It may change code; it ends in the after-build steps, then done. */
+/** What an auto-approved ticket's agent hears when a call would have asked you. */
+export const AUTO_DENIED = "Denied without asking: this ticket runs on auto-approve and no one is watching. Do without it and say in your summary what you couldn't do.";
 const BUILD: PhaseDef = { name: "build", order: 30, tools: TOOLS, model: { tier: "balanced", effort: "medium" } };
 
 export type Lab = ReturnType<typeof createLab>;
@@ -256,7 +258,8 @@ export function createLab(deps: LabDeps) {
           model: model.model,
           effort: model.effort,
           resume: fresh ? undefined : ticket.sessionId!,
-          tools: [...new Set([...phase.tools, ...adds.flatMap((a) => a.tools ?? [])])],
+          // Auto-approve: nobody answers, so no questions (the spec and plan decide instead, as the build does).
+          tools: [...new Set([...phase.tools, ...adds.flatMap((a) => a.tools ?? [])])].filter((t) => !(ticket.autoApprove && t === "AskUserQuestion")),
           ...(instructions && { systemPrompt: instructions }),
           ...(skills.length && { skills, plugins: adds.flatMap((a) => a.plugins ?? []) }),
           // Bash in a sandbox: what it may do runs without asking; a command that leaves it still asks you.
@@ -362,6 +365,11 @@ export function createLab(deps: LabDeps) {
   function ask(ticketId: string, tool: string, input: Record<string, unknown>, signal: AbortSignal, why = ""): Promise<PermissionResult> {
     const id = randomUUID();
     const text = why ? `${why}. ${describe(tool, input)}` : describe(tool, input);
+    // Auto-approve never waits for you: what would ask is denied, and the request stays on record (Debug, the audit).
+    if (store.getTicket(ticketId)?.autoApprove) {
+      addItem(ticketId, { kind: "request", text, meta: { tool, input, state: "denied", auto: true, ...(why && { why }) } }, id);
+      return Promise.resolve({ behavior: "deny", message: AUTO_DENIED });
+    }
     const request = addItem(ticketId, { kind: "request", text, meta: { tool, input, state: "pending", ...(why && { why }) } }, id);
     setStatus(ticketId, "needs_input");
     queueMicrotask(pump); // its slot is free while it waits (after pending has it)

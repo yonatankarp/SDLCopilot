@@ -45,6 +45,7 @@ export function openTicket({ lab, repos, worktreeRoot }: TicketDeps, input: Open
   const now = Date.now();
   const draft: Ticket = {
     id, repo, title, prompt, models, status: input.status ?? "queued", phase: input.phase ?? "build", branch, worktree, sessionId: null, costUsd: 0, priorCostUsd: 0, createdAt: now, statusSince: now,
+    autoApprove: body.autoApprove === true, // only a ticked box: off unless you chose it
   };
   const first = input.status ? { phase: draft.phase, prompt } : lab.begin(draft, { prompt, body }); // a feature's first phase (the spec, the plan), or the build
   const ticket = { ...draft, phase: first.phase };
