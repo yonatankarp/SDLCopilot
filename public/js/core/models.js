@@ -1,4 +1,4 @@
-import { $, api, el, report } from "./dom.js";
+import { $, api, el, loadFailed } from "./dom.js";
 import { state } from "./state.js";
 
 // A tier and effort per phase, preset to the server's defaults (reset goes back to them). The phases are the
@@ -20,4 +20,4 @@ function renderModels({ tiers, efforts, defaults }) {
 export const chosenModels = (f) =>
   f.elements["tier-build"] && Object.fromEntries(PHASES.map((p) => [p, { tier: f.elements[`tier-${p}`].value, effort: f.elements[`effort-${p}`].value }]));
 
-export const loadModels = () => api("GET", "/api/models").then(renderModels, report);
+export const loadModels = () => api("GET", "/api/models").then(renderModels, (err) => $("model-rows").replaceChildren(loadFailed("the models (tickets use the server's defaults)", err)));

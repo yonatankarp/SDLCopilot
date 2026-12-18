@@ -95,6 +95,34 @@ test("a browser without the key is told how to get one, not shown an empty page"
   expect(alerts).toEqual([]);
 });
 
+test("each part shows while its data loads, and says so in place when it fails", async ({ page }) => {
+  let releaseList!: () => void;
+  const listHeld = new Promise<void>((r) => (releaseList = r));
+  await page.route(/\/api\/tickets$/, async (route) => (await listHeld, route.continue()));
+  await page.route(/\/api\/models$/, (route) => route.fulfill({ status: 500, json: { error: "models down" } }));
+  await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
+  await expect(page.locator("#board").getByRole("status")).toHaveText("Loading tickets…");
+  // The dialog works meanwhile; the models say why they're missing instead of an alert.
+  await page.getByRole("button", { name: "New ticket" }).click();
+  await page.locator("#models summary").click();
+  await expect(page.locator("#model-rows").getByRole("alert")).toContainText("Couldn't load the models (tickets use the server's defaults): models down");
+  await page.getByRole("button", { name: "Close" }).click();
+  releaseList();
+  const row = page.locator("#board .row").first();
+  await expect(row).toBeVisible();
+  // A ticket opens at once from the board's copy; its conversation loads, then fails in place.
+  let failDetail!: () => void;
+  const detailHeld = new Promise<void>((r) => (failDetail = r));
+  await page.route(/\/api\/tickets\/[^/?]+$/, async (route) => (await detailHeld, route.fulfill({ status: 500, json: { error: "detail down" } })));
+  await row.locator(".row-title").click();
+  await expect(page.locator("#drawer")).toBeVisible();
+  await expect(page.locator("#items").getByRole("status")).toHaveText("Loading the conversation…");
+  failDetail();
+  await expect(page.locator("#items").getByRole("alert")).toHaveText("Couldn't load the conversation: detail down");
+  await page.getByRole("tab", { name: "Debug" }).click();
+  await expect(page.locator("#debug").getByRole("alert")).toHaveText("Couldn't load the runs: detail down");
+});
+
 test("the page is titled SDLCopilot", async ({ page }) => {
   await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
   await expect(page).toHaveTitle(/^(\(\d+\) )?SDLCopilot$/); // the count of tickets waiting for you comes first
@@ -318,6 +346,50 @@ test("from an issue: the Bug form is filled, the issue hears about it and gets t
   await expect.poll(() => ghCalls().some((c) => c[1] === "edit" && c.includes("agent: spec"))).toBe(true);
 });
 
+test("the backlog: open issues without a ticket, and Start fills the dialog without starting anything", async ({ page }) => {
+  // After the test above: #5 has a ticket, #6 has none.
+  await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
+  const backlog = page.getByRole("region", { name: "Backlog" });
+  const toggle = backlog.getByRole("button", { name: "1 open issue" });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(backlog.getByText("#6 Docs: explain mul()")).toBeHidden();
+  await toggle.click();
+  await expect(backlog.getByRole("link", { name: "#6 Docs: explain mul()" })).toHaveAttribute("href", "https://github.com/octo/demo/issues/6");
+  await expect(backlog).toContainText("demo · docs");
+  await expect(backlog).not.toContainText("#5");
+
+  const comments = ghCalls().filter((c) => c[1] === "comment").length;
+  await backlog.getByRole("button", { name: "Start" }).click();
+  const dialog = page.getByRole("dialog", { name: "New ticket" });
+  await expect(dialog.getByText("From #6 Docs: explain mul()")).toBeVisible();
+  await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue("Docs: explain mul()");
+  await expect(dialog.locator("input[name=issue]")).toHaveValue("6");
+  // Nothing made and nothing posted until Create ticket.
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toBeHidden();
+  expect(ghCalls().filter((c) => c[1] === "comment").length).toBe(comments);
+  await expect(backlog.getByRole("link", { name: "#6 Docs: explain mul()" })).toBeVisible();
+});
+
+test("Start from the backlog while the dialog is on another repo: the issue's text survives the forms loading late", async ({ page }) => {
+  const dialog = await openDialog(page);
+  await dialog.getByLabel("Repository", { exact: true }).selectOption({ label: "local" });
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await page.route(/\/api\/intent-forms/, async (route) => (await new Promise((r) => setTimeout(r, 800)), route.continue()));
+  const backlog = page.getByRole("region", { name: "Backlog" });
+  const toggle = backlog.getByRole("button", { name: "1 open issue" });
+  if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+  await backlog.getByRole("button", { name: "Start" }).click();
+  await expect(dialog.getByLabel("Repository", { exact: true })).toHaveValue(/demo$/);
+  await expect(dialog.getByText("From #6 Docs: explain mul()")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Blank" })).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog.getByLabel("Intent")).toHaveValue(/mul\(\) has no doc comment/);
+  await page.waitForTimeout(1000); // past the delayed forms: nothing replaces the text after
+  await expect(dialog.getByLabel("Intent")).toHaveValue(/mul\(\) has no doc comment/);
+  await expect(dialog.locator("input[name=issue]")).toHaveValue("6");
+  await dialog.getByRole("button", { name: "Close" }).click();
+});
+
 test("the dialog asks only what it needs", async ({ page }) => {
   const dialog = await openDialog(page);
   await expect(dialog.getByLabel("GitHub repository to add")).toBeHidden();
@@ -489,16 +561,13 @@ test.describe("an issue that loads late", () => {
     await expect(issueInput(dialog)).toHaveValue("");
   });
 
-  test("the current pick failing unlinks and says why", async ({ page }) => {
+  test("the current pick failing unlinks and says why, in place", async ({ page }) => {
     const release = await holdIssue(page, 5, { fail: true });
     const dialog = await openDialog(page);
     await pickFive(dialog);
-    const alert = page.waitForEvent("dialog");
-    const released = release(); // the page's alert() blocks it until dismissed, so release() can't finish first
-    const d = await alert;
-    expect(d.message()).toBe("GitHub is down");
-    await d.dismiss();
-    await released;
+    await expect(dialog.getByRole("status")).toHaveText("Loading #5…");
+    await release();
+    await expect(dialog.getByRole("alert")).toHaveText("Couldn't load #5: GitHub is down");
     await expect(dialog.getByRole("button", { name: "Start from an issue" })).toBeVisible();
     await expect(dialog.getByText("From #5")).toBeHidden();
     await expect(issueInput(dialog)).toHaveValue("");
