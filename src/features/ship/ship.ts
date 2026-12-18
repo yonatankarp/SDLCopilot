@@ -361,8 +361,7 @@ export function createShipper(deps: ShipDeps) {
       if (checks.state === "passed") {
         set("state = 'passed', last_error = NULL");
         note(t, `CI passed on ${row.base} after the merge (${short}).`, { watch: "base-ci", sha, outcome: "passed" });
-        clearPause(row.repo, row.base);
-        return;
+        return; // an older merge passing never ends a pause: checkHeads sees the branch head (R13a)
       }
       if (checks.state === "failed") {
         if (!deps.open) throw new Error("The lab cannot open tickets here");
@@ -417,7 +416,7 @@ export function createShipper(deps: ShipDeps) {
 
   /** The base branch is green again: the pause ends (R13a). */
   function clearPause(repo: string, base: string): void {
-    store.db.prepare("UPDATE ship_base_watch SET cleared_at = ? WHERE repo = ? AND base = ? AND cleared_at IS NULL").run(clock(), repo, base);
+    store.db.prepare("UPDATE ship_base_watch SET cleared_at = ? WHERE repo = ? AND base = ? AND state = 'failed' AND cleared_at IS NULL").run(clock(), repo, base);
   }
 
   /** For each paused branch: a newer head commit whose checks all passed ends the pause (R13a). */
