@@ -5,7 +5,7 @@
 | Ticket | `t-mxt5m0yz-5dc7` |
 | Created | 2026-12-18 15:39:32 UTC |
 | Branch | `agent/add-a-2-minute-end-to-end-demo-walkthrough-to-the-5dc7` |
-| Models | spec: strong (high), opus, plan: strong (high), opus, plancheck: strong (high), opus, build: balanced (medium), sonnet, review: strong (high), opus, retro: balanced (medium), sonnet |
+| Models | spec: strong (high), opus, plan: strong (high), opus, plancheck: strong (high), opus, build: balanced (medium), sonnet, review: strong (high), opus, retro: balanced (medium), sonnet, security: strong (high), opus |
 
 Resolve GitHub issue yonatankarp/SDLCopilot#103: Add a 2-minute end-to-end demo walkthrough to the README
 https://github.com/yonatankarp/SDLCopilot/issues/103
