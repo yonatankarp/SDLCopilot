@@ -1,4 +1,52 @@
-import { followUp, type FollowedUp, type FollowUp, type Finding, type Handoff } from "../review/prompts.ts";
+/** What the reviewer judges against: the approved spec (or the request when there was none) and the plan. */
+export interface Handoff {
+  spec?: string;
+  request: string;
+  plan: string;
+}
+type Severity = "blocking" | "suggestion";
+export interface FollowUp {
+  title: string;
+  status: "fixed" | "still open" | "no longer applies";
+  severity: Severity;
+  reason: string;
+}
+export interface FollowedUp {
+  title: string;
+  status: "fixed" | "still open" | "no longer applies" | "not followed up";
+  was: Severity;
+  severity: Severity;
+  reason: string;
+  /** The reviewer asked for another severity without a reason: the old one was kept. */
+  kept: boolean;
+}
+/** Previous findings and what the reviewer said about each (the general review's rules): what carries on, and what is shown. */
+function followUp(prev: SecurityFinding[], ups: FollowUp[] | undefined): { carried: SecurityFinding[]; previous: FollowedUp[] } {
+  const carried: SecurityFinding[] = [];
+  const previous: FollowedUp[] = [];
+  const seen = new Set<string>();
+  for (const p of prev) {
+    if (seen.has(p.title)) continue;
+    seen.add(p.title);
+    const u = (ups ?? []).find((x) => x.title === p.title);
+    const reason = u?.reason ?? "";
+    const rec = (status: FollowedUp["status"], severity: Severity, why: string, kept = false) =>
+      previous.push({ title: p.title, status, was: p.severity, severity, reason: why, kept });
+    if (u?.status === "fixed") rec("fixed", p.severity, reason);
+    else if (u?.status === "no longer applies" && reason.trim()) rec("no longer applies", p.severity, reason);
+    else if (u?.status === "still open") {
+      const change = u.severity !== p.severity;
+      const ok = change && reason.trim() !== "";
+      const severity = ok ? u.severity : p.severity;
+      rec("still open", severity, reason, change && !ok);
+      carried.push({ ...p, severity });
+    } else {
+      rec("not followed up", p.severity, "");
+      carried.push({ ...p });
+    }
+  }
+  return { carried, previous };
+}
 import type { PatternMatch } from "./patterns.ts";
 
 export interface SecurityFinding {
@@ -110,13 +158,8 @@ export function validate(f: SecurityFinding, exists: (file: string) => boolean):
 }
 
 export function judgeSecurity(out: SecurityOutput, exists: (file: string) => boolean, prev?: SecurityFinding[]): SecurityOutput {
-  const asFinding = (p: SecurityFinding): Finding => ({ severity: p.severity, file: p.file, title: p.title, detail: p.exploit, row: undefined });
-  const { carried, previous } = followUp((prev ?? []).map(asFinding), out.followUps, []);
-  const carriedBack: SecurityFinding[] = [];
-  for (const c of carried) {
-    const orig = (prev ?? []).find((p) => p.title === c.title);
-    if (orig) carriedBack.push({ ...orig, severity: c.severity });
-  }
+  const { carried, previous } = followUp(prev ?? [], out.followUps);
+  const carriedBack = carried;
   const fresh = out.findings.filter((f) => !carriedBack.some((c) => c.title === f.title)).map((f) => validate(f, exists));
   return { summary: out.summary, findings: [...fresh, ...carriedBack], previous };
 }
