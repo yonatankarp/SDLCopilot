@@ -48,4 +48,4 @@ Evidence:
 
 From ticket `t-mxsv69sb-55e2`: A security review for risky changes
 
-State: pending
+State: approved

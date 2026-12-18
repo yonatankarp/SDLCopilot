@@ -5,7 +5,7 @@
 | Ticket | `t-mxt54phg-7f5c` |
 | Created | 2026-12-18 15:26:04 UTC |
 | Branch | `agent/instructions-from-a-security-review-for-risky-7f5c` |
-| Models | spec: strong (high), opus, plan: strong (high), opus, plancheck: strong (high), opus, build: balanced (medium), sonnet, review: strong (high), opus, retro: balanced (medium), sonnet |
+| Models | spec: strong (high), opus, plan: strong (high), opus, plancheck: strong (high), opus, build: balanced (medium), sonnet, review: strong (high), opus, retro: balanced (medium), sonnet, security: strong (high), opus |
 
 ### 1. CLAUDE.md (append)
 
