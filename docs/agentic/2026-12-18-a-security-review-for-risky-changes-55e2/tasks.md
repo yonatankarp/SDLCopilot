@@ -1,11 +1,11 @@
 # Tasks: A security review for risky changes
 
-Progress: 1 of 4 done
+Progress: 2 of 4 done
 
 | # | Item | Status | Commit | Check |
 |---|---|---|---|---|
 | 1 | Security patterns and prompts (pure) | done | 3ec2b23 | passed |
-| 2 | General review reports security relevance | in progress | - | - |
+| 2 | General review reports security relevance | done | 22d4638 | passed |
 | 3 | Security feature, wiring and integration tests | pending | - | - |
 | 4 | Show security items in the UI | pending | - | - |
 
@@ -19,3 +19,11 @@ I added the security patterns and prompts as pure code with their tests (item 1)
 - `securityMatches` takes the current file for line matches from both `diff --git` and `+++ b/` headers, so a `+++` path wins, as it does in `changedPaths`.
 - The `<trigger>` block in `securityPrompt` lists each match as "matched `<pattern>` at <where>" and, when set, "the general reviewer flagged it: <reason>". It shows "- none" if there is neither.
 - `validate` also treats a non-string `file` or `exploit` as missing, not just an empty string.
+
+### Item 2: General review reports security relevance
+
+The general review now reports whether a change is security-relevant, and its fix loop keeps the security round count. `npm run check` passes. The review tests pass: 17 run, none failing. I didn't commit, and I didn't touch the security feature or later items.
+
+## Decided without you
+- `keep` is typed to return `Record<string, number>`. The inferred type didn't fit the job's counters type.
+- I added `REVIEW_SCHEMA` to the test file's imports.
