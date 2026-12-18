@@ -85,10 +85,12 @@ test("README: sections in order, badges, screenshots, no developer content", () 
     assert.match(readme, new RegExp(`!\\[[^\\]]+\\]\\(docs/images/${n.replace(".", "\\.")}\\)`), n);
     assert.ok(fs.statSync(path.join(root, "docs/images", n)).size > 0, n);
   }
-  assert.match(readme, /\[!\[[^\]]+\]\(docs\/images\/demo\.png\)\]\(docs\/images\/demo\.mp4\)/);
-  for (const n of ["demo.mp4", "demo.png"]) assert.ok(fs.statSync(path.join(root, "docs/images", n)).size > 0, n);
-  assert.ok(fs.statSync(path.join(root, "docs/images/demo.mp4")).size < 10 * 1024 * 1024);
-  assert.ok(readme.indexOf("docs/images/demo.png") < readme.indexOf("```mermaid"));
+  // A GIF, inline: GitHub plays no video kept in the repo.
+  assert.match(readme, /!\[[^\]]+\]\(docs\/images\/demo\.gif\)/);
+  assert.ok(!/demo\.(mp4|png)/.test(readme));
+  const gif = fs.statSync(path.join(root, "docs/images/demo.gif")).size;
+  assert.ok(gif > 0 && gif < 10 * 1024 * 1024);
+  assert.ok(readme.indexOf("docs/images/demo.gif") < readme.indexOf("```mermaid"));
   assert.ok(readme.indexOf("```mermaid") < readme.indexOf("## Install and first start"));
   assert.ok(!readme.includes("board.png"));
   assert.ok(!fs.existsSync(path.join(root, "docs/images/board.png")));
