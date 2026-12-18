@@ -1,6 +1,6 @@
-import { $, api, el, report } from "../../core/dom.js";
+import { $, api, el, loadFailed, report } from "../../core/dom.js";
 import { repoName, state } from "../../core/state.js";
-import { loadForms } from "./forms.js";
+import { loadForms, noForms } from "./forms.js";
 
 // Repositories: found in REPO_ROOTS on the server, or cloned from GitHub; each ticket names its own.
 
@@ -24,7 +24,13 @@ async function fetchRepos(selected) {
 }
 
 export async function loadRepos() {
-  await fetchRepos();
+  try {
+    await fetchRepos();
+  } catch (err) {
+    $("new").repo.firstChild.textContent = "No repositories";
+    noForms();
+    return $("repo-hint").replaceChildren(loadFailed("the repositories", err));
+  }
   await formsFor();
 }
 

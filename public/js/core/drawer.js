@@ -1,5 +1,5 @@
 import { renderBoard } from "./board.js";
-import { $, api, duration, el, money, report } from "./dom.js";
+import { $, api, duration, el, loadFailed, loading, money, report } from "./dom.js";
 import { keepDecisions } from "./keep.js";
 import { md } from "./markdown.js";
 import { repoName, state, status } from "./state.js";
@@ -14,6 +14,7 @@ const heads = []; // (ticket) → nodes, shown in the muted line of Now
 const nows = new Map(); // status → render(ticket) → { turn, say, next, body, bar }
 let tab = "now";
 let lastStatus = null;
+let detailError = null; // the open ticket's detail didn't load: the conversation says so instead of loading forever
 let kept = new Map(); // the screen's card waiting for you, kept across redraws (keep.js)
 function forgetDrafts() {
   kept = new Map();
@@ -68,12 +69,20 @@ export async function select(id, { decision = false } = {}) {
   state.selectedId = id;
   state.live = null;
   // Open at once from the board's copy; the conversation fills in when the detail arrives.
+  detailError = null;
   if (!reopen && state.tickets.has(id)) {
     state.detail = null;
     state.items = [];
     open(id);
   }
-  const data = await api("GET", `/api/tickets/${id}`);
+  let data;
+  try {
+    data = await api("GET", `/api/tickets/${id}`);
+  } catch (err) {
+    // Open on the board's copy: the conversation says it failed, in place. Otherwise the caller hears of it.
+    if (state.selectedId === id && !state.detail && !$("drawer").hidden) return void ((detailError = err), renderItems());
+    throw err;
+  }
   if (state.selectedId !== id) return; // another ticket was opened meanwhile
   state.tickets.set(id, data.ticket);
   state.detail = data;
@@ -95,6 +104,9 @@ function open(id) {
   show("now"); // a ticket always opens on the conversation
   renderHead();
 }
+
+/** What shows in place of the open ticket's detail until it arrives, or that it didn't. */
+export const detailPlaceholder = (what) => (detailError ? loadFailed(what, detailError) : loading(`Loading ${what}…`));
 
 /** The end of the chat: the bottom, or the top of what waits for you when that is taller than the view (a long spec reads from its start). */
 function toEnd() {
@@ -237,7 +249,7 @@ function renderConversation() {
   const chat = state.items.filter((it) => cards.get(it.kind) !== null);
   // A document card repeats the agent's last message, so that message is not shown twice; the Now screen shows its own item.
   const shown = chat.filter((it, i) => it.id !== nowItem && !(it.kind === "assistant" && repeats.has(chat[i + 1]?.kind) && chat[i + 1].text === it.text));
-  box.replaceChildren(...(state.detail || shown.length ? shown.map((it) => (cards.get(it.kind) ?? plain)(it)) : [el("p", { className: "muted" }, "Loading…")]));
+  box.replaceChildren(...(state.detail || shown.length ? shown.map((it) => (cards.get(it.kind) ?? plain)(it)) : [detailPlaceholder("the conversation")]));
   // Streamed text is hidden from screen readers: the finished item replaces it and is read once.
   if (state.live) box.append(el("div", { className: `item ${state.live.kind} live`, ariaHidden: "true" }, state.live.text));
   if (nearBottom) scroller.scrollTop = scroller.scrollHeight;

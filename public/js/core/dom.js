@@ -47,6 +47,11 @@ function noKey() {
       ": it makes a new key and opens the lab with it. Browsers with the old key need the new link too.")));
 }
 
+/** A part waiting for its data: a spinner and what it waits for, read out once. */
+export const loading = (text = "Loading…") => el("p", { className: "loading", role: "status" }, text);
+/** A part whose data didn't come: says so in place, instead of loading forever. */
+export const loadFailed = (what, err) => el("p", { className: "load-failed", role: "alert" }, `Couldn't load ${what}: ${err.message}`);
+
 export const report = (err) => keyless || alert(err.message); // no key: the page already says so
 export const money = (n) => `$${(n || 0).toFixed(2)}`;
 /** A ticket's cost, against the cost cap when there is one; attention styling at or over it. */
