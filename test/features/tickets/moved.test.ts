@@ -47,7 +47,7 @@ test("a renamed folder: the ticket list names it, and moving puts its tickets an
     const after = await (await call("GET", "/api/tickets")).json();
     assert.deepEqual(after.missingRepos, []);
     assert.equal(after.tickets[0].repo, renamed);
-    assert.equal(git(wt.worktree, "rev-parse", "--git-common-dir"), path.join(renamed, ".git")); // the worktree works again
+    assert.equal(path.resolve(git(wt.worktree, "rev-parse", "--git-common-dir")), path.join(renamed, ".git")); // the worktree works again
   } finally {
     server.close();
     server.closeAllConnections();
