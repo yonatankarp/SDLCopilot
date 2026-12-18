@@ -1,4 +1,6 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
 import { found, HttpError, or, readJson, reply, type Routes, text } from "../../core/http.ts";
 import { ticketModels, type PhaseModels } from "../../core/models.ts";
 import type { Lab } from "../../core/runner.ts";
@@ -65,7 +67,37 @@ export function tickets({ lab, repos, worktreeRoot }: TicketDeps): Routes {
   const ticketOf = (id: string) => found(store.getTicket(id), "No such ticket");
   return {
     routes: [
-      { method: "GET", path: "/api/tickets", handle: () => ({ tickets: store.listTickets().map(lab.view) }) },
+      {
+        method: "GET",
+        path: "/api/tickets",
+        handle: () => {
+          const list = store.listTickets();
+          // Folders tickets point to that are gone (renamed or moved on disk): the board offers to move them.
+          const missingRepos = [...new Set(list.map((t) => t.repo))].filter((r) => !fs.existsSync(r));
+          return { tickets: list.map(lab.view), missingRepos };
+        },
+      },
+      {
+        method: "POST",
+        path: "/api/repos/moved",
+        handle: async ({ req }) => {
+          const body = await readJson(req);
+          const from = text(body.from, "from", 4096);
+          if (fs.existsSync(from)) throw new HttpError(409, `${from} is still there: only a folder that is gone can be moved`);
+          const to = await or(400, () => resolveRepo(body.to, repos));
+          const ids = store.moveRepo(from, to);
+          if (!ids.length) throw new HttpError(404, `No ticket works on ${from}`);
+          // The ticket worktrees still link to the old folder's .git: point them at the new one.
+          const worktrees = ids.map((id) => store.getTicket(id)!.worktree).filter((w) => fs.existsSync(w));
+          let repaired = true;
+          try {
+            if (worktrees.length) execFileSync("git", ["worktree", "repair", ...worktrees], { cwd: to, stdio: "pipe" });
+          } catch {
+            repaired = false; // the tickets moved; a follow-up on one of them may fail until you run git worktree repair
+          }
+          return { moved: ids.length, repaired };
+        },
+      },
       {
         method: "GET",
         path: /^\/api\/tickets\/([\w-]+)$/,
