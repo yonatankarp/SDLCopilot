@@ -14,7 +14,7 @@ flowchart TD
   build --> checks["Checks in<br/>a sandbox"] --> review["Fresh-context<br/>review"] --> pr["Pull request"] --> merge["Merge"]
   checks -.->|failures| build
   review -.->|blocking findings| build
-  pr -.->|failed CI or<br/>review comments| build
+  pr -.->|failed CI or review comments| build
   classDef human fill:#fff3bf,stroke:#9a6700,color:#1f2328,stroke-width:2px
   class specGate,planGate human
 ```
