@@ -169,22 +169,26 @@ test("no findings list, or a throwing query: security_failed with an error, no d
   b.runner.enqueue("t-1", "build");
   await f2;
   assert.notEqual(b.store.getTicket("t-1")!.status, "done");
-  // A query that throws outright is the runner's generic "failed": it doesn't ship either.
+  // A query that throws outright fails closed in the same state.
   const c = lab({ sec: () => new Error("boom") });
-  const f3 = c.statusIs("failed");
+  const f3 = c.statusIs("security_failed");
   c.runner.enqueue("t-1", "build");
   await f3;
   assert.ok(kinds(c.store, "error").some((i: any) => /boom/.test(i.text)));
 });
 
-test("round 2: a blocking finding with no follow-up stays blocking", async () => {
-  const { store, runner, statusIs } = lab({ sec: () => secVerdict([SEC_BLOCKING]) }, { maxRounds: 1 });
+test("round 2: prompt has previous-findings; an unanswered blocking finding is carried and still blocks", async () => {
+  let n = 0;
+  const { store, runner, prompts, statusIs } = lab({ sec: () => (++n === 1 ? secVerdict([SEC_BLOCKING]) : secVerdict([])) }, { maxRounds: 1 });
   const failed = statusIs("security_failed");
   runner.enqueue("t-1", "build");
   await failed;
+  assert.ok(prompts.some((p: string) => /<previous-findings>[\s\S]*Shell injection/.test(p)));
   const rounds = kinds(store, "security");
   assert.equal(rounds.length, 2);
   assert.equal(rounds[1].meta.blocking, 1);
+  assert.equal(rounds[1].meta.findings[0].title, "Shell injection");
+  assert.equal(rounds[1].meta.findings[0].severity, "blocking");
 });
 
 test("security.md has both rounds with trigger, file:line, exploit, fix and follow-ups", async () => {
