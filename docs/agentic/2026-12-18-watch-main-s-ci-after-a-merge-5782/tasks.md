@@ -6,7 +6,7 @@ Progress: 2 of 4 done
 |---|---|---|---|---|
 | 1 | Pure helpers for commit CI and the failure ticket | done | 275e0e5 | passed |
 | 2 | Record lab merges and watch their base CI | done | 24e4c89 | passed |
-| 3 | Pause lab merges while the base branch is red | pending | - | - |
+| 3 | Pause lab merges while the base branch is red | in progress | - | - |
 | 4 | Document the watch, the pause and MAIN_CI_WATCH_MIN | pending | - | - |
 
 ## Notes
