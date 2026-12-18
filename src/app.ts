@@ -166,7 +166,7 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
   lab.restarted(interrupted);
 
   // The routes: the core's, the lab's front door (tickets, repos), then the features'. The first match wins.
-  const groups = [staticFiles(), eventStream(events), settings(lab.core.models, lab.statuses, lab.core.store), repoPicker(repos, targetRepo), tickets({ lab, repos, worktreeRoot }), requests(lab)];
+  const groups = [staticFiles(), eventStream(events), settings(lab.core.models, lab.statuses, lab.core.store, lab.weekly), repoPicker(repos, targetRepo), tickets({ lab, repos, worktreeRoot }), requests(lab)];
   const route = router([...groups.flatMap((g) => g.routes), ...lab.routes()]);
 
   handle = async (req, res) => {
