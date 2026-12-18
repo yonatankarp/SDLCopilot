@@ -28,7 +28,7 @@ Once, when you install it, and each time you start the server.
 git clone https://github.com/yonatankarp/sdlcopilot.git && cd sdlcopilot && npm install && npm start
 ```
 
-**First start and the token.** The first start prints a `http://localhost:3457/#token=…` link, once. Open it; your browser keeps the token. Only the token's hash is stored. With `OPEN_BROWSER=1` the server opens the link for you. Lost it? See [Troubleshooting](troubleshooting.md).
+**First start and the token.** The first start prints a `http://localhost:3457/#token=…` link, once. Open it; your browser keeps the token. Only the token's hash is stored. With `OPEN_BROWSER=1` the server opens the link for you. Later starts print only the address. A new browser, or one that lost its key: run `npm run link`, which makes a new key and opens the lab with it, without a restart. More in [Troubleshooting](troubleshooting.md).
 
 **Picking a repo.** In the New ticket dialog, choose a repository: git repos found under `REPO_ROOTS` (default `~/Projects`), or a GitHub repo you add. See [Repositories](repositories.md).
 

@@ -25,7 +25,7 @@ npm start                          # repos are found under ~/Projects
 REPO_ROOTS=~/code,~/work npm start # look somewhere else
 ```
 
-The first start prints a `http://localhost:3457/#token=…` link, once. Open it; your browser keeps the token.
+The first start prints a `http://localhost:3457/#token=…` link, once. Open it; your browser keeps the token. A new browser, or one that lost its key: run `npm run link`, which makes a new key and opens the lab with it.
 
 ## Your first ticket
 
