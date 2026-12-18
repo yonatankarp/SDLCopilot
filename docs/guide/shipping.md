@@ -26,6 +26,27 @@ Every `PR_POLL_MIN` minutes the lab looks at each open pull request and does the
 
 The lab never merges a **draft** (mark the PR as draft to keep it open), nor a pull request with **no CI at all** (checks that were all skipped don't count): merge those yourself. If GitHub refuses the merge (a required review), or the lab has started `MAX_PR_RUNS` runs since your last message, the ticket shows **PR needs you**; send a message to let it carry on, or merge or close it on GitHub yourself, and the lab cleans up.
 
+## After the lab merges
+
+When the lab merges a pull request itself, it watches CI on the merge commit on the PR's base branch (not only `main`), every `PR_POLL_MIN` minutes. Pull requests you merge or close on GitHub, and local merges, aren't watched. The watch survives a restart.
+
+- **Every check passed:** the merged ticket gets a note that CI passed on the base branch, and the lab stops watching.
+- **Checks failed:** once every check has finished (never while some are pending), the lab opens one new ticket in the same repo, titled "CI failed on <base> after merging ...", and adds a note to the merged ticket that links to it. The new ticket waits in **Needs you**, and no agent runs until you act on it. Its description has links to the merged ticket, the pull request and the merge commit (with its SHA), and for each failed check its name, a link, the end of its log, and whether it also failed on the commit before the merge ("also failed before", "passed before" or "unknown"). That tells you whether the merge is likely the cause. Send the ticket a message to ask for a fix forward or a revert; it then goes through the normal pipeline.
+- **Not finished in time:** if the checks haven't all finished within `MAIN_CI_WATCH_MIN` minutes of the merge (no CI ran, checks still pending, or GitHub not answering), the lab stops watching and notes why on the merged ticket, with the last error if there was one. It opens no ticket and doesn't pause merges.
+
+The merged ticket stays "Merged"; it only gets notes. The lab never reverts, never pushes to the base branch and never opens a revert PR on its own.
+
+### Merge pause
+
+While a failure ticket for a repo's base branch is open, the lab doesn't merge any other pull request into that repo and branch. Other repos and other branches are unaffected, and the failure ticket's own fix PR can still merge. A held PR stays **PR open**, gets one note saying merges are paused (with a link to the failure ticket), and keeps getting updates from its base branch, CI fixes and review-comment runs.
+
+The pause ends at the first of these:
+
+- A later commit on that base branch has CI that finished with every check passing, whoever made it.
+- Every failure ticket behind the pause is closed (cancelled or finished).
+
+Held pull requests then merge on their next poll, if they still meet the usual merge rules.
+
 ## Settings
 
-`PR_POLL_MIN`, `MAX_PR_RUNS`.
+`PR_POLL_MIN`, `MAX_PR_RUNS`, `MAIN_CI_WATCH_MIN` (default 120).

@@ -21,6 +21,9 @@ export interface ReviewSettings {
 export const review = ({ maxRounds, diff }: ReviewSettings): FeatureFactory => (core) => {
   const { addItem, setStatus, enqueue, store } = core;
 
+  /** Keep the security round count across the review's own counters. */
+  const keep = (c: Record<string, number>): Record<string, number> => (c.securityRound !== undefined ? { securityRound: c.securityRound } : {});
+
   /** The round just before, in this cycle: round 0 starts every cycle clean. */
   function previousReview(ticketId: string, round: number): Previous | undefined {
     if (round === 0) return undefined;
@@ -44,7 +47,7 @@ export const review = ({ maxRounds, diff }: ReviewSettings): FeatureFactory => (
     const checkCommand = String(core.view(ticket).checkCommand ?? ""); // the plan's, if there was one
     // The spec and plan to judge against (gates'); without them, the request.
     const docs = core.feature<{ handoff: (id: string) => Handoff }>("gates")?.handoff(ticket.id) ?? { request: ticket.prompt, plan: "" };
-    enqueue(ticket.id, reviewPrompt(docs, change, checkCommand, previousReview(ticket.id, round)), { phase: "review", label: `review, round ${round + 1}`, counters: { reviewRound: round } });
+    enqueue(ticket.id, reviewPrompt(docs, change, checkCommand, previousReview(ticket.id, round)), { phase: "review", label: `review, round ${round + 1}`, counters: { ...keep(job.counters), reviewRound: round } });
   }
 
   /** The reviewer's verdict. Blocking findings go back to the build's session, until maxRounds; then it waits for you. */
@@ -61,10 +64,11 @@ export const review = ({ maxRounds, diff }: ReviewSettings): FeatureFactory => (
     const spec = core.feature<{ handoff: (id: string) => Handoff }>("gates")?.handoff(ticket.id).spec;
     const result = judge(spec, out as ReviewOutput, previousReview(ticket.id, round));
     const blocking = result.findings.filter((f) => f.severity === "blocking");
-    addItem(ticket.id, { kind: "review", text: renderReview(result), meta: { ...meta, round: round + 1, findings: result.findings, tests: result.tests, previous: result.previous, blocking: blocking.length, criteria: result.criteria } });
+    const security = out.security && typeof out.security.relevant === "boolean" ? { relevant: out.security.relevant, reason: String(out.security.reason ?? "") } : { relevant: false, reason: "" };
+    addItem(ticket.id, { kind: "review", text: renderReview(result), meta: { ...meta, security, round: round + 1, findings: result.findings, tests: result.tests, previous: result.previous, blocking: blocking.length, criteria: result.criteria } });
     if (!blocking.length) return core.continueAfter("review", { ticket: store.getTicket(ticket.id)!, job, signal: run.signal });
     if (round >= maxRounds) return void setStatus(ticket.id, "review_failed");
-    enqueue(ticket.id, reviewFixPrompt(blocking), { resume: true, fix: true, label: `fix after review ${round + 1}`, counters: { reviewRound: round + 1 } });
+    enqueue(ticket.id, reviewFixPrompt(blocking), { resume: true, fix: true, label: `fix after review ${round + 1}`, counters: { ...keep(job.counters), reviewRound: round + 1 } });
   }
 
   return {
@@ -82,6 +86,13 @@ export const review = ({ maxRounds, diff }: ReviewSettings): FeatureFactory => (
       schema: REVIEW_SCHEMA, ownSession: true, running: "reviewing", failed: "review_failed", onSuccess: reviewed,
     }],
     afterBuild: start,
+    api: {
+      /** The newest review's verdict on whether the change is security-relevant. */
+      securityFlag: (ticketId: string): { relevant: boolean; reason: string } | undefined => {
+        const last = store.listItems(ticketId).filter((i) => i.kind === "review").at(-1);
+        return last?.meta.security as { relevant: boolean; reason: string } | undefined;
+      },
+    },
     artifacts: (t, items) => ({ "review.md": renderReviews(t, items) }),
   };
 };

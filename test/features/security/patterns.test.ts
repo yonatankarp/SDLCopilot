@@ -1,0 +1,37 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { changedPaths, parsePatterns, SECURITY_PATTERNS, securityMatches } from "../../../src/features/security/patterns.ts";
+
+const hunk = (file: string, ...lines: string[]) => `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1 +1 @@\n${lines.join("\n")}\n`;
+
+test("changedPaths reads diff headers", () => {
+  const d = hunk("a.ts", "+x") + hunk("b/c.ts", "+y") + hunk("a.ts", "+z");
+  assert.deepEqual(changedPaths(d), ["a.ts", "b/c.ts"]);
+});
+
+test("a README-only change matches nothing", () => {
+  assert.deepEqual(securityMatches(hunk("README.md", "+Some docs"), SECURITY_PATTERNS), []);
+});
+
+test("a shell line matches pattern 2 with file and line", () => {
+  const m = securityMatches(hunk("src/x.ts", "+execSync(`git ${b}`)"), SECURITY_PATTERNS);
+  assert.equal(m.length, 1);
+  assert.equal(m[0].pattern, SECURITY_PATTERNS[1].source);
+  assert.match(m[0].where, /^src\/x\.ts: \+execSync/);
+});
+
+test("a permissions path matches", () => {
+  const m = securityMatches(hunk("src/core/permissions.ts", "+// docs"), SECURITY_PATTERNS);
+  assert.equal(m[0].where, "path src/core/permissions.ts");
+});
+
+test("parsePatterns: undefined → built-in, '' → [], 'a,b' → two", () => {
+  assert.equal(parsePatterns(undefined), SECURITY_PATTERNS);
+  assert.deepEqual(parsePatterns(""), []);
+  assert.equal(parsePatterns("a, b").length, 2);
+});
+
+test("at most 10 matches", () => {
+  const lines = Array.from({ length: 30 }, (_, i) => `+execSync(${i})`);
+  assert.equal(securityMatches(hunk("src/x.ts", ...lines), SECURITY_PATTERNS).length, 10);
+});
