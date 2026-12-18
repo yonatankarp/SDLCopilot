@@ -185,3 +185,17 @@ test("developer doc has layout, commands and screenshots", () => {
   const t = read("docs/development.md");
   for (const s of ["src/core/", "npm test", "npm run e2e", "npx playwright install chromium", "npm run check", "npm run screenshots"]) assert.ok(t.includes(s), s);
 });
+
+test("demo segments: idle sped up to fit, too much normal time is an error", async () => {
+  const { segments } = await import("../e2e/record-demo.ts");
+  const total = (segs: { from: number; to: number; speed: number }[]) => segs.reduce((s, x) => s + (x.to - x.from) / x.speed, 0);
+  const segs = segments([[10_000, 70_000]], 100_000);
+  assert.ok(typeof segs !== "string");
+  assert.equal(segs.length, 3);
+  assert.ok(segs[1].speed >= 4);
+  assert.ok(total(segs) <= 110);
+  assert.equal(typeof segments([], 200_000), "string");
+  const merged = segments([[10_000, 40_000], [30_000, 70_000]], 100_000);
+  assert.ok(typeof merged !== "string");
+  assert.equal(merged.length, 3);
+});
