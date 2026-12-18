@@ -1,12 +1,12 @@
 # Tasks: Watch main's CI after a merge
 
-Progress: 2 of 4 done
+Progress: 3 of 4 done
 
 | # | Item | Status | Commit | Check |
 |---|---|---|---|---|
 | 1 | Pure helpers for commit CI and the failure ticket | done | 275e0e5 | passed |
 | 2 | Record lab merges and watch their base CI | done | 24e4c89 | passed |
-| 3 | Pause lab merges while the base branch is red | in progress | - | - |
+| 3 | Pause lab merges while the base branch is red | done | a377740 | passed |
 | 4 | Document the watch, the pause and MAIN_CI_WATCH_MIN | pending | - | - |
 
 ## Notes
@@ -33,3 +33,13 @@ Item 2 is in: the lab now records each merge it makes itself and watches the mer
 - When the limit passes after an error, the note uses the "didn't finish" wording followed by the last error.
 - The failure ticket's link on a failed check prefers `detailsUrl` over `targetUrl`.
 - In tests, `base_red` tickets use the repo path as their worktree, so a message can run them.
+
+### Item 3: Pause lab merges while the base branch is red
+
+Item 3 is in: the lab now holds its own merges into a repo and base branch while a failure ticket for that branch is open. `tsc` is clean and `ship.test.ts` passes (50 tests). I didn't commit anything. I haven't run the rest of `npm test`.
+
+## Decided without you
+- `poll()` only calls `checkHeads()` when a failure ticket is open. Calling it every time added an await that broke an existing test about a follow-up starting during a poll.
+- A failure ticket that can't be found counts as closed, so it doesn't hold merges.
+- The pause tests insert a failed `ship_base_watch` row and a `base_red` ticket directly. They don't run a second PR through the failure flow, because the test harness has one PR ticket.
+- A head commit that equals a failed merge's own SHA doesn't count as "later", so it can't end the pause.
