@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { REVIEW_TOOLS } from "../../../src/features/review/index.ts";
-import { followUp, judge, renderReview, reviewPrompt, rowFindings, type Finding } from "../../../src/features/review/prompts.ts";
+import { followUp, judge, renderReview, REVIEW_SCHEMA, reviewPrompt, rowFindings, type Finding } from "../../../src/features/review/prompts.ts";
 import { PASS, setup, msg, result, isReview, verdict, BLOCKING, SUGGESTION } from "../../lab.ts";
 
 test("a passing build is reviewed in a new session, read-only, on the review tier; no blocking findings: done", async () => {
@@ -252,4 +252,47 @@ test("rowFindings: an AC number mentioned in prose is not a criterion; only line
   const out = rowFindings(spec, { summary: "", findings: [], criteria: ["AC1", "AC2", "AC3", "AC4"].map(met) });
   assert.deepEqual(out.map((f) => f.title), ["AC5", "AC6", "AC7", "AC8", "AC9", "AC10"].map((id) => `${id} wasn't checked`),
     "AC16 is only mentioned; every format that defines a criterion still needs a row");
+});
+
+test("the reviewer's security flag is stored in meta.security", async () => {
+  const flagged = (security: unknown) => msg({ type: "result", subtype: "success", result: "", structured_output: { summary: "ok", findings: [], security }, total_cost_usd: 0.03, num_turns: 3, session_id: "s-review" });
+  for (const [security, want] of [
+    [{ relevant: true, reason: "builds a shell command" }, { relevant: true, reason: "builds a shell command" }],
+    [undefined, { relevant: false, reason: "" }],
+  ] as const) {
+    const { store, runner, statusIs, core } = setup(async function* (o) {
+      yield isReview(o) ? flagged(security) : result(0.01);
+    }, "build", { review: { maxRounds: 1, diff: () => "+x" } }) as any;
+    const done = statusIs("done");
+    runner.enqueue("t-1", "build");
+    await done;
+    const item = store.listItems("t-1").find((i: any) => i.kind === "review");
+    assert.deepEqual(item.meta.security, want);
+  }
+});
+
+test("the review prompt asks for security relevance and keeps the security-problem blocking clause", () => {
+  const p = reviewPrompt({ request: "r", plan: "p" }, "+x", "");
+  assert.match(p, /whether the change is security-relevant/);
+  assert.match(p, /has a bug or a security problem/);
+  assert.deepEqual((REVIEW_SCHEMA.properties.security as any).required, ["relevant", "reason"]);
+  assert.ok(REVIEW_SCHEMA.required.includes("security"));
+});
+
+test("the review fix keeps securityRound in counters", async () => {
+  const { review } = await import("../../../src/features/review/index.ts");
+  const enqueued: any[] = [];
+  const core: any = {
+    addItem() {}, setStatus() {}, enqueue: (_id: string, _p: string, o: any) => enqueued.push(o),
+    store: { listItems: () => [], getTicket: () => ({ id: "t" }) },
+    view: () => ({}), feature: () => undefined,
+  };
+  const f = await review({ maxRounds: 2, diff: () => "+x" })(core);
+  const ticket = { id: "t", prompt: "p" } as any;
+  await f.afterBuild!({ ticket, job: { counters: { securityRound: 1, fixRound: 3 } }, next() {} } as any);
+  assert.deepEqual(enqueued[0].counters, { securityRound: 1, reviewRound: 0 });
+  const run: any = { ticket, job: { counters: { securityRound: 1, reviewRound: 0 } }, model: {} };
+  const out = { summary: "s", findings: [BLOCKING], security: { relevant: false, reason: "" } };
+  await f.phases![0].onSuccess!(run, { structured_output: out, total_cost_usd: 0, num_turns: 1 } as any);
+  assert.deepEqual(enqueued[1].counters, { securityRound: 1, reviewRound: 1 });
 });

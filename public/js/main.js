@@ -10,6 +10,7 @@ import "./features/gates.js";
 import "./features/retro.js";
 import "./features/checks.js";
 import "./features/review.js";
+import "./features/security.js";
 import "./features/ship.js";
 import "./features/issues.js";
 import "./features/debug.js";
