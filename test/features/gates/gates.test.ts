@@ -281,6 +281,49 @@ test("spec_review summary counts the spec's acceptance criteria", () => {
   assert.deepEqual(lab.view(store.getTicket("a")!).summary, { line: "the spec is ready: 9 acceptance criteria", action: "Review spec" });
 });
 
+// ---- features add to the plan: the visual check's part ----
+
+const VISUAL_OUT = { type: "object", properties: { skip: { type: "string" } }, required: ["skip"] };
+const extraFeature = () => ({
+  name: "x",
+  planOutput: { key: "visual", schema: VISUAL_OUT, instructions: "VISUAL-INSTRUCTIONS", render: (v: unknown) => `## Visual check\n\nskip: ${(v as { skip: string }).skip}` },
+});
+
+test("plan schema and prompt include feature outputs", async () => {
+  const store = openStore(":memory:");
+  const calls: Options[] = [];
+  const prompts: string[] = [];
+  const lab = makeLab({ store, query: ({ prompt, options }) => { calls.push(options); prompts.push(prompt); return (async function* () {})(); }, more: [extraFeature] });
+  assert.equal(lab.core.planOutputs().length, 1);
+  createTicket(store, { id: "t-1", repo: "/r", title: "t", prompt: "p", models: MODELS, status: "queued", phase: "plan", branch: "b", worktree: "/tmp/wt", sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  lab.enqueue("t-1", "plan it");
+  for (let i = 0; i < 50 && !calls.length; i++) await new Promise((r) => setTimeout(r, 10));
+  const schema = (calls[0].outputFormat as any).schema;
+  assert.deepEqual(Object.keys(schema.properties), ["plan", "checkCommand", "tasks", "visual"]);
+  assert.deepEqual(schema.required, ["plan", "checkCommand", "tasks", "visual"]);
+  const { planPrompt } = await import("../../../src/features/gates/prompts.ts");
+  assert.ok(planPrompt("task", lab.core.planOutputs()).includes("VISUAL-INSTRUCTIONS"));
+  assert.ok(!planPrompt("task").includes("VISUAL-INSTRUCTIONS"));
+});
+
+test("the plan text includes the rendered visual check", async () => {
+  const store = openStore(":memory:");
+  const events = new EventEmitter();
+  const lab = makeLab({
+    store, events, more: [extraFeature],
+    query: () => (async function* () {
+      yield msg({ type: "result", subtype: "success", result: "{json}", structured_output: { plan: PLAN, checkCommand: "", visual: { skip: "no UI" } }, total_cost_usd: 0.01, num_turns: 1, session_id: "s-1" });
+    })(),
+  });
+  createTicket(store, { id: "t-1", repo: "/r", title: "t", prompt: "p", models: MODELS, status: "queued", phase: "plan", branch: "b", worktree: "/tmp/wt", sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  const review = new Promise<void>((resolve) => events.on("ticket", (t: Ticket) => t.status === "plan_review" && resolve()));
+  lab.enqueue("t-1", "plan it");
+  await review;
+  const plan = store.listItems("t-1").find((i) => i.kind === "plan")!;
+  assert.equal(plan.text, `${PLAN}\n\n## Visual check\n\nskip: no UI`);
+  assert.deepEqual(plan.meta.visual, { skip: "no UI" });
+});
+
 test("plan output stores the task list and plan.md shows it; the check prompt lists tasks from three items", async () => {
   const tasks = [1, 2, 3].map((n) => ({ n, title: `Step ${n}`, does: "does it", criteria: n === 3 ? [] : [`AC${n}`], checkCommand: n === 2 ? "" : `check ${n}` }));
   const { store, runner, prompts, statusIs } = setup(async function* () {

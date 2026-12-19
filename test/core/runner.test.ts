@@ -194,6 +194,38 @@ test("leftForYou: a fix run's \"Needs you\" section with something in it", () =>
   assert.equal(leftForYou("I fixed finding 1 and left 2 to 7: they need you."), false, "prose isn't the section: the prompt asks for it");
 });
 
+test("session mcpServers and allowedTools reach query options", async () => {
+  const store = openStore(":memory:");
+  const calls: any[] = [];
+  const server = { type: "sdk", name: "visual" } as never;
+  const lab = makeLab({
+    store,
+    query: ({ options }) => { calls.push(options); return (async function* () { yield result(0.01); })(); },
+    more: [() => ({ name: "x", session: () => ({ mcpServers: { visual: server }, allowedTools: ["mcp__visual__capture"] }) })],
+  });
+  createTicket(store, { id: "t-1", repo: "/r", title: "t", prompt: "p", models: MODELS, status: "queued", phase: "build", branch: "b", worktree: "/tmp/wt", sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  lab.enqueue("t-1", "p");
+  for (let i = 0; i < 50 && !calls.length; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(calls[0].mcpServers, { visual: server });
+  assert.deepEqual(calls[0].allowedTools, ["mcp__visual__capture"]);
+  assert.equal(calls[0].strictMcpConfig, true);
+});
+
+test("function schema resolved per run", async () => {
+  const store = openStore(":memory:");
+  const calls: any[] = [];
+  let n = 0;
+  const lab = makeLab({
+    store,
+    query: ({ options }) => { calls.push(options); return (async function* () { yield result(0.01); })(); },
+    more: [() => ({ name: "x", phases: [{ name: "xp", order: 5, tools: [], model: { tier: "fast", effort: "low" }, schema: () => ({ type: "object", n: ++n }) }] })],
+  });
+  createTicket(store, { id: "t-1", repo: "/r", title: "t", prompt: "p", models: MODELS, status: "queued", phase: "xp", branch: "b", worktree: "/tmp/wt", sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  lab.enqueue("t-1", "p");
+  for (let i = 0; i < 50 && !calls.length; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual((calls[0].outputFormat as any).schema, { type: "object", n: 1 });
+});
+
 // The cost cap and the build budget.
 const rest = () => new Promise((r) => setTimeout(r, 30));
 const overBudget = () =>

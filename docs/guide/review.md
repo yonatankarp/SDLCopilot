@@ -30,3 +30,4 @@ From round 2 on, the reviewer still starts a fresh session, but it is given the 
 - A planned test is never a suggestion: while its row is not met, it blocks.
 - The review shows each previous finding with its follow-up and any reason.
 - A new cycle (after you follow up on a failed review) starts clean, with no previous findings.
+For a UI ticket the reviewer also looks at before/after images; see [Visual check](visual-check.md).

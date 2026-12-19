@@ -9,6 +9,7 @@ import "./core/requests.js";
 import "./features/gates.js";
 import "./features/retro.js";
 import "./features/checks.js";
+import "./features/visual.js";
 import "./features/review.js";
 import "./features/security.js";
 import "./features/ship.js";

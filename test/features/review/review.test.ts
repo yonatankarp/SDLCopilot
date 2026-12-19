@@ -135,6 +135,14 @@ test("a fix run that leaves something for you stops at Needs you, instead of goi
   assert.match(store.listItems("t-1").findLast((i) => i.kind === "error")!.text, /left something for you/);
 });
 
+test("visual text and blocking rule in prompt", () => {
+  const h = { request: "r", plan: "p" };
+  const p = reviewPrompt(h, "diff", "npm test", undefined, "- web · Inbox · dark: before and after");
+  assert.match(p, /Inbox · dark/);
+  assert.match(p, /broken layout, a change that doesn't show, or a mismatch with the spec is a blocking finding naming the view, the scheme and the image/);
+  assert.doesNotMatch(reviewPrompt(h, "diff", "npm test"), /screenshots/i);
+});
+
 const F = (title: string, severity: Finding["severity"] = "blocking", row?: string): Finding => ({ severity, file: "a.ts", title, detail: `d ${title}`, ...(row ? { row } : {}) });
 
 test("rowFindings: a planned test the previous round had and this one left out blocks", () => {

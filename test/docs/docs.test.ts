@@ -151,7 +151,7 @@ test("architecture doc: pipeline diagram and one paragraph per problem, each lin
 
 test("the user guide covers every topic", () => {
   const pages = ["getting-started", "configuration", "board", "repositories", "intent-forms", "github-issues", "gates", "models", "checks",
-    "review", "shipping", "audit-trail", "repo-context", "debug", "security", "evals", "troubleshooting", "upgrading"];
+    "review", "visual-check", "shipping", "audit-trail", "repo-context", "debug", "security", "evals", "troubleshooting", "upgrading"];
   const index = read("docs/guide/README.md");
   for (const p of pages) assert.ok(index.includes(`](${p}.md)`), p);
   const config = read("docs/guide/configuration.md");
@@ -164,6 +164,15 @@ test("the user guide covers every topic", () => {
   const maven = ["repo", "maven", "apache", "org"].join(".");
   assert.ok(checks.includes("VERIFY_ALLOWED_DOMAINS") && checks.includes(maven));
   for (const f of files().filter((f) => f.startsWith("docs/guide/"))) assert.ok(!/kotlin/i.test(read(f)), f);
+});
+
+test("visual-check guide covers R25", () => {
+  const t = read("docs/guide/visual-check.md");
+  for (const s of ["Web", "Desktop", "Android", "iOS", "Terminal", "Screen Recording", "Xvfb", "lab-screenshots/", "merged or closed", "Windows", "iOS needs macOS", "approve"]) {
+    assert.ok(t.includes(s), s);
+  }
+  assert.ok(read("docs/guide/README.md").includes("](visual-check.md)"));
+  assert.ok(read("docs/guide/review.md").includes("](visual-check.md)"));
 });
 
 test("the upgrade note covers the rename", () => {

@@ -15,8 +15,8 @@ import { settings } from "./core/web/settings.ts";
 import { staticFiles } from "./core/web/static.ts";
 import { ARTIFACTS_ROOT } from "./features/artifacts/artifacts.ts";
 import { artifacts } from "./features/artifacts/index.ts";
-import { checks } from "./features/checks/index.ts";
-import { createCheckRunner, type RunCheck } from "./features/checks/sandbox.ts";
+import { checks, treeOf } from "./features/checks/index.ts";
+import { createCheckRunner, ENV_KEEP, runInSandbox, startSandbox, toolchainDirs, type RunCheck } from "./features/checks/sandbox.ts";
 import { TEST_PATTERNS } from "./features/checks/tests.ts";
 import { debug } from "./features/debug/index.ts";
 import { context } from "./features/context/index.ts";
@@ -26,6 +26,8 @@ import { report } from "./features/report/index.ts";
 import { readInstructions } from "./features/retro/instructions.ts";
 import { retro } from "./features/retro/index.ts";
 import { review } from "./features/review/index.ts";
+import { createCaptureRunner } from "./features/visual/capture.ts";
+import { visual } from "./features/visual/index.ts";
 import { security } from "./features/security/index.ts";
 import { parsePatterns } from "./features/security/patterns.ts";
 import { tasks } from "./features/tasks/index.ts";
@@ -36,7 +38,7 @@ import { repoPicker } from "./features/tickets/repo-routes.ts";
 import { baseRef, listRepos, repoRoots, resolveRepo, ticketBaseRef, type RepoSettings } from "./features/tickets/repos.ts";
 import { hasApiToken, isAllowedRequest, loadOrCreateTokenHash, openInBrowser, tokenLink } from "./core/web/guard.ts";
 import type { Gh } from "./core/git.ts";
-import { assertGitRepo, baseCommit, reviewDiff } from "./core/worktree.ts";
+import { assertGitRepo, baseCommit, changedFiles, reviewDiff } from "./core/worktree.ts";
 import { isInside } from "./core/permissions.ts";
 
 /**
@@ -154,7 +156,22 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
         testPatterns: env.TEST_PATTERNS ? env.TEST_PATTERNS.split(",").map((p) => new RegExp(p.trim())) : TEST_PATTERNS,
         agentSandbox: { allowedDomains, env, home: os.homedir() },
       }),
-      tasks(),
+      // The UI before and after the change, for the reviewer and the PR: after the checks, before the review.
+      visual({
+        runCapture: createCaptureRunner({ dataDir, allowedDomains, timeoutMs: Number(env.CHECK_TIMEOUT_MIN ?? 15) * 60_000 }, {
+          // The checks' sandbox, handed over here: a feature never imports another.
+          envKeep: ENV_KEEP,
+          toolchainDirs,
+          run: async (p, domains, command, cenv, timeoutMs, signal) => {
+            await startSandbox(domains);
+            return runInSandbox(p, domains, command, cenv, timeoutMs, signal);
+          },
+        }),
+        treeOf,
+        baseOf: (t) => baseCommit(t.repo, t.worktree, baseRef(t.repo, repos)),
+        changedFiles: (t) => changedFiles(t.repo, t.worktree, baseRef(t.repo, repos), [ARTIFACTS_ROOT]),
+        dataDir,
+      }),
       review({ maxRounds: Number(env.MAX_REVIEW_ROUNDS ?? 2), diff: changeOf }),
       security({ maxRounds: Number(env.MAX_SECURITY_ROUNDS ?? 2), diff: changeOf, patterns: parsePatterns(env.SECURITY_PATTERNS) }),
       artifacts(),

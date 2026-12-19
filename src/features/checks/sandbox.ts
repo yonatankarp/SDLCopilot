@@ -25,6 +25,7 @@ export interface SandboxPaths {
   gitDir: string; // read only: the worktree's .git file points here
   readable: string[]; // read only: toolchains that live in your home (~/.sdkman, ~/.nvm...)
   tmp: string[]; // read + write: temp folders
+  writable?: string[]; // read + write: extra folders a capture needs (its output folder, the Android AVDs)
 }
 
 const MAX_OUTPUT = 64_000;
@@ -50,8 +51,8 @@ export function sandboxPolicy(p: SandboxPaths): Partial<SandboxRuntimeConfig> {
   return {
     filesystem: {
       denyRead: p.denied,
-      allowRead: [p.worktree, p.checkHome, p.gitDir, ...p.readable, ...tmpInDenied],
-      allowWrite: [p.worktree, p.checkHome, ...p.tmp],
+      allowRead: [p.worktree, p.checkHome, p.gitDir, ...p.readable, ...(p.writable ?? []), ...tmpInDenied],
+      allowWrite: [p.worktree, p.checkHome, ...(p.writable ?? []), ...p.tmp],
       denyWrite: [p.gitDir], // even if the repo sits in a temp folder: whoever writes .git chooses what git runs
     },
   };

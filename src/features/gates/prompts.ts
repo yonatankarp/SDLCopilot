@@ -61,36 +61,40 @@ export interface PlanOutput {
   checkCommand: string;
   tasks: TaskItem[];
 }
-export const PLAN_SCHEMA = {
-  type: "object",
-  properties: {
-    plan: { type: "string", description: "The plan, in Markdown" },
-    checkCommand: { type: "string", description: "One shell command that proves the work, or an empty string" },
-    tasks: {
-      type: "array",
-      description: "The ordered task list: small items, each buildable in one run",
-      items: {
-        type: "object",
-        properties: {
-          n: { type: "integer", description: "The item's number, from 1" },
-          title: { type: "string", description: "A short title" },
-          does: { type: "string", description: "What it changes, pointing at the plan's Changes" },
-          criteria: { type: "array", items: { type: "string" }, description: "The acceptance criteria (AC1, ...) it helps prove; empty without a spec" },
-          checkCommand: { type: "string", description: "One command that proves this item" },
+/** The plan's output schema: the plan, check command and task list, plus each feature's own part (its key, required). */
+export function planSchema(extra: { key: string; schema: Record<string, unknown> }[] = []) {
+  return {
+    type: "object",
+    properties: {
+      plan: { type: "string", description: "The plan, in Markdown" },
+      checkCommand: { type: "string", description: "One shell command that proves the work, or an empty string" },
+      tasks: {
+        type: "array",
+        description: "The ordered task list: small items, each buildable in one run",
+        items: {
+          type: "object",
+          properties: {
+            n: { type: "integer", description: "The item's number, from 1" },
+            title: { type: "string", description: "A short title" },
+            does: { type: "string", description: "What it changes, pointing at the plan's Changes" },
+            criteria: { type: "array", items: { type: "string" }, description: "The acceptance criteria (AC1, ...) it helps prove; empty without a spec" },
+            checkCommand: { type: "string", description: "One command that proves this item" },
+          },
+          required: ["n", "title", "does", "criteria", "checkCommand"],
+          additionalProperties: false,
         },
-        required: ["n", "title", "does", "criteria", "checkCommand"],
-        additionalProperties: false,
       },
+      ...Object.fromEntries(extra.map((e) => [e.key, e.schema])),
     },
-  },
-  required: ["plan", "checkCommand", "tasks"],
-  additionalProperties: false,
-};
+    required: ["plan", "checkCommand", "tasks", ...extra.map((e) => e.key)],
+    additionalProperties: false,
+  };
+}
 
 /** What the check sandbox runs commands with on this OS. */
 const CHECK_SHELL = process.platform === "win32" ? "cmd.exe" : "bash";
 
-export function planPrompt(task: string): string {
+export function planPrompt(task: string, extra: { instructions: string }[] = []): string {
   return `You are in the PLANNING phase. You can read the code but not change it, and a human reviews your plan before any code is written.
 
 Investigate what the task needs, then return three things as structured output: \`plan\`, \`checkCommand\` and \`tasks\`.
@@ -116,7 +120,7 @@ Anything the reviewer should decide or watch out for. Write "None" if there are 
 \`tasks\` is the ordered task list: small items, each buildable in one run, each with its own \`checkCommand\` (one command, run the same way as the full check, that passes once that item is done). Each item has a number, a short title, what it changes (pointing at the plan's Changes) and the acceptance criteria it helps prove (\`criteria\`: AC1, AC2, ...; empty when there is no spec). Every acceptance criterion must be listed by some item. A small change gets one or two items.
 
 If the task is ambiguous, ask with AskUserQuestion before planning. Be concrete (names, not ideas) and short where the code makes the change obvious.
-
+${extra.map((e) => `\n${e.instructions}\n`).join("")}
 Task:
 ${task}`;
 }
@@ -136,9 +140,9 @@ You are still in the ${phase} phase (read-only). Return the full revised ${what}
 }
 
 /** After the spec is approved, the same session plans its implementation. */
-export function planFromSpecPrompt(note: string): string {
+export function planFromSpecPrompt(note: string, extra: { instructions: string }[] = []): string {
   const task = "Plan the implementation of the approved spec above. The requirements are settled; the plan says how. Cover every acceptance criterion.";
-  return planPrompt(note ? `${task}\n\nNote from the reviewer:\n${note}` : task);
+  return planPrompt(note ? `${task}\n\nNote from the reviewer:\n${note}` : task, extra);
 }
 
 /** What the build starts from: it runs in a new session, so these are all it knows. No spec: the request instead. */

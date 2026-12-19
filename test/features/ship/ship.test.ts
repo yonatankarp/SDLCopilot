@@ -10,6 +10,7 @@ import { openStore, type Item } from "../../../src/core/store.ts";
 import { ARTIFACTS_ROOT } from "../../../src/features/artifacts/artifacts.ts";
 import { issues } from "../../../src/features/issues/index.ts";
 import { shipping } from "../../../src/features/ship/index.ts";
+import { deleteImageBranch, publishImages, replaceSection, section } from "../../../src/features/visual/publish.ts";
 import { decisions, fileStats } from "../../../src/features/ship/ship.ts";
 import { type Gh, githubOrigin } from "../../../src/core/git.ts";
 import { branchOf } from "../../../src/features/tickets/repos.ts";
@@ -60,7 +61,7 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
   const items: Pick<Item, "kind" | "text" | "meta">[] = [];
   const calls: string[][] = [];
   // GitHub, as far as the lab reads it: the PR (its head is what was pushed to the bare repo), line comments, logs.
-  const pr = { state: "OPEN", isDraft: false, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", baseRefName: "main", statusCheckRollup: [] as Check[], comments: [] as Comment[], reviews: [] as Comment[] };
+  const pr = { body: "", state: "OPEN", isDraft: false, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", baseRefName: "main", statusCheckRollup: [] as Check[], comments: [] as Comment[], reviews: [] as Comment[] };
   const lines: Comment[] = [];
   let mergeFails = "";
   let readyFails = "";
@@ -72,7 +73,14 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
   const gh: Gh = async (args) => {
     calls.push(args);
     if (args[0] === "issue" || args[0] === "label") return "";
-    if (args[0] === "pr" && args[1] === "create") return "Creating pull request…\nhttps://github.com/octo/repo/pull/7\n";
+    if (args[0] === "pr" && args[1] === "edit") {
+      pr.body = args[args.indexOf("--body") + 1];
+      return "";
+    }
+    if (args[0] === "pr" && args[1] === "create") {
+      pr.body = args[args.indexOf("--body") + 1];
+      return "Creating pull request…\nhttps://github.com/octo/repo/pull/7\n";
+    }
     if (args[0] === "pr" && args[1] === "view") return JSON.stringify({ ...pr, mergeCommit: { oid: "m1" }, headRefOid: git(bare, "rev-parse", `refs/heads/${branch}`) });
     if (args[0] === "pr" && args[1] === "ready") {
       if (readyFails) throw Object.assign(new Error("gh failed"), { stderr: readyFails });
@@ -735,6 +743,98 @@ test("each poll updates the ticket's one ship_pr row; the PR's opening time is k
   assert.equal(r.ci_total, 2);
   assert.equal(r.auto_merge, 0, "a draft isn't merged by the lab");
   assert.equal(r.opened_at, openedAt);
+});
+
+/** A "visual" feature as ship sees it: the real image branch and section, with one image file as the capture. */
+function shotsFeature(opts: { ui?: () => boolean } = {}) {
+  const dir = tmp();
+  const file = path.join(dir, "1-web-home-light-after.png");
+  fs.writeFileSync(file, "png-v1");
+  const deleted: string[] = [];
+  const factory: FeatureFactory = () => ({
+    name: "visual",
+    api: {
+      publish: async (t: { id: string; repo: string }) => {
+        if (opts.ui && !opts.ui()) return "";
+        const meta = { base: "b", notes: ["a note"], shots: [{ surface: "web", view: "Home", scheme: "light", status: "new" as const, after: file }] };
+        return section(meta, "octo", "repo", publishImages(t, meta));
+      },
+      replaceSection,
+      cleanup: (t: { id: string; repo: string }) => (deleted.push(t.id), deleteImageBranch(t)),
+    },
+  });
+  return { factory, file, deleted, branch: "lab-screenshots/t-1" };
+}
+
+test("a UI PR's description has a Screenshots section, its images are on the lab's branch and not in the PR's diff", async () => {
+  const v = shotsFeature();
+  const s = setup({ more: [v.factory] });
+  write(s.worktree, "math.js", "fixed\n");
+  s.shipper.afterDone("t-1");
+  await s.settled();
+  assert.equal(s.store.getTicket("t-1")!.status, "pr_open", JSON.stringify(s.items));
+  const body = s.calls.find((c) => c[1] === "create")!;
+  const text = body[body.indexOf("--body") + 1];
+  assert.match(text, /## Screenshots/);
+  assert.match(text, /new view/);
+  assert.match(text, /a note/);
+  const sha = git(s.bare, "rev-parse", `refs/heads/${v.branch}`);
+  assert.ok(text.includes(`https://github.com/octo/repo/blob/${sha}/1-web-home-light-after.png?raw=true`), text);
+  assert.ok(text.indexOf("## Screenshots") < text.indexOf("\n---\n"), "before the footer");
+  assert.equal(git(s.bare, "show", `${v.branch}:1-web-home-light-after.png`), "png-v1");
+  assert.ok(!/\.png/.test(git(s.bare, "ls-tree", "-r", "--name-only", s.branch)), "no image in the PR branch");
+});
+
+test("a push to an open PR updates only the Screenshots section", async () => {
+  const v = shotsFeature();
+  const s = setup({ more: [v.factory] });
+  write(s.worktree, "math.js", "fixed\n");
+  s.shipper.afterDone("t-1");
+  await s.settled();
+  const before = s.pr.body;
+  const first = git(s.bare, "rev-parse", `refs/heads/${v.branch}`);
+  fs.writeFileSync(v.file, "png-v2");
+  write(s.worktree, "math.js", "fixed again\n");
+  s.store.updateTicket("t-1", { status: "done" });
+  s.shipper.afterDone("t-1");
+  await s.settled();
+  assert.notEqual(s.pr.body, before);
+  const second = git(s.bare, "rev-parse", `refs/heads/${v.branch}`);
+  assert.notEqual(first, second);
+  assert.equal(git(s.bare, "rev-parse", `${second}^`), first, "a new commit on top, never forced");
+  assert.ok(s.pr.body.includes(second));
+  const outside = (b: string) => b.replace(/<!-- lab:screenshots -->[\s\S]*<!-- \/lab:screenshots -->/, "");
+  assert.equal(outside(s.pr.body), outside(before), "the rest of the description is unchanged");
+});
+
+test("a merged PR deletes the ticket's image branch, here and on GitHub", async () => {
+  const v = shotsFeature();
+  const s = setup({ more: [v.factory] });
+  write(s.worktree, "math.js", "fixed\n");
+  s.shipper.afterDone("t-1");
+  await s.settled();
+  assert.ok(git(s.repo, "branch", "--list", v.branch));
+  s.setPrState("CLOSED");
+  await s.shipper.poll();
+  assert.deepEqual(v.deleted, ["t-1"]);
+  assert.equal(git(s.repo, "branch", "--list", v.branch), "");
+  assert.equal(git(s.bare, "branch", "--list", v.branch), "");
+});
+
+test("images that can't be pushed: the PR opens without them, with a note, not ship_failed", async () => {
+  const v = shotsFeature();
+  const s = setup({ more: [v.factory] });
+  // GitHub rejects the image branch.
+  const hook = path.join(s.bare, "hooks", "pre-receive");
+  fs.mkdirSync(path.dirname(hook), { recursive: true });
+  fs.writeFileSync(hook, `#!/bin/sh\nwhile read o n ref; do case "$ref" in refs/heads/lab-screenshots/*) echo rejected >&2; exit 1;; esac; done\n`);
+  fs.chmodSync(hook, 0o755);
+  write(s.worktree, "math.js", "fixed\n");
+  s.shipper.afterDone("t-1");
+  await s.settled();
+  assert.equal(s.store.getTicket("t-1")!.status, "pr_open", JSON.stringify(s.items));
+  assert.ok(s.items.some((i) => i.kind === "ship" && /^Could not add the screenshots/.test(i.text)));
+  assert.ok(!/## Screenshots/.test(s.pr.body));
 });
 
 test("decisions() collects the lines of several item summaries (items 1 and 3)", () => {

@@ -1,0 +1,9 @@
+/* The visual check: notes, and before/after images for each view and scheme. */
+.item.visual { box-shadow: var(--shadow), inset 3px 0 0 var(--tone-neutral, currentColor); }
+.item.visual .shots { display: grid; gap: 12px; margin-top: 8px; }
+.item.visual .shot h4 { margin: 0 0 4px; font-weight: 600; }
+.item.visual .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.item.visual figure { margin: 0; }
+.item.visual figcaption { font-size: 0.85em; opacity: 0.8; }
+.item.visual img { max-width: 100%; border: 1px solid currentColor; }
+.item.visual .none { padding: 12px; border: 1px dashed currentColor; opacity: 0.7; }

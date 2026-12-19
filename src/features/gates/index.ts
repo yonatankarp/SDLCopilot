@@ -3,7 +3,7 @@ import type { FeatureFactory, Run } from "../../core/feature.ts";
 import { status } from "../../core/statuses.ts";
 import type { Item, Ticket } from "../../core/store.ts";
 import { tableCell, when } from "../../core/markdown.ts";
-import { buildPrompt, handoff, itemPrompt, PLAN_CHECK_SCHEMA, PLAN_SCHEMA, planCheckPrompt, type PlanCheckOutput, planFromSpecPrompt, planPrompt, type PlanOutput, renderPlanCheck, renderTasks, revisePrompt, SPEC_SCHEMA, specPrompt, type SpecOutput, type TaskItem } from "./prompts.ts";
+import { buildPrompt, handoff, itemPrompt, PLAN_CHECK_SCHEMA, planSchema, planCheckPrompt, type PlanCheckOutput, planFromSpecPrompt, planPrompt, type PlanOutput, renderPlanCheck, renderTasks, revisePrompt, SPEC_SCHEMA, specPrompt, type SpecOutput, type TaskItem } from "./prompts.ts";
 import { approvalRoutes } from "./routes.ts";
 
 type Doc = "spec" | "plan";
@@ -62,8 +62,13 @@ export const gates = (): FeatureFactory => (core) => {
         decide("spec", ticketId, true, "", undefined, { kind: "auto", text: "Auto-approved the spec: this ticket runs without you." });
       } else {
         // The run ends at the plan; approving starts the build in a new session, from the documents.
-        const out = (msg.structured_output ?? {}) as Partial<PlanOutput>;
-        const text = (typeof out.plan === "string" ? out.plan : msg.result).trim() || "(The agent returned no plan text.)";
+        const out = (msg.structured_output ?? {}) as Partial<PlanOutput> & Record<string, unknown>;
+        const outputs = core.planOutputs();
+        // Each feature's part of the plan is shown with it (plan card, plan.md, plan check, build handoff); the raw value stays in meta.
+        const rendered = outputs.map((o) => (o.key in out ? o.render(out[o.key]) : "").trim()).filter(Boolean);
+        const planText = (typeof out.plan === "string" ? out.plan : msg.result).trim() || "(The agent returned no plan text.)";
+        const text = [planText, ...rendered].join("\n\n");
+        const extraMeta = Object.fromEntries(outputs.filter((o) => o.key in out).map((o) => [o.key, out[o.key]]));
         const checkCommand = typeof out.checkCommand === "string" ? out.checkCommand.trim() : "";
         // After an approved spec, a fresh reader checks the plan against it instead of you (step 09). Not a plan
         // you sent back: whether your feedback landed is yours to judge. No spec: the plan is all you agree to.
@@ -71,7 +76,7 @@ export const gates = (): FeatureFactory => (core) => {
         const youSentBack = store.listItems(ticketId).some((i) => i.kind === "plan" && i.meta.state === "changes_requested" && !i.meta.auto);
         const check = spec && !youSentBack;
         const tasks = parseTasks(out.tasks);
-        addItem(ticketId, { kind: "plan", text, meta: { state: check ? "checking" : "pending", checkCommand, tasks, costUsd: meta.costUsd, turns: meta.turns, ...run.model } });
+        addItem(ticketId, { kind: "plan", text, meta: { ...extraMeta, state: check ? "checking" : "pending", checkCommand, tasks, costUsd: meta.costUsd, turns: meta.turns, ...run.model } });
         if (!check && !run.ticket.autoApprove) return void setStatus(ticketId, "plan_review");
         if (!check) return void decide("plan", ticketId, true, "", undefined, { kind: "auto", text: "Auto-approved the plan: this ticket runs without you, and with no approved spec there is nothing to check it against." });
         enqueue(ticketId, planCheckPrompt(spec.text, spec.note, text, checkCommand, tasks), { phase: "plancheck", label: "plan check" });
@@ -141,7 +146,7 @@ export const gates = (): FeatureFactory => (core) => {
       store.updateTicket(ticketId, { phase: "plan" });
       addItem(ticketId, note);
       milestone(ticketId, "spec approved");
-      enqueue(ticketId, planFromSpecPrompt(feedback), { resume: true, byYou: !by });
+      enqueue(ticketId, planFromSpecPrompt(feedback, core.planOutputs()), { resume: true, byYou: !by });
     } else {
       const proposed = store.listItems(ticketId).findLast((i) => i.kind === "plan")?.meta.checkCommand;
       const checkCommand = edited ?? (typeof proposed === "string" ? proposed : "");
@@ -174,7 +179,7 @@ export const gates = (): FeatureFactory => (core) => {
     },
     phases: [
       { name: "spec", order: 10, tools: PLAN_TOOLS, model: strong, schema: SPEC_SCHEMA, onSuccess: documentReady("spec") },
-      { name: "plan", order: 20, tools: PLAN_TOOLS, model: strong, schema: PLAN_SCHEMA, onSuccess: documentReady("plan") },
+      { name: "plan", order: 20, tools: PLAN_TOOLS, model: strong, schema: () => planSchema(core.planOutputs()), onSuccess: documentReady("plan") },
       // A reader of its own, like the review: the planner's session would share the plan's blind spots.
       {
         name: "plancheck", order: 25, tools: CHECK_TOOLS, model: strong, modelFallback: "plan", schema: PLAN_CHECK_SCHEMA, ownSession: true,
@@ -184,7 +189,7 @@ export const gates = (): FeatureFactory => (core) => {
     // Auto-approve: the spec and plan decide what they'd have asked (the tool is gone: the runner drops it).
     session: (r) => (r.ticket.autoApprove && (r.phase.name === "spec" || r.phase.name === "plan") ? { instructions: AUTO_NOTE } : undefined),
     // Requirements first unless you untick it (small fixes): then the plan.
-    begin: (_ticket, { prompt, body }) => (body.specFirst !== false ? { phase: "spec", prompt: specPrompt(prompt) } : { phase: "plan", prompt: planPrompt(prompt) }),
+    begin: (_ticket, { prompt, body }) => (body.specFirst !== false ? { phase: "spec", prompt: specPrompt(prompt) } : { phase: "plan", prompt: planPrompt(prompt, core.planOutputs()) }),
     routes: approvalRoutes(core, decide),
     on: {
       cancelling: (ticketId, s) => {

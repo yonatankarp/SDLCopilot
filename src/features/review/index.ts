@@ -47,7 +47,8 @@ export const review = ({ maxRounds, diff }: ReviewSettings): FeatureFactory => (
     const checkCommand = String(core.view(ticket).checkCommand ?? ""); // the plan's, if there was one
     // The spec and plan to judge against (gates'); without them, the request.
     const docs = core.feature<{ handoff: (id: string) => Handoff }>("gates")?.handoff(ticket.id) ?? { request: ticket.prompt, plan: "" };
-    enqueue(ticket.id, reviewPrompt(docs, change, checkCommand, previousReview(ticket.id, round)), { phase: "review", label: `review, round ${round + 1}`, counters: { ...keep(job.counters), reviewRound: round } });
+    const visual = core.feature<{ forReview: (id: string) => string }>("visual")?.forReview(ticket.id) ?? "";
+    enqueue(ticket.id, reviewPrompt(docs, change, checkCommand, previousReview(ticket.id, round), visual), { phase: "review", label: `review, round ${round + 1}`, counters: { ...keep(job.counters), reviewRound: round } });
   }
 
   /** The reviewer's verdict. Blocking findings go back to the build's session, until maxRounds; then it waits for you. */
@@ -65,7 +66,8 @@ export const review = ({ maxRounds, diff }: ReviewSettings): FeatureFactory => (
     const result = judge(spec, out as ReviewOutput, previousReview(ticket.id, round));
     const blocking = result.findings.filter((f) => f.severity === "blocking");
     const security = out.security && typeof out.security.relevant === "boolean" ? { relevant: out.security.relevant, reason: String(out.security.reason ?? "") } : { relevant: false, reason: "" };
-    addItem(ticket.id, { kind: "review", text: renderReview(result), meta: { ...meta, security, round: round + 1, findings: result.findings, tests: result.tests, previous: result.previous, blocking: blocking.length, criteria: result.criteria } });
+    const visual = core.feature<{ forReview: (id: string) => string }>("visual")?.forReview(ticket.id) ?? "";
+    addItem(ticket.id, { kind: "review", text: renderReview(result), meta: { ...meta, security, visual, round: round + 1, findings: result.findings, tests: result.tests, previous: result.previous, blocking: blocking.length, criteria: result.criteria } });
     if (!blocking.length) return core.continueAfter("review", { ticket: store.getTicket(ticket.id)!, job, signal: run.signal });
     if (round >= maxRounds) return void setStatus(ticket.id, "review_failed");
     enqueue(ticket.id, reviewFixPrompt(blocking), { resume: true, fix: true, label: `fix after review ${round + 1}`, counters: { ...keep(job.counters), reviewRound: round + 1 } });
@@ -105,6 +107,7 @@ export function renderReviews(t: Ticket, items: Item[]): string | null {
   for (const r of reviews) {
     const verdict = Number(r.meta.blocking) ? `${r.meta.blocking} blocking, sent back to the build` : "passed";
     out.push("", `## Round ${r.meta.round}: ${verdict}`, "", `${when(r.ts)} · ${r.meta.tier} (${r.meta.effort}), ${r.meta.model}`, "", r.text);
+    if (typeof r.meta.visual === "string" && r.meta.visual) out.push("", "### Screens captured", "", r.meta.visual);
   }
   return out.join("\n") + "\n";
 }
