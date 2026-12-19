@@ -40,6 +40,7 @@ import { hasApiToken, isAllowedRequest, loadOrCreateTokenHash, openInBrowser, to
 import type { Gh } from "./core/git.ts";
 import { assertGitRepo, baseCommit, changedFiles, reviewDiff } from "./core/worktree.ts";
 import { isInside } from "./core/permissions.ts";
+import { parseRiskyPaths } from "./features/ship/risky.ts";
 
 /**
  * The server must not run from a ticket's worktree: it would serve that ticket's code (old, or half-built), and
@@ -175,7 +176,7 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
       review({ maxRounds: Number(env.MAX_REVIEW_ROUNDS ?? 2), diff: changeOf }),
       security({ maxRounds: Number(env.MAX_SECURITY_ROUNDS ?? 2), diff: changeOf, patterns: parsePatterns(env.SECURITY_PATTERNS) }),
       artifacts(),
-      shipping({ gh, diff: changeOf, pollMin: Number(env.PR_POLL_MIN ?? 3), maxPrRuns: Number(env.MAX_PR_RUNS ?? 3), ciWatchMin, open: (x) => open(x) }),
+      shipping({ gh, diff: changeOf, pollMin: Number(env.PR_POLL_MIN ?? 3), maxPrRuns: Number(env.MAX_PR_RUNS ?? 3), ciWatchMin, riskyPaths: parseRiskyPaths(env.RISKY_PATHS), open: (x) => open(x) }),
       // After a merge: propose changes to the repo's own instructions from the ticket's record (you approve them).
       retro({ enabled: retroSetting === "on", query, open: (x) => open(x), readInstructions, baseRef: (repo) => baseRef(repo, repos) }),
       // The intent forms, for other features (issues fills one in from an issue form).

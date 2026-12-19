@@ -47,6 +47,16 @@ The pause ends at the first of these:
 
 Held pull requests then merge on their next poll, if they still meet the usual merge rules.
 
+## Risky changes wait for you
+
+When a pull request changes a file that matches `RISKY_PATHS` (by default the lab's own permission, sandbox and runner files), the lab doesn't merge it, even when CI and review pass. The ticket moves to **Needs you** as **Ready to merge**, lists the matched files, and gets one note naming them. Files that only arrive by merging the base branch don't count; a renamed file counts by its old and new path. The board says the pull request "waits for you when green" before it gets there.
+
+If the lab can't read the pull request's changed files, it doesn't merge: it adds one note and tries again on the next poll.
+
+- **Merge** merges the pull request, only if its head is still the commit that went green and was held, and CI still passes. It adds a note that you approved it, starts the base-branch CI watch, and ends the ticket as **Merged**. A base-branch CI pause doesn't block it: the ticket shows the pause, and the decision is yours.
+- Merging or closing the pull request on GitHub also works: the lab cleans up on its next poll.
+- A held pull request is still kept up to date: new comments and failed CI start runs (within the usual limits), and a base branch that is behind is merged in. When the new head is green, it waits for you again. If a later commit removes every risky change, the lab merges it as usual.
+
 ## Settings
 
-`PR_POLL_MIN`, `MAX_PR_RUNS`, `MAIN_CI_WATCH_MIN` (default 120).
+`PR_POLL_MIN`, `MAX_PR_RUNS`, `MAIN_CI_WATCH_MIN` (default 120), `RISKY_PATHS` ([Configuration](configuration.md)).
