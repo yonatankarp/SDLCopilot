@@ -396,6 +396,11 @@ test("the backlog: open issues without a ticket, and Start fills the dialog with
   await expect(page).toHaveURL(/#backlog$/);
   await expect(nav.getByRole("link", { name: /^Backlog/ })).toHaveAttribute("aria-current", "page");
   await expect(backlog.getByRole("heading", { name: "1 open issue" })).toBeVisible();
+  // The repo filter counts each repo's open issues too, so a filter can't hide them.
+  const demo = page.getByRole("button", { name: "demo", exact: true });
+  await expect(demo).toHaveText("demo1");
+  await expect(demo).toHaveAttribute("title", /· 1 Backlog$/);
+  await expect(page.getByRole("button", { name: "local", exact: true })).toHaveText("local");
   await expect(backlog.getByRole("link", { name: "#6 Docs: explain mul()" })).toHaveAttribute("href", "https://github.com/octo/demo/issues/6");
   await expect(backlog).toContainText("demo · docs");
   // #5 has a ticket, so it has no row; it's still open, so #6 still waits on it.

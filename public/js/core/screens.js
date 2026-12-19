@@ -20,22 +20,23 @@ function icon(paths) {
 }
 
 /**
- * id: the address (#id). section: the element's id, if not id. count(): a number for the badge, or nothing.
+ * id: the address (#id). section: the element's id, if not id. count(repo): a number for the badge, or nothing, in
+ * one repo or ("") all: the menu shows all, the repo filter each repo's.
  * tone: the badge's tone ("attention" for things waiting on you). onShow: runs each time it's shown.
  */
 export function registerScreen({ id, section = id, label, paths, count = () => 0, tone = "", onShow = () => {} }) {
   const badge = el("span", { className: `nav-count${tone ? ` tone-${tone}` : ""}`, hidden: true });
   const link = el("a", { href: `#${id}`, title: label }, icon(paths), el("span", { className: "nav-label" }, label), badge);
-  screens.push({ id, section, count, onShow, link, badge });
+  screens.push({ id, section, label, count, onShow, link, badge });
   $("nav-items").append(link);
 }
 
-const current = () => screens.find((s) => `#${s.id}` === location.hash) ?? screens[0];
+export const current = () => screens.find((s) => `#${s.id}` === location.hash) ?? screens[0];
 
 /** The badges, from each screen's count. */
 export function renderNav() {
   for (const s of screens) {
-    const n = s.count();
+    const n = s.count("");
     s.badge.textContent = n ? String(n) : "";
     s.badge.hidden = !n;
   }
