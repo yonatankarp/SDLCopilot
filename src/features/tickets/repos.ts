@@ -128,6 +128,22 @@ export function baseRef(repo: string, s: RepoSettings): string {
   return fs.existsSync(s.clones) && isInside(repo, fs.realpathSync.native(s.clones)) ? "refs/remotes/origin/HEAD" : "HEAD";
 }
 
+/**
+ * Where a ticket's change is measured from: a clone's default branch, or for a local repo the branch the ticket
+ * started from (not whatever your checkout has open now; another branch would show main's new commits as the
+ * ticket's). That branch gone, or none known: HEAD, as before.
+ */
+export function ticketBaseRef(repo: string, s: RepoSettings, baseBranch: string | null): string {
+  const ref = baseRef(repo, s);
+  if (ref !== "HEAD" || !baseBranch) return ref;
+  try {
+    execFileSync("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${baseBranch}`], { cwd: repo, stdio: "ignore" });
+    return baseBranch; // a bare name: baseCommit asks for its @{upstream}, which a refs/heads/ path doesn't resolve
+  } catch {
+    return ref;
+  }
+}
+
 /** Brings a clone up to date with GitHub before a ticket branches from it. Local repos are left alone. */
 export function fetchClone(repo: string, s: RepoSettings): void {
   if (baseRef(repo, s) !== "HEAD") execFileSync("git", ["fetch", "--quiet", "origin"], { cwd: repo, stdio: "pipe", timeout: 5 * 60_000 });
