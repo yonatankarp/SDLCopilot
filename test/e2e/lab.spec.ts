@@ -443,13 +443,39 @@ test("suggested dependencies: Suggest asks the agent, Accept orders the backlog,
   const suggestions = backlog.getByRole("group", { name: "Suggested dependencies" });
   await expect(suggestions).toContainText("#5 waits on #6");
   await expect(suggestions).toContainText("The docs describe the fixed add().");
-  await suggestions.getByRole("button", { name: "Accept" }).click();
+  await suggestions.getByRole("button", { name: "Accept", exact: true }).click();
   await expect(suggestions).toBeHidden();
+  await expect(backlog.getByRole("status")).toHaveText("Accepted: #5 waits on #6");
   await expect(backlog.getByText("In a dependency cycle")).toBeVisible();
   await expect(backlog.getByRole("link", { name: "Blocked by #5" })).toBeVisible();
   // The same backlog again: no new call, and nothing to propose.
   await backlog.getByRole("button", { name: "Suggest dependencies" }).click();
   await expect(backlog.getByRole("status")).toHaveText("No new dependencies found · nothing changed since the last run");
+});
+
+test("Accept all accepts every suggestion shown, one after another", async ({ page }) => {
+  // The server's suggestions are stubbed: the real ones were decided above.
+  let waiting = [
+    { issue: "octo/demo#6", blockedBy: "octo/demo#5", reason: "First." },
+    { issue: "octo/demo#6", blockedBy: "octo/demo#5x", reason: "Its blocker isn't in the backlog, so it isn't shown." },
+    { issue: "octo/demo#5", blockedBy: "octo/demo#6", reason: "Second." },
+  ];
+  const decided: string[] = [];
+  await page.route(/\/api\/issues\/suggestions$/, (route) => route.fulfill({ json: { links: waiting, available: true } }));
+  await page.route(/\/api\/issues\/suggestions\/decide$/, (route) => {
+    const { issue, blockedBy, accept } = route.request().postDataJSON();
+    decided.push(`${issue}<${blockedBy}:${accept}`);
+    waiting = waiting.filter((l) => l.issue !== issue || l.blockedBy !== blockedBy);
+    return route.fulfill({ json: { links: waiting } });
+  });
+  await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
+  await page.getByRole("navigation", { name: "Screens" }).getByRole("link", { name: /^Backlog/ }).click();
+  const backlog = page.getByRole("region", { name: "Backlog" });
+  const suggestions = backlog.getByRole("group", { name: "Suggested dependencies" });
+  await expect(suggestions.getByRole("button", { name: "Accept", exact: true })).toHaveCount(2);
+  await suggestions.getByRole("button", { name: "Accept all 2" }).click();
+  await expect(backlog.getByRole("status")).toHaveText("Accepted 2 suggestions");
+  expect(decided).toEqual(["octo/demo#6<octo/demo#5:true", "octo/demo#5<octo/demo#6:true"]);
 });
 
 test("Start from the backlog while the dialog is on another repo: the issue's text survives the forms loading late", async ({ page }) => {
