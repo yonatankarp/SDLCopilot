@@ -195,6 +195,24 @@ test("checks get a private HOME and none of your other env vars", sbx, async () 
   }
 });
 
+test("checks get ANDROID_HOME and can read the SDK it names", { ...sbx, skip: sbx.skip || (win && "Windows passes only a fixed env to the check") }, async () => {
+  const dataDir = privateDir("lab-data-");
+  const worktree = path.join(dataDir, "worktrees", "t-1");
+  fs.mkdirSync(worktree, { recursive: true });
+  const sdk = privateDir("android-sdk-");
+  fs.writeFileSync(path.join(sdk, "source.properties"), "sdk");
+  const saved = process.env.ANDROID_HOME;
+  process.env.ANDROID_HOME = sdk;
+  try {
+    const runCheck = await createCheckRunner({ dataDir, allowedDomains: [], timeoutMs: 20_000 });
+    const r = await runCheck(js(worktree, `console.log(process.env.ANDROID_HOME + "|" + require("fs").readFileSync(require("path").join(process.env.ANDROID_HOME, "source.properties"), "utf8"))`), worktree, worktree, new AbortController().signal);
+    assert.equal(r.output.trim(), `${sdk}|sdk`);
+  } finally {
+    if (saved === undefined) delete process.env.ANDROID_HOME;
+    else process.env.ANDROID_HOME = saved;
+  }
+});
+
 test("the lab's data folder stays unreadable even outside home: lab.db, other tickets' worktrees", sbx, async () => {
   const dataDir = privateDir("lab-data-");
   const repo = path.join(dataDir, "repo");
