@@ -31,5 +31,10 @@
     "@playwright/test": "^1.66.0",
     "@types/node": "^26.6.12",
     "typescript": "^7.0.2"
+  },
+  "overrides": {
+    "@anthropic-ai/sandbox-runtime": {
+      "zod": "^4.6.6"
+    }
   }
 }
