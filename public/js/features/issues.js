@@ -3,6 +3,7 @@ import { registerSection, renderBoard } from "../core/board.js";
 import { registerHead } from "../core/drawer.js";
 import { repoName, state } from "../core/state.js";
 import { orderBacklog } from "./issues/deps.js";
+import { dependencyGraph } from "./issues/graph.js";
 
 // Issues: for a repo on GitHub, the new-ticket dialog offers its open issues. Picking one fills the request with
 // the issue as the server renders it (you can still edit it), and the ticket is linked: the server comments on
@@ -130,6 +131,7 @@ registerHead((t) => (t.issue ? [el("a", { href: t.issue.url, target: "_blank", r
 // posted until you press Start.
 let backlog = { key: null, loading: false, issues: [] };
 let showBacklog = false;
+let showGraph = false; // the backlog as a dependency graph instead of a list
 
 async function loadBacklog(force = false) {
   const repos = [...new Set([...state.tickets.values()].map((t) => t.repo))].sort();
@@ -256,8 +258,17 @@ registerSection(({ only }) => {
     button.onclick = suggest;
     tools.push(button);
   }
+  // The graph keeps an issue a ticket came from: what waits on it still waits.
+  const multi = new Set(backlog.issues.map((i) => i.github)).size > 1;
+  const label = (i) => (multi ? `${i.github.split("/")[1]}#${i.number}` : `#${i.number}`);
+  const graph = dependencyGraph(backlog.issues.filter((i) => !only || i.repo === only), { label, taken: (i) => taken.has(`${i.github}#${i.number}`) });
+  if (graph) {
+    const view = el("button", { type: "button", className: "link-button" }, showGraph ? "Show list" : "Show graph");
+    view.onclick = () => ((showGraph = !showGraph), renderBoard());
+    tools.unshift(view);
+  }
   if (suggested.note) tools.push(el("span", { className: "suggest-note", role: "status" }, suggested.note));
   return el("section", { className: "inbox-section", ariaLabel: "Backlog" }, el("h2", {}, "Backlog", toggle), ...(tools.length ? [el("div", { className: "suggest-bar" }, ...tools)] : []),
     ...(links.length ? [el("div", { role: "group", ariaLabel: "Suggested dependencies" }, ...links.map(suggestionRow))] : []),
-    ...open.map((i) => backlogRow(i, open.some((o) => o.blockers.length))));
+    ...(graph && showGraph ? [graph] : open.map((i) => backlogRow(i, open.some((o) => o.blockers.length)))));
 });

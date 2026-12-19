@@ -14,6 +14,7 @@ In the New ticket dialog after picking the repo, and then through the ticket's l
 - When the ticket starts, SDLCopilot comments on the issue and sets a label: `agent: needs you`, `agent: stopped` or `agent: pr open`.
 - The pull request closes the issue.
 - **The backlog:** the board's last section lists the open issues of every repo you have tickets in, except those a ticket came from. It is read from GitHub, not imported: nothing is stored or posted, and an issue closed on GitHub leaves it the next time you open it. **Start** opens the new-ticket dialog with the issue picked, so you read it before Create ticket.
+- **Dependencies:** each issue comes after the issues it waits for: GitHub's blocked-by links, and "Depends on #12" or "Blocked by #12" in its text. Rows say **Blocked by #12**, **Ready**, or **In a dependency cycle**. **Suggest dependencies** asks the agent for links nobody wrote down; each waits for **Accept** (it orders the backlog in the lab; GitHub isn't changed) or **Dismiss**. **Show graph** draws the issues that wait or are waited on, in columns by how deep they wait, with an arrow from each blocker; a box opens its issue.
 
 ## Settings
 
