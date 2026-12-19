@@ -4,7 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-// npm run demo: records the README's demo video (docs/images/demo.mp4) and its poster (docs/images/demo.png).
+// npm run demo: records the README's demo walkthrough as an animated GIF (docs/images/demo.gif). A GIF, not a video:
+// GitHub plays neither a video in the repo nor one a README links to, only ones uploaded to an issue or PR.
 export type Segment = { from: number; to: number; speed: number };
 
 /** Idle stretches (ms) sped up so that the whole fits maxSec; everything else plays at normal speed. */
@@ -65,22 +66,22 @@ function main() {
   if (typeof segs === "string") fail(`${segs} docs/images is unchanged.`);
 
   const mp4 = path.join(outDir, "demo.mp4");
-  const png = path.join(outDir, "demo.png");
+  const gif = path.join(outDir, "demo.gif");
   const ff = (args: string[]) => execFileSync("ffmpeg", ["-y", "-loglevel", "error", ...args], { stdio: "inherit" });
-  ff(["-i", path.join(outDir, "raw.webm"), "-filter_complex", filter(segs), "-map", "[out]", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "30", "-preset", "slow", "-movflags", "+faststart", mp4]);
-  ff(["-sseof", "-1", "-i", mp4, "-frames:v", "1", png]);
+  ff(["-i", path.join(outDir, "raw.webm"), "-filter_complex", filter(segs), "-map", "[out]", "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "30", "-preset", "slow", mp4]);
+  // 10 fps at full width keeps the text sharp; one palette per frame change keeps it small (about 3 MB for 20 s).
+  ff(["-i", mp4, "-vf", "fps=10,split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle", gif]);
 
   const seconds = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", mp4], { encoding: "utf8" }).trim());
-  const bytes = fs.statSync(mp4).size;
+  const bytes = fs.statSync(gif).size;
   if (!(seconds <= 120) || bytes >= 10 * 1024 * 1024) {
     fail(`The demo is ${seconds.toFixed(1)}s / ${(bytes / 1024 / 1024).toFixed(1)} MB: it must be ≤ 2:00 and under 10 MB. docs/images is unchanged.`);
   }
 
   const images = path.join(process.cwd(), "docs/images");
   fs.mkdirSync(images, { recursive: true });
-  fs.copyFileSync(mp4, path.join(images, "demo.mp4"));
-  fs.copyFileSync(png, path.join(images, "demo.png"));
-  console.log(`Demo retaken: ${seconds.toFixed(1)}s, ${(bytes / 1024 / 1024).toFixed(1)} MB (docs/images/demo.mp4, demo.png).`);
+  fs.copyFileSync(gif, path.join(images, "demo.gif"));
+  console.log(`Demo retaken: ${seconds.toFixed(1)}s, ${(bytes / 1024 / 1024).toFixed(1)} MB (docs/images/demo.gif).`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();

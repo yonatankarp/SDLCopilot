@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { baseRef, cloneGitHub, fetchClone, findRepos, listRepos, repoRoots, resolveRepo, type RepoSettings } from "../../../src/features/tickets/repos.ts";
+import { baseRef, cloneGitHub, fetchClone, findRepos, listRepos, repoRoots, resolveRepo, ticketBaseRef, type RepoSettings } from "../../../src/features/tickets/repos.ts";
 import { createWorktree, reviewDiff } from "../../../src/core/worktree.ts";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
@@ -81,4 +81,29 @@ test("a clone: branch from GitHub's default branch, fetched first; the review di
   const diff = reviewDiff(clone, worktree, baseRef(clone, s));
   assert.match(diff, /\+fixed/);
   assert.doesNotMatch(diff, /new\.md/, "upstream's change isn't the ticket's");
+});
+
+test("a local repo: the review diff is measured from the ticket's branch, whatever your checkout has open now", () => {
+  const root = tmp();
+  const upstream = newRepo(path.join(root, "upstream")); // stands in for GitHub
+  const s: RepoSettings = { roots: [], clones: path.join(root, "clones"), extra: [] };
+  const local = path.join(root, "local");
+  git(root, "clone", "-q", upstream, local);
+  const { worktree } = createWorktree(local, path.join(root, "wts"), "t-1", "Fix", baseRef(local, s));
+  fs.writeFileSync(path.join(worktree, "README.md"), "fixed\n");
+  // Another ticket merges on GitHub; this one merges main to keep its PR up to date.
+  commit(upstream, "other.md", "another ticket's change\n");
+  git(local, "fetch", "-q", "origin");
+  git(worktree, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "merge", "-q", "--no-edit", "origin/main");
+  // Meanwhile your checkout moves to a branch of your own, cut from the old main and never pushed.
+  git(local, "checkout", "-q", "-b", "mine");
+
+  assert.match(reviewDiff(local, worktree, baseRef(local, s)), /other\.md/, "the old base: main's change looks like the ticket's");
+  const base = ticketBaseRef(local, s, "main");
+  assert.equal(base, "main");
+  const diff = reviewDiff(local, worktree, base);
+  assert.match(diff, /\+fixed/);
+  assert.doesNotMatch(diff, /other\.md/);
+  assert.equal(ticketBaseRef(local, s, "gone"), "HEAD", "its branch deleted: HEAD, as before");
+  assert.equal(ticketBaseRef(local, s, null), "HEAD");
 });

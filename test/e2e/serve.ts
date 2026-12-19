@@ -80,6 +80,9 @@ const query: QueryFn = ({ prompt, options }) => (async function* () {
       const long = Array.from({ length: 40 }, (_, i) => `AC${i + 2}: add(${i}, 1) is ${i + 1}.`).join("\n\n");
       yield result({ spec: `## Problem\nadd() subtracts.\n\n## Acceptance criteria\nAC1: add(2, 3) is 5.\n\n${long}` }) as never;
     }
+  } else if ("links" in props) {
+    // Suggested dependencies: one that closes a loop, as #6 already waits on #5.
+    yield result({ links: [{ issue: "octo/demo#5", blockedBy: "octo/demo#6", reason: "The docs describe the fixed add()." }] }) as never;
   } else if ("plan" in props) yield result({ plan: "## Steps\n1. Use + in add().", checkCommand: "" }) as never;
   else if ("findings" in props) {
     // One row per acceptance criterion in the spec it was given: a skipped one would block (09d).
@@ -120,10 +123,17 @@ const ISSUE_6 = {
   body: "mul() has no doc comment.", comments: [],
 };
 
+// The backlog's GraphQL answer: #6 waits on #5 through GitHub's own "blocked by" link.
+const backlogGraphql = () => JSON.stringify({ data: { repository: { issues: { nodes: [ISSUE, ISSUE_6].map((i) => ({
+  ...i, createdAt: `2026-01-0${i.number}T00:00:00Z`, labels: { nodes: i.labels },
+  blockedBy: { nodes: i === ISSUE_6 ? [{ number: 5, state: "OPEN", repository: { nameWithOwner: "octo/demo" } }] : [] },
+})) } } } });
+const isBacklogQuery = (args: string[]) => args[0] === "api" && args[1] === "graphql" && args.some((a) => a.includes("blockedBy"));
+
 const gh: Gh = async (args) => {
   fs.appendFileSync(path.join(dir, "gh-calls.jsonl"), `${JSON.stringify(args)}\n`);
   const [cmd, sub] = args;
-  if (cmd === "issue" && sub === "list") return JSON.stringify([ISSUE, ISSUE_6]);
+  if (isBacklogQuery(args)) return backlogGraphql();
   if (cmd === "issue" && sub === "view") return JSON.stringify(args[2] === "6" ? ISSUE_6 : ISSUE);
   if (cmd === "pr" && sub === "create") return "https://github.com/octo/demo/pull/1\n";
   if (cmd === "pr" && sub === "view") return args.includes("state") ? JSON.stringify({ state: "OPEN" }) : "OPEN\n"; // the poll can't read "OPEN\n": it does nothing
@@ -139,7 +149,7 @@ const demoGh: Gh = async (args) => {
   fs.appendFileSync(path.join(dir, "gh-calls.jsonl"), `${JSON.stringify(args)}\n`);
   const [cmd, sub] = args;
   const after = (flag: string) => args[args.indexOf(flag) + 1];
-  if (cmd === "issue" && sub === "list") return JSON.stringify([ISSUE, ISSUE_6]);
+  if (isBacklogQuery(args)) return backlogGraphql();
   if (cmd === "issue" && sub === "view") return JSON.stringify(args[2] === "6" ? ISSUE_6 : ISSUE);
   if (cmd === "pr" && sub === "create") {
     const url = `https://github.com/octo/demo/pull/${++prCount}`;
