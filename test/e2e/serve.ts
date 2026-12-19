@@ -181,6 +181,7 @@ const demoGh: Gh = async (args) => {
     return "";
   }
   if (cmd === "run" && sub === "view") return "FAIL math.test.js\n  add('2', 3): expected 5, received '23'\n";
+  if (cmd === "api" && /\/pulls\/\d+\/files/.test(args[1] ?? "")) return "";
   if (cmd === "api") return "[]";
   return "";
 };

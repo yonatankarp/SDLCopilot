@@ -22,6 +22,8 @@ export interface ShipSettings {
   ciWatchMin?: number;
   /** The clock (ms); tests pass one. */
   now?: () => number;
+  /** Globs of risky paths: a PR changing one waits for you. */
+  riskyPaths?: string[];
 }
 
 /**
@@ -29,8 +31,8 @@ export interface ShipSettings {
  * ticket's base branch and PR (fields), the ship statuses, the diff view, and the PR polling.
  * done → shipping → pr_open → merged | pr_closed (GitHub), or done → merged (a local merge).
  */
-export const shipping = ({ gh, diff, pollMin, maxPrRuns, abortMerge, open, ciWatchMin, now }: ShipSettings): FeatureFactory => (core) => {
-  const shipper = createShipper({ core, gh, diff, maxPrRuns, abortMerge, open, ciWatchMin, now });
+export const shipping = ({ gh, diff, pollMin, maxPrRuns, abortMerge, open, ciWatchMin, now, riskyPaths }: ShipSettings): FeatureFactory => (core) => {
+  const shipper = createShipper({ core, gh, diff, maxPrRuns, abortMerge, open, ciWatchMin, now, riskyPaths });
   const ticketOf = (id: string) => found(core.store.getTicket(id), "No such ticket");
   /** "Review passed · CI 3 of 4 · merges when green": what is known of the PR; unknown parts are left out. */
   const REVIEWS: Record<string, string> = { APPROVED: "Review passed", CHANGES_REQUESTED: "Changes requested", REVIEW_REQUIRED: "Review pending" };
@@ -39,7 +41,7 @@ export const shipping = ({ gh, diff, pollMin, maxPrRuns, abortMerge, open, ciWat
     const parts = [
       p?.review ? REVIEWS[p.review] : null,
       p?.ciTotal ? `CI ${p.ciPassed} of ${p.ciTotal}` : null,
-      p?.autoMerge ? "merges when green" : null,
+      p?.autoMerge ? (p.risky ? "waits for you when green" : "merges when green") : null,
     ].filter(Boolean);
     return parts.length ? parts.join(" · ") : "PR open";
   };
@@ -52,6 +54,7 @@ export const shipping = ({ gh, diff, pollMin, maxPrRuns, abortMerge, open, ciWat
       pr_open: status("In review", "PR open", "success", { step: "ship", followUp: true }), // a follow-up's commits go to the same PR
       // The lab stopped looking after the PR (09c): CI fails on a commit it already tried, a merge failed, the run cap.
       pr_needs_you: status("Needs you", "PR needs you", "danger", { step: "ship", followUp: true }),
+      pr_held: status("Needs you", "Ready to merge", "success", { step: "ship", followUp: true }), // risky paths: waits for your Merge
       merged: status("Done", "Merged", "merged", { step: "finished" }), // merged and pr_closed: the worktree is gone
       pr_closed: status("Stopped", "PR closed", "neutral", { step: "ship" }),
       // CI failed on the base branch after a lab merge: waits for you, nothing runs until you send a message.
@@ -64,6 +67,9 @@ export const shipping = ({ gh, diff, pollMin, maxPrRuns, abortMerge, open, ciWat
       "CREATE TABLE ship_ci (ticket_id TEXT PRIMARY KEY, checks TEXT NOT NULL, read_at INTEGER NOT NULL, draft INTEGER NOT NULL DEFAULT 0);",
       // One row per lab merge: the CI watch on the merge commit (state: watching | passed | failed | gave_up).
       "CREATE TABLE ship_base_watch (ticket_id TEXT PRIMARY KEY, repo TEXT NOT NULL, base TEXT NOT NULL, pr_url TEXT NOT NULL, merged_at INTEGER NOT NULL, merge_sha TEXT, state TEXT NOT NULL DEFAULT 'watching', failure_ticket TEXT, last_error TEXT, cleared_at INTEGER)",
+      "ALTER TABLE ship_pr ADD COLUMN risky INTEGER",
+      "ALTER TABLE ship_pr ADD COLUMN held_sha TEXT",
+      "ALTER TABLE ship_pr ADD COLUMN held_files TEXT NOT NULL DEFAULT '[]'",
     ],
     summary: (t) => ({
       done: { line: "the work is ready to merge", action: "Merge" },
@@ -71,6 +77,7 @@ export const shipping = ({ gh, diff, pollMin, maxPrRuns, abortMerge, open, ciWat
       ship_failed: { line: "shipping failed", action: "See what failed" },
       pr_needs_you: { line: "the pull request needs you", action: "Open PR" },
       pr_open: { line: prLine(t.id) },
+      pr_held: { line: "ready to merge: it changes risky paths", action: "Merge" },
       base_red: { line: "CI failed on the base branch after a merge", action: "Decide" },
     })[t.status],
     fields: (t) => ({ ...shipFields(core, t.id), prOpenedAt: prState(core, t.id)?.openedAt ?? null }),
@@ -86,7 +93,7 @@ export const shipping = ({ gh, diff, pollMin, maxPrRuns, abortMerge, open, ciWat
           changesError = e instanceof Error ? e.message : String(e);
         }
       }
-      return { github: !!githubOrigin(t.repo), ci: ci && ci.readAt ? ci : null, held: !!ci?.draft, decided: decisions(core.store.listItems(t.id)), changes, changesError };
+      return { github: !!githubOrigin(t.repo), ci: ci && ci.readAt ? ci : null, held: !!ci?.draft, riskyHeld: shipper.heldOf(t.id), riskyFlag: !!prState(core, t.id)?.risky, decided: decisions(core.store.listItems(t.id)), changes, changesError };
     },
     on: {
       created: (t, { baseBranch }) => shipper.started(t.id, baseBranch),
@@ -117,6 +124,15 @@ export const shipping = ({ gh, diff, pollMin, maxPrRuns, abortMerge, open, ciWat
       })),
       {
         method: "POST",
+        path: /^\/api\/tickets\/([\w-]+)\/merge$/,
+        handle: async ({ params: [id] }) => {
+          const ticket = ticketOf(id);
+          await shipper.mergeHeld(ticket.id);
+          return core.view(core.store.getTicket(ticket.id)!);
+        },
+      },
+      {
+        method: "POST",
         path: /^\/api\/tickets\/([\w-]+)\/ship$/,
         handle: async ({ params: [id] }) => {
           const ticket = ticketOf(id);
@@ -132,6 +148,6 @@ export const shipping = ({ gh, diff, pollMin, maxPrRuns, abortMerge, open, ciWat
       void poll();
       setInterval(poll, pollMin * 60_000).unref();
     },
-    api: { ship: shipper.ship, hold: shipper.hold, ciOf: shipper.ciOf, afterDone: shipper.afterDone, poll: shipper.poll },
+    api: { ship: shipper.ship, hold: shipper.hold, mergeHeld: shipper.mergeHeld, heldOf: shipper.heldOf, ciOf: shipper.ciOf, afterDone: shipper.afterDone, poll: shipper.poll },
   };
 };

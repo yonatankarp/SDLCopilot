@@ -11,6 +11,7 @@ import { ARTIFACTS_ROOT } from "../../../src/features/artifacts/artifacts.ts";
 import { issues } from "../../../src/features/issues/index.ts";
 import { shipping } from "../../../src/features/ship/index.ts";
 import { deleteImageBranch, publishImages, replaceSection, section } from "../../../src/features/visual/publish.ts";
+import { parseRiskyPaths } from "../../../src/features/ship/risky.ts";
 import { decisions, fileStats } from "../../../src/features/ship/ship.ts";
 import { type Gh, githubOrigin } from "../../../src/core/git.ts";
 import { branchOf } from "../../../src/features/tickets/repos.ts";
@@ -30,7 +31,7 @@ const write = (dir: string, file: string, text: string) => {
  * A repo whose origin reads as GitHub, while pushes land in a local bare repo (insteadOf rewrites the URL). A
  * hooks folder that the repo tracks, like .githooks: once the agent edits it, its files would be the hooks.
  */
-function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrRuns?: number; abortMerge?: (worktree: string) => void; more?: FeatureFactory[]; maxTicketUsd?: number; costUsd?: number; ciWatchMin?: number } = {}) {
+function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrRuns?: number; abortMerge?: (worktree: string) => void; more?: FeatureFactory[]; maxTicketUsd?: number; costUsd?: number; ciWatchMin?: number; riskyPaths?: string[]; prFiles?: { filename: string; previous_filename?: string }[] } = {}) {
   const root = tmp();
   const bare = path.join(root, "github.git");
   git(root, "init", "-q", "--bare", "-b", "main", bare);
@@ -63,6 +64,7 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
   // GitHub, as far as the lab reads it: the PR (its head is what was pushed to the bare repo), line comments, logs.
   const pr = { body: "", state: "OPEN", isDraft: false, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", baseRefName: "main", statusCheckRollup: [] as Check[], comments: [] as Comment[], reviews: [] as Comment[] };
   const lines: Comment[] = [];
+  const risk = { files: opts.prFiles ?? [], fail: "", override: undefined as number | undefined };
   let mergeFails = "";
   let readyFails = "";
   let clock = 0;
@@ -81,7 +83,7 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
       pr.body = args[args.indexOf("--body") + 1];
       return "Creating pull request…\nhttps://github.com/octo/repo/pull/7\n";
     }
-    if (args[0] === "pr" && args[1] === "view") return JSON.stringify({ ...pr, mergeCommit: { oid: "m1" }, headRefOid: git(bare, "rev-parse", `refs/heads/${branch}`) });
+    if (args[0] === "pr" && args[1] === "view") return JSON.stringify({ ...pr, changedFiles: risk.override ?? risk.files.length, mergeCommit: { oid: "m1" }, headRefOid: git(bare, "rev-parse", `refs/heads/${branch}`) });
     if (args[0] === "pr" && args[1] === "ready") {
       if (readyFails) throw Object.assign(new Error("gh failed"), { stderr: readyFails });
       return "";
@@ -96,6 +98,10 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
     if (args[0] === "api" && args[1].endsWith("/check-runs/33")) return JSON.stringify({ output: { title: "1 new alert including 1 high severity security vulnerability", summary: "### New alerts in code changed by this pull request" } });
     if (args[0] === "api" && args[1].endsWith("/check-runs/33/annotations"))
       return JSON.stringify([{ path: "src/report.js", start_line: 64, annotation_level: "failure", title: "Incomplete string escaping or encoding", message: "This does not escape backslash characters in the input." }]);
+    if (args[0] === "api" && args[1].includes("/pulls/7/files")) {
+      if (risk.fail) throw Object.assign(new Error("gh failed"), { stderr: risk.fail });
+      return risk.files.map((f) => `${f.filename}\t${f.previous_filename ?? ""}`).join("\n");
+    }
     if (args[0] === "api") return JSON.stringify(lines);
     if (args[0] === "run") return "Run npm test\n  not ok 1 - add\n  Error: expected 5, got -1\n";
     if (args[0] === "pr" && args[1] === "merge") {
@@ -108,7 +114,7 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
   const events = new EventEmitter();
   events.on("item", (it: Item) => items.push(it));
   const lab = makeLab({ store, events, query: opts.query, maxTicketUsd: opts.maxTicketUsd, more: [
-    shipping({ gh, diff: (t) => reviewDiff(t.repo, t.worktree, "HEAD", undefined, [ARTIFACTS_ROOT]), pollMin: 0, maxPrRuns: opts.maxPrRuns, abortMerge: opts.abortMerge, ciWatchMin: opts.ciWatchMin, now: () => clock,
+    shipping({ gh, diff: (t) => reviewDiff(t.repo, t.worktree, "HEAD", undefined, [ARTIFACTS_ROOT]), pollMin: 0, maxPrRuns: opts.maxPrRuns, abortMerge: opts.abortMerge, ciWatchMin: opts.ciWatchMin, riskyPaths: opts.riskyPaths, now: () => clock,
       open: (x) => {
         opened.push(x);
         const id = `t-fail-${opened.length}`;
@@ -119,7 +125,7 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
     ...(opts.more ?? []),
   ] });
   if (opts.issue) lab.created(store.getTicket("t-1")!, { baseBranch: ticket.baseBranch!, body: { issue: opts.issue } });
-  type Shipper = { hold: (id: string, on: boolean) => Promise<void>; ciOf: (id: string) => { checks: unknown[]; readAt: number; draft: boolean } | null; afterDone: (id: string) => void; ship: (id: string) => Promise<void>; poll: () => Promise<void> };
+  type Shipper = { hold: (id: string, on: boolean) => Promise<void>; ciOf: (id: string) => { checks: unknown[]; readAt: number; draft: boolean } | null; afterDone: (id: string) => void; ship: (id: string) => Promise<void>; poll: () => Promise<void>; mergeHeld: (id: string) => Promise<void>; heldOf: (id: string) => { sha: string | null; files: string[]; pausedBy: string | null } | null };
   const shipper = lab.feature<Shipper>("ship")!;
   const settled = async () => {
     for (let i = 0; i < 100 && store.getTicket("t-1")!.status === "shipping"; i++) await new Promise((r) => setTimeout(r, 20));
@@ -137,7 +143,7 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
     git(repo, "push", "-q", "origin", "main");
   };
   return {
-    root, bare, repo, worktree, branch, marker, store, lab, items, calls, shipper, settled, rested, pr, lines, mainMoves, commits, heads, opened,
+    root, bare, repo, worktree, branch, marker, store, lab, items, calls, shipper, settled, rested, pr, lines, mainMoves, commits, heads, opened, risk,
     tick: (ms: number) => (clock += ms),
     setPrState: (s: string) => (pr.state = s), failMerge: (why: string) => (mergeFails = why), failReady: (why: string) => (readyFails = why),
   };
@@ -1058,4 +1064,205 @@ test("the pause covers only that repo and branch", async () => {
   d.pr.statusCheckRollup = [PASSED];
   await d.shipper.poll();
   assert.equal(merges(d).length, 1, "a PR into develop isn't held by a red main");
+});
+
+// Risky paths: a PR changing one waits for you.
+const heldNotes = (s: ReturnType<typeof setup>) => s.items.filter((i) => i.kind === "ship" && i.meta.watch === "held");
+const status = (s: ReturnType<typeof setup>) => s.store.getTicket("t-1")!.status;
+async function heldPr(paths: string | undefined, files: string[], opts: Parameters<typeof setup>[0] = {}) {
+  const s = await opened({ riskyPaths: parseRiskyPaths(paths), prFiles: files.map((filename) => ({ filename })), ...opts });
+  s.pr.statusCheckRollup = [PASSED];
+  return s;
+}
+async function expectRefused(s: ReturnType<typeof setup>, pattern: RegExp) {
+  await assert.rejects(s.shipper.mergeHeld("t-1"), (e: any) => e.status === 409 && pattern.test(e.message));
+  assert.equal(merges(s).length, 0);
+}
+
+test("risky: a PR changing a default risky file waits at Ready to merge with one note", async () => {
+  const s = await heldPr(undefined, ["src/core/permissions.ts"]);
+  for (let i = 0; i < 3; i++) await s.shipper.poll();
+  assert.equal(merges(s).length, 0);
+  assert.equal(status(s), "pr_held");
+  assert.deepEqual([s.lab.statuses.pr_held.column, s.lab.statuses.pr_held.label], ["Needs you", "Ready to merge"]);
+  assert.equal(heldNotes(s).length, 1);
+  assert.match(heldNotes(s)[0].text, /`src\/core\/permissions\.ts`/);
+  assert.deepEqual(s.shipper.heldOf("t-1")!.files, ["src/core/permissions.ts"]);
+});
+
+test("risky: sandbox.ts and runner.ts are each held by default", async () => {
+  for (const f of ["src/features/checks/sandbox.ts", "src/core/runner.ts"]) {
+    const s = await heldPr(undefined, [f]);
+    await s.shipper.poll();
+    assert.equal(status(s), "pr_held", f);
+    assert.equal(merges(s).length, 0);
+  }
+});
+
+test("risky: a docs-only PR merges as before", async () => {
+  const s = await heldPr(undefined, ["README.md"]);
+  await s.shipper.poll();
+  assert.equal(merges(s).length, 1);
+  assert.equal(status(s), "merged");
+});
+
+test('risky: RISKY_PATHS="" turns the hold off', async () => {
+  const s = await heldPr("", ["src/core/permissions.ts"]);
+  await s.shipper.poll();
+  assert.equal(merges(s).length, 1);
+  assert.equal(s.calls.filter((c) => c[0] === "api" && c[1].includes("/files")).length, 0);
+});
+
+test("risky: custom globs replace the defaults", async () => {
+  const g = "docs/**/*.md, src/**/secret*.ts";
+  for (const [f, held] of [["docs/guide/a.md", true], ["src/x/secret-store.ts", true], ["src/core/permissions.ts", false]] as const) {
+    const s = await heldPr(g, [f]);
+    await s.shipper.poll();
+    assert.equal(status(s) === "pr_held", held, f);
+    assert.equal(merges(s).length, held ? 0 : 1, f);
+  }
+});
+
+test("risky: a rename away from a risky path is held", async () => {
+  const s = await heldPr(undefined, []);
+  s.risk.files = [{ filename: "src/core/perms.ts", previous_filename: "src/core/permissions.ts" }];
+  await s.shipper.poll();
+  assert.equal(status(s), "pr_held");
+  assert.deepEqual(s.shipper.heldOf("t-1")!.files, ["src/core/permissions.ts"]);
+});
+
+test("risky: only the PR's own files count, not files from merging the base", async () => {
+  const s = await heldPr(undefined, ["math.js"]);
+  s.pr.mergeStateStatus = "BEHIND";
+  s.mainMoves("src/core/permissions.ts", "// main\n");
+  await s.shipper.poll(); // main is merged into the branch
+  assert.equal(status(s), "pr_open");
+  s.pr.mergeStateStatus = "CLEAN";
+  await s.shipper.poll();
+  assert.equal(merges(s).length, 1);
+  assert.equal(status(s), "merged");
+});
+
+test("risky: unreadable files never merge; a later good read does", async () => {
+  const s = await heldPr(undefined, ["math.js"]);
+  s.risk.fail = "boom";
+  await s.shipper.poll();
+  await s.shipper.poll();
+  assert.equal(merges(s).length, 0);
+  assert.equal(s.items.filter((i) => i.meta.watch === "risky-unknown").length, 1);
+  assert.match(s.items.find((i) => i.meta.watch === "risky-unknown")!.text, /boom/);
+  s.risk.fail = "";
+  s.risk.override = 5; // GitHub says 5 files, the list has 1
+  await s.shipper.poll();
+  assert.equal(merges(s).length, 0, "an incomplete list is not checked");
+  s.risk.override = undefined;
+  await s.shipper.poll();
+  assert.equal(merges(s).length, 1);
+  assert.equal(status(s), "merged");
+});
+
+test("risky: a held PR still runs comment fixes and is held again on its new green head", async () => {
+  const a = agent((cwd) => write(cwd, "math.js", "fixed by comment\n"));
+  const s = await heldPr(undefined, ["src/core/runner.ts"], { query: a.query, maxPrRuns: 1 });
+  await s.shipper.poll();
+  assert.equal(status(s), "pr_held");
+  s.pr.comments.push({ id: "c1", author: { login: "octo" }, authorAssociation: "OWNER", body: "Rename it" });
+  await s.shipper.poll();
+  assert.equal(await s.rested(), "pr_open");
+  assert.equal(a.prompts.length, 1);
+  assert.equal(runs(s), 1);
+  await s.shipper.poll();
+  assert.equal(status(s), "pr_held");
+  assert.equal(merges(s).length, 0);
+  const notes = heldNotes(s);
+  assert.equal(notes.length, 2);
+  assert.notEqual(notes[0].meta.sha, notes[1].meta.sha);
+  s.pr.comments.push({ id: "c2", author: { login: "octo" }, authorAssociation: "OWNER", body: "Again" });
+  await s.shipper.poll();
+  assert.equal(status(s), "pr_needs_you", "the run cap still applies");
+  assert.equal(a.prompts.length, 1);
+});
+
+test("risky: reverting the risky file lets it auto-merge", async () => {
+  const s = await heldPr(undefined, ["src/core/permissions.ts"]);
+  await s.shipper.poll();
+  assert.equal(status(s), "pr_held");
+  s.risk.files = [{ filename: "math.js" }];
+  await s.shipper.poll();
+  assert.equal(merges(s).length, 1);
+  assert.equal(status(s), "merged");
+});
+
+test("risky: Merge merges the held head with a human note, watches base CI, ends Merged", async () => {
+  const s = await heldPr(undefined, ["src/core/permissions.ts"]);
+  await s.shipper.poll();
+  const sha = head(s);
+  await s.shipper.mergeHeld("t-1");
+  assert.deepEqual(merges(s)[0].slice(2), ["https://github.com/octo/repo/pull/7", "--merge", "--match-head-commit", sha]);
+  assert.ok(s.items.some((i) => i.meta.watch === "merged" && i.meta.by === "you" && /approved/.test(i.text)));
+  assert.equal(watchRows(s).length, 1);
+  assert.equal(status(s), "merged");
+  assert.ok(!fs.existsSync(s.worktree));
+});
+
+test("risky: Merge refuses when the head moved since the hold", async () => {
+  const s = await heldPr(undefined, ["src/core/permissions.ts"]);
+  await s.shipper.poll();
+  const other = path.join(s.root, "other");
+  git(s.root, "clone", "-q", "-b", s.branch, s.bare, other);
+  write(other, "more.md", "more\n");
+  git(other, "add", "-A");
+  git(other, "commit", "-qm", "more");
+  git(other, "push", "-q");
+  await expectRefused(s, /changed since it was held/);
+  assert.equal(status(s), "pr_held");
+});
+
+test("risky: base CI paused: the held ticket shows it and Merge still merges", async () => {
+  const s = await heldPr(undefined, ["src/core/permissions.ts"]);
+  redBase(s);
+  await s.shipper.poll();
+  assert.equal(status(s), "pr_held");
+  assert.equal(s.shipper.heldOf("t-1")!.pausedBy, "t-red");
+  await s.shipper.mergeHeld("t-1");
+  assert.equal(merges(s).length, 1);
+  assert.equal(status(s), "merged");
+});
+
+test("risky: a held PR merged or closed on GitHub is cleaned up", async () => {
+  for (const [state, end] of [["MERGED", "merged"], ["CLOSED", "pr_closed"]]) {
+    const s = await heldPr(undefined, ["src/core/permissions.ts"]);
+    await s.shipper.poll();
+    assert.equal(status(s), "pr_held");
+    s.setPrState(state);
+    await s.shipper.poll();
+    assert.equal(status(s), end);
+    assert.equal(merges(s).length, 0);
+  }
+});
+
+test("risky: Merge is refused for an unheld open PR, a draft, and no PR", async () => {
+  const s = await opened();
+  await expectRefused(s, /isn't waiting for you/);
+  s.pr.isDraft = true;
+  await expectRefused(s, /isn't waiting for you/);
+  const held = await heldPr(undefined, ["src/core/permissions.ts"]);
+  await held.shipper.poll();
+  held.pr.isDraft = true;
+  await expectRefused(held, /draft/);
+  const none = setup();
+  await expectRefused(none, /isn't waiting for you/);
+});
+
+test("risky: the board line says it waits for you instead of merges when green", async () => {
+  const line = (s: ReturnType<typeof setup>) => (s.lab.view(s.store.getTicket("t-1")!).summary as { line: string }).line;
+  const s = await heldPr(undefined, ["src/core/permissions.ts"]);
+  s.pr.statusCheckRollup = [{ ...PASSED, status: "IN_PROGRESS", conclusion: "" }];
+  await s.shipper.poll();
+  assert.match(line(s), /waits for you when green/);
+  assert.doesNotMatch(line(s), /merges when green/);
+  const n = await heldPr(undefined, ["README.md"]);
+  n.pr.statusCheckRollup = [{ ...PASSED, status: "IN_PROGRESS", conclusion: "" }];
+  await n.shipper.poll();
+  assert.match(line(n), /merges when green/);
 });

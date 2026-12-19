@@ -41,9 +41,11 @@ export interface PrView {
   reviewDecision?: string;
   comments: Comment[];
   reviews: Comment[];
+  /** How many files the PR changes, as GitHub counts them. */
+  changedFiles?: number;
 }
 
-export const PR_FIELDS = "state,isDraft,mergeable,mergeStateStatus,headRefOid,baseRefName,statusCheckRollup,reviewDecision,comments,reviews";
+export const PR_FIELDS = "state,isDraft,mergeable,mergeStateStatus,headRefOid,baseRefName,statusCheckRollup,reviewDecision,comments,reviews,changedFiles";
 
 /** Comments the agent may act on: people with write access, like the issues feature's (anyone can comment). */
 const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
