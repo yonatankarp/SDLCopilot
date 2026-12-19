@@ -35,3 +35,37 @@ export function orderBacklog(list) {
   const rest = issues.filter((i) => !placed.has(i.key)).sort(first);
   return [...out, ...rest].map((i) => ({ ...i, blockers: blockers.get(i.key), ready: !blockers.get(i.key).length, cycle: !placed.has(i.key) && inCycle(i.key) }));
 }
+
+/**
+ * Where each issue sits in the dependency graph: issues from orderBacklog, in its order. Only issues with a link
+ * (they wait, or something waits on them) are placed. col: how many issues deep it waits (0: on nothing), and an
+ * issue in or behind a cycle goes in a last column of its own; row: its place in that column, in backlog order.
+ * edges: blocker → issue.
+ */
+export function graphLayout(list) {
+  const keys = new Set(list.map((i) => i.key));
+  const blockers = new Map(list.map((i) => [i.key, i.blockers.filter((b) => keys.has(b))]));
+  const linked = new Set();
+  for (const [k, bs] of blockers) if (bs.length) [k, ...bs].forEach((x) => linked.add(x));
+  const depth = new Map();
+  const visiting = new Set();
+  const col = (k) => {
+    if (depth.has(k)) return depth.get(k);
+    if (visiting.has(k)) return Infinity; // back to itself: a cycle
+    visiting.add(k);
+    const d = Math.max(0, ...blockers.get(k).map((b) => col(b) + 1));
+    visiting.delete(k);
+    depth.set(k, d);
+    return d;
+  };
+  const placed = list.filter((i) => linked.has(i.key)).map((i) => ({ ...i, col: col(i.key) }));
+  const last = Math.max(-1, ...placed.map((n) => n.col).filter(Number.isFinite)) + 1;
+  const rows = [];
+  const nodes = placed.map((n) => {
+    const c = Number.isFinite(n.col) ? n.col : last;
+    rows[c] = (rows[c] ?? 0) + 1;
+    return { ...n, col: c, row: rows[c] - 1 };
+  });
+  const edges = nodes.flatMap((n) => blockers.get(n.key).map((b) => ({ from: b, to: n.key })));
+  return { nodes, edges, cols: rows.length, rows: Math.max(0, ...rows.map((r) => r ?? 0)) };
+}

@@ -1,6 +1,7 @@
 import { $, api, costSpan, el, money, report } from "./dom.js";
 import { select } from "./drawer.js";
 import { updateTitle } from "./notify.js";
+import { registerScreen, renderNav } from "./screens.js";
 import { repoName, state, status } from "./state.js";
 
 /** The status table's label, in its colour. */
@@ -20,9 +21,14 @@ export const ago = (ts) => {
 const SECTIONS = { "Needs you": "needs", Queued: "working", Running: "working", "In review": "github", Done: "done", Stopped: "stopped" };
 const sectionOf = (t) => SECTIONS[status(t).column];
 
-// Sections a feature adds at the end (issues: the backlog). render({ only }) returns a section or null.
-const extra = [];
-export const registerSection = (render) => extra.push(render);
+// What a feature redraws with the board (issues: the backlog screen): render({ only }), only: the repo filter's repo.
+const renders = [];
+export const onRender = (render) => renders.push(render);
+
+registerScreen({
+  id: "tickets", section: "board", label: "Tickets", paths: ["M4 5.5h12", "M4 10h12", "M4 14.5h8"], tone: "attention",
+  count: () => [...state.tickets.values()].filter((t) => sectionOf(t) === "needs").length,
+});
 
 let showAll = false;
 let showStopped = false;
@@ -197,9 +203,10 @@ export function renderBoard() {
     const stopped = finished.filter((t) => sectionOf(t) === "stopped");
     if (done.length) sections.push(doneSection(done));
     if (stopped.length) sections.push(stoppedSection(stopped));
-    sections.push(...extra.map((render) => render({ only })).filter(Boolean));
   }
   $("board").replaceChildren(...sections);
+  for (const render of renders) render({ only });
+  renderNav();
   updateTitle(); // all repos, whatever the filter shows
 }
 

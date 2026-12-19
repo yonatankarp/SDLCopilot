@@ -15,9 +15,11 @@ import "./features/ship.js";
 import "./features/issues.js";
 import "./features/debug.js";
 import "./features/report.js";
+import { showScreen } from "./core/screens.js";
 
 // Nothing waits for anything: each part draws now and fills in when its data arrives.
 // The board's columns and what each status allows come from the server (statuses.ts): one table, not two.
+showScreen(); // every feature has added its screen
 connect();
 api("GET", "/api/statuses")
   .then(({ columns, statuses }) => Object.assign(state, { columns, statuses }), report)

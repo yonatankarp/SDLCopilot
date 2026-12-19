@@ -11,9 +11,11 @@
   <link rel="stylesheet" href="/css/core/requests.css">
 </head>
 <body>
+  <nav id="nav" aria-label="Screens"><h1>SDLCopilot</h1><div id="nav-items"></div></nav>
   <main>
-    <header><h1>SDLCopilot</h1><div id="repo-filter" class="segmented" role="group" aria-label="Show tickets of"></div><span id="today" class="muted"></span><button type="button" id="report-open">Report</button><button class="primary" type="button" id="new-open">New ticket</button></header>
+    <header><div id="repo-filter" class="segmented" role="group" aria-label="Show tickets of"></div><span id="today" class="muted"></span><button class="primary" type="button" id="new-open">New ticket</button></header>
     <div id="board"><p class="loading" role="status">Loading tickets…</p></div>
+    <section id="backlog" hidden aria-label="Backlog"></section>
     <section id="report" hidden aria-label="Report"></section>
   </main>
   <dialog id="new-dialog" aria-labelledby="new-heading">

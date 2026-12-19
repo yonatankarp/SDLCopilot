@@ -3,12 +3,12 @@ import { select } from "../core/drawer.js";
 import { duration } from "../core/format.js";
 import { columns, hbars, legend, stack, tiles } from "../core/charts.js";
 import { repoName } from "../core/state.js";
+import { registerScreen } from "../core/screens.js";
 
 // The Report screen: the same measures as each ticket's report.md, totalled across tickets.
 stylesheet("/css/features/report.css");
 
 const filters = { repo: "", from: "", to: "" };
-let showing = false;
 
 const td = (...c) => el("td", {}, ...c);
 const th = (t) => el("th", {}, t);
@@ -95,11 +95,10 @@ export async function loadReport() {
   }
 }
 
-$("report-open").onclick = () => {
-  showing = !showing;
-  $("report").hidden = !showing;
-  $("board").hidden = showing;
-  $("report-open").textContent = showing ? "Back to tickets" : "Report";
-  if (showing && !$("report").childElementCount) $("report").replaceChildren(loading());
-  if (showing) loadReport();
-};
+registerScreen({
+  id: "report", label: "Report", paths: ["M3 17h14", "M5.5 14V9", "M10 14V4", "M14.5 14v-7"],
+  onShow: () => {
+    if (!$("report").childElementCount) $("report").replaceChildren(loading());
+    loadReport();
+  },
+});
