@@ -1,18 +1,18 @@
 # Report: Instructions from: Watch main's CI after a merge
 
-As of 2026-12-19 09:06:16 UTC (in progress)
+As of 2026-12-19 09:09:25 UTC (in progress)
 
 ## Time in each status
 
 | Status | Time | Entries |
 |---|---|---|
 | Approve proposal | 3h 39m | 1 |
-| Ready to merge | 0s | 2 |
-| Shipping | 6s | 2 |
-| PR open | 14m | 2 |
-| Queued | 0s | 10 |
-| Running | 36s | 5 |
-| Reviewing | 1m | 5 |
+| Ready to merge | 0s | 3 |
+| Shipping | 10s | 4 |
+| PR open | 17m | 4 |
+| Queued | 0s | 12 |
+| Running | 41s | 6 |
+| Reviewing | 1m | 6 |
 | Review failed | 13h 57m | 1 |
 
 ## Where the time went
@@ -20,15 +20,15 @@ As of 2026-12-19 09:06:16 UTC (in progress)
 |  | Time | Share |
 |---|---|---|
 | Agent working | 2m | 0% |
-| Lab working | 6s | 0% |
+| Lab working | 10s | 0% |
 | Waiting for you | 17h 36m | 98% |
-| Waiting for CI | 14m | 1% |
+| Waiting for CI | 17m | 2% |
 | Queued | 0s | 0% |
-| Total | 17h 52m | 100% |
+| Total | 17h 55m | 100% |
 
 ## Asks
 
-Needed you 4 times: 0 tool asks, 4 gates.
+Needed you 5 times: 0 tool asks, 5 gates.
 
 ### Tool asks
 
@@ -38,7 +38,7 @@ No tool asks.
 
 | Reason | Count |
 |---|---|
-| Ready to merge | 2 |
+| Ready to merge | 3 |
 | Approve proposal | 1 |
 | Review failed | 1 |
 
@@ -46,7 +46,7 @@ No tool asks.
 
 | Phase | Runs | Failed | Models | Cost |
 |---|---|---|---|---|
-| build | 5 | 0 | balanced (medium), sonnet | $0.24 |
-| review | 5 | 0 | strong (high), opus | $0.30 |
+| build | 6 | 0 | balanced (medium), sonnet | $0.27 |
+| review | 6 | 0 | strong (high), opus | $0.34 |
 
-Total: 10 runs, $0.54
+Total: 12 runs, $0.61
