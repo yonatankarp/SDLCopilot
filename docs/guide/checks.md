@@ -15,7 +15,7 @@ If the check fails, the agent gets the output and fixes it, up to `MAX_FIX_ROUND
 **Network.** None by default. `VERIFY_ALLOWED_DOMAINS` is a comma-separated list of hosts checks may reach (wildcards allowed); no hosts means no network. For npm: `registry.npmjs.org`. For Maven: `repo.maven.apache.org`. For a Gradle project from a cold cache:
 
 ```
-services.gradle.org,downloads.gradle.org,plugins.gradle.org,repo.maven.apache.org,github.com,*.githubusercontent.com,dl.google.com,maven.google.com
+services.gradle.org,downloads.gradle.org,plugins.gradle.org,plugins-artifacts.gradle.org,repo.maven.apache.org,github.com,*.githubusercontent.com,dl.google.com,maven.google.com
 ```
 
 The last two are Google's Maven, for builds that use `google()` (Android and Compose); leave them out otherwise.
