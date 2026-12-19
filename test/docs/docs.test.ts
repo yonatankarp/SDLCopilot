@@ -66,26 +66,51 @@ test("package.json is named sdlcopilot", () => {
   assert.equal(JSON.parse(read("package.json")).name, "sdlcopilot");
 });
 
+test("LICENSE is MIT and package metadata declares it", () => {
+  const license = read("LICENSE");
+  assert.ok(license.trim().length > 0);
+  assert.equal(license.split("\n")[0], "MIT License");
+  assert.ok(license.includes("Copyright (c) 2026 Yonatan Karp-Rudin"));
+  assert.ok(license.includes("Permission is hereby granted, free of charge"));
+  assert.ok(license.includes("THE SOFTWARE IS PROVIDED \"AS IS\""));
+  const pkg = JSON.parse(read("package.json"));
+  assert.equal(pkg.license, "MIT");
+  assert.equal(pkg.private, true);
+  assert.equal(JSON.parse(read("package-lock.json")).packages[""].license, "MIT");
+});
+
 test("README: sections in order, badges, screenshots, no developer content", () => {
   const readme = read("README.md");
   const lines = readme.split("\n");
   assert.equal(lines[0], "# SDLCopilot");
   assert.deepEqual(lines.filter((l) => l.startsWith("## ")).map((l) => l.slice(3)),
     ["Requirements", "Install and first start", "Your first ticket", "Common settings", "Documentation"]);
-  for (const url of [
+  const badges = [
     "https://github.com/yonatankarp/sdlcopilot/actions/workflows/test.yml/badge.svg?branch=main",
     "https://img.shields.io/badge/node-24%2B-339933?logo=node.js&logoColor=white",
     "https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows%20%28alpha%29-lightgrey",
     "https://img.shields.io/badge/built%20with-Claude%20Agent%20SDK-D97757",
     "https://img.shields.io/badge/license-MIT-blue",
-  ]) assert.ok(readme.includes(url), url);
+  ];
+  for (const url of badges) assert.ok(readme.includes(url), url);
   assert.ok(readme.includes("[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)"), "license badge links to LICENSE");
+  const badgeLine = lines[2];
+  const idx = badges.map((u) => badgeLine.indexOf(u));
+  assert.ok(idx.every((v, i) => v >= 0 && (i === 0 || v > idx[i - 1])), "badges on one line, license last");
   assert.ok(!/img\.shields\.io\/(npm|github\/license|codecov|coveralls)/.test(readme));
-  for (const n of ["board.png", "new-ticket.png", "approval.png", "review-ship.png"]) {
+  for (const n of ["new-ticket.png", "approval.png", "review-ship.png"]) {
     assert.match(readme, new RegExp(`!\\[[^\\]]+\\]\\(docs/images/${n.replace(".", "\\.")}\\)`), n);
     assert.ok(fs.statSync(path.join(root, "docs/images", n)).size > 0, n);
   }
-  assert.ok(readme.indexOf("docs/images/board.png") < readme.indexOf("## Install and first start"));
+  // A GIF, inline: GitHub plays no video kept in the repo.
+  assert.match(readme, /!\[[^\]]+\]\(docs\/images\/demo\.gif\)/);
+  assert.ok(!/demo\.(mp4|png)/.test(readme));
+  const gif = fs.statSync(path.join(root, "docs/images/demo.gif")).size;
+  assert.ok(gif > 0 && gif < 10 * 1024 * 1024);
+  assert.ok(readme.indexOf("docs/images/demo.gif") < readme.indexOf("```mermaid"));
+  assert.ok(readme.indexOf("```mermaid") < readme.indexOf("## Install and first start"));
+  assert.ok(!readme.includes("board.png"));
+  assert.ok(!fs.existsSync(path.join(root, "docs/images/board.png")));
   for (const s of ["npm test", "npm run e2e", "npm run check", "| Step |", "src/core/"]) assert.ok(!readme.includes(s), s);
   for (const l of ["docs/guide/README.md", "docs/development.md", "docs/design-notes/README.md", "docs/architecture.md"]) assert.ok(readme.includes(`](${l})`), l);
   const blocks = mermaid(readme);
@@ -183,5 +208,19 @@ test("the UI redesign rules cover every shared requirement", () => {
 
 test("developer doc has layout, commands and screenshots", () => {
   const t = read("docs/development.md");
-  for (const s of ["src/core/", "npm test", "npm run e2e", "npx playwright install chromium", "npm run check", "npm run screenshots"]) assert.ok(t.includes(s), s);
+  for (const s of ["src/core/", "npm test", "npm run e2e", "npx playwright install chromium", "npm run check", "npm run screenshots", "npm run demo", "ffmpeg"]) assert.ok(t.includes(s), s);
+});
+
+test("demo segments: idle sped up to fit, too much normal time is an error", async () => {
+  const { segments } = await import("../e2e/record-demo.ts");
+  const total = (segs: { from: number; to: number; speed: number }[]) => segs.reduce((s, x) => s + (x.to - x.from) / x.speed, 0);
+  const segs = segments([[10_000, 70_000]], 100_000);
+  assert.ok(typeof segs !== "string");
+  assert.equal(segs.length, 3);
+  assert.ok(segs[1].speed >= 4);
+  assert.ok(total(segs) <= 110);
+  assert.equal(typeof segments([], 200_000), "string");
+  const merged = segments([[10_000, 40_000], [30_000, 70_000]], 100_000);
+  assert.ok(typeof merged !== "string");
+  assert.equal(merged.length, 3);
 });

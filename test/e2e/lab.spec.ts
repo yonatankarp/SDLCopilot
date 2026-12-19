@@ -394,7 +394,9 @@ test("the backlog: open issues without a ticket, and Start fills the dialog with
   await toggle.click();
   await expect(backlog.getByRole("link", { name: "#6 Docs: explain mul()" })).toHaveAttribute("href", "https://github.com/octo/demo/issues/6");
   await expect(backlog).toContainText("demo · docs");
-  await expect(backlog).not.toContainText("#5");
+  // #5 has a ticket, so it has no row; it's still open, so #6 still waits on it.
+  await expect(backlog.getByRole("link", { name: /^#5 / })).toHaveCount(0);
+  await expect(backlog.getByRole("link", { name: "Blocked by #5" })).toHaveAttribute("href", "https://github.com/octo/demo/issues/5");
 
   const comments = ghCalls().filter((c) => c[1] === "comment").length;
   await backlog.getByRole("button", { name: "Start" }).click();
@@ -407,6 +409,24 @@ test("the backlog: open issues without a ticket, and Start fills the dialog with
   await expect(dialog).toBeHidden();
   expect(ghCalls().filter((c) => c[1] === "comment").length).toBe(comments);
   await expect(backlog.getByRole("link", { name: "#6 Docs: explain mul()" })).toBeVisible();
+});
+
+test("suggested dependencies: Suggest asks the agent, Accept orders the backlog, a loop is flagged", async ({ page }) => {
+  await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
+  const backlog = page.getByRole("region", { name: "Backlog" });
+  await backlog.getByRole("button", { name: "1 open issue" }).click();
+  await backlog.getByRole("button", { name: "Suggest dependencies" }).click();
+  await expect(backlog.getByRole("status")).toHaveText(/^1 suggestion · \$0\.01$/);
+  const suggestions = backlog.getByRole("group", { name: "Suggested dependencies" });
+  await expect(suggestions).toContainText("#5 waits on #6");
+  await expect(suggestions).toContainText("The docs describe the fixed add().");
+  await suggestions.getByRole("button", { name: "Accept" }).click();
+  await expect(suggestions).toBeHidden();
+  await expect(backlog.getByText("In a dependency cycle")).toBeVisible();
+  await expect(backlog.getByRole("link", { name: "Blocked by #5" })).toBeVisible();
+  // The same backlog again: no new call, and nothing to propose.
+  await backlog.getByRole("button", { name: "Suggest dependencies" }).click();
+  await expect(backlog.getByRole("status")).toHaveText("No new dependencies found · nothing changed since the last run");
 });
 
 test("Start from the backlog while the dialog is on another repo: the issue's text survives the forms loading late", async ({ page }) => {

@@ -162,7 +162,7 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
       // The intent forms, for other features (issues fills one in from an issue form).
       ticketForms(repos),
       // Tickets from GitHub issues you pick; only for the repos the lab offers.
-      issues({ gh, allowed: (repo) => { try { return !!resolveRepo(repo, repos); } catch { return false; } } }),
+      issues({ gh, query, allowed: (repo) => { try { return !!resolveRepo(repo, repos); } catch { return false; } } }),
       debug(),
       report(),
     ],
