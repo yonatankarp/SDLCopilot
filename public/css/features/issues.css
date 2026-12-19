@@ -15,6 +15,7 @@
 .row.backlog .dep { display: inline-block; margin-right: 6px; padding: 0 8px; border-radius: var(--r-pill); background: var(--fill); color: var(--label-2); }
 .row.backlog .dep.ready { color: var(--tone-success); }
 .row.backlog .dep.cycle { color: var(--tone-danger); }
+.row.backlog .dep.blocked { background: color-mix(in srgb, var(--tone-danger) 12%, transparent); color: var(--tone-danger); }
 /* The Backlog screen: its bar (count, List | Graph, Suggest dependencies), the suggestions, then the list or graph. */
 #backlog { flex: 1; min-height: 0; overflow: auto; padding: var(--space-4) var(--space-5) var(--space-5); }
 #backlog[hidden] { display: none; }
@@ -29,6 +30,7 @@
 .suggest-note { color: var(--label-2); font-size: var(--text-sm); }
 .row.backlog.suggestion { background: var(--fill); }
 .row.backlog.suggestion > .action { display: flex; gap: 12px; align-items: center; }
+.accept-all { display: flex; justify-content: flex-end; }
 /* The backlog as a graph (issues/graph.js): cards on a panel that scrolls sideways when it's wider than the screen,
    arrows under them. Pointing at a card lights its arrows and dims the others. */
 .dep-graph { overflow-x: auto; padding: var(--space-4); border-radius: var(--r-lg); background: var(--surface-2); box-shadow: var(--shadow); }
@@ -52,7 +54,8 @@
 .dep-status.ready::before { background: var(--tone-success); }
 .dep-status.cycle { background: color-mix(in srgb, var(--tone-danger) 12%, transparent); color: var(--tone-danger); }
 .dep-status.cycle::before { background: var(--tone-danger); }
-.dep-status.waits::before { background: var(--series-4); }
+.dep-status.waits { background: color-mix(in srgb, var(--tone-danger) 12%, transparent); color: var(--tone-danger); }
+.dep-status.waits::before { background: var(--tone-danger); }
 .dep-canvas .edge { fill: none; stroke: var(--label-3); stroke-width: 1.5; stroke-linecap: round; transition: stroke .15s, opacity .15s; }
 .dep-canvas .edge.cycle { stroke: var(--tone-danger); stroke-dasharray: 4 4; }
 .dep-canvas marker path { stroke: context-stroke; } /* the arrow's own colour */

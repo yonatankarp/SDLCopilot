@@ -184,7 +184,7 @@ async function suggest() {
 async function decide(link, accept) {
   try {
     const { links } = await api("POST", "/api/issues/suggestions/decide", { ...link, accept });
-    suggested = { ...suggested, links };
+    suggested = { ...suggested, links, note: `${accept ? "Accepted" : "Dismissed"}: ${linkText(link)}` };
     if (accept) await loadBacklog(true); // it orders the backlog now
     renderBoard();
   } catch (err) {
@@ -192,15 +192,43 @@ async function decide(link, accept) {
   }
 }
 
-function suggestionRow(link) {
+/** Accepts every suggestion shown, one after another, then orders the backlog once. */
+async function acceptAll(links) {
+  let done = 0;
+  try {
+    for (const link of links) {
+      const { links: left } = await api("POST", "/api/issues/suggestions/decide", { ...link, accept: true });
+      suggested = { ...suggested, links: left };
+      done++;
+    }
+  } catch (err) {
+    report(err);
+  }
+  suggested.note = `Accepted ${done} suggestion${done === 1 ? "" : "s"}`;
+  await loadBacklog(true);
+  renderBoard();
+}
+
+function acceptAllBar(links) {
+  const all = el("button", { type: "button", className: "action" }, `Accept all ${links.length}`);
+  all.onclick = () => ((all.disabled = true), acceptAll(links));
+  return el("div", { className: "accept-all" }, all);
+}
+
+/** "#5 waits on #6", each in its issue's own words (refText). */
+function linkText(link) {
   const issue = backlog.issues.find((i) => i.key === link.issue);
   const ref = (key) => (issue ? refText(issue, key) : key);
+  return `${ref(link.issue)} waits on ${ref(link.blockedBy)}`;
+}
+
+function suggestionRow(link) {
   const accept = el("button", { type: "button", className: "action" }, "Accept");
   accept.onclick = () => decide(link, true);
   const dismiss = el("button", { type: "button", className: "link-button" }, "Dismiss");
   dismiss.onclick = () => decide(link, false);
   return el("div", { className: "row backlog suggestion" },
-    el("div", { className: "row-title" }, `${ref(link.issue)} waits on ${ref(link.blockedBy)}`),
+    el("div", { className: "row-title" }, linkText(link)),
     el("div", { className: "line" }, link.reason),
     el("div", { className: "action" }, dismiss, accept));
 }
@@ -230,18 +258,21 @@ function backlogRow(i, anyBlocked) {
   if (i.ready && anyBlocked) deps.push(el("span", { className: "dep ready" }, "Ready"));
   for (const b of i.blockers) {
     const [repo, n] = b.split("#");
-    deps.push(el("a", { className: "dep", href: `https://github.com/${repo}/issues/${n}`, target: "_blank", rel: "noopener noreferrer" }, `Blocked by ${refText(i, b)}`));
+    deps.push(el("a", { className: "dep blocked", href: `https://github.com/${repo}/issues/${n}`, target: "_blank", rel: "noopener noreferrer" }, `Blocked by ${refText(i, b)}`));
   }
   return el("div", { className: "row backlog" }, name, el("div", { className: "line" }, ...deps, [repoName(i.repo), ...i.labels].join(" · ")), start);
 }
 
 // The Backlog screen: Suggest dependencies, the suggestions, then the issues as a list (each with Start) or a graph.
-// Its menu badge: the open issues it shows.
-let openCount = 0;
+// Its count: the open issues without a ticket, in one repo or ("") all of them.
+function openIssues(only) {
+  const taken = new Set([...state.tickets.values()].filter((t) => t.issue).map((t) => `${t.issue.repo}#${t.issue.number}`));
+  return backlog.issues.filter((i) => (!only || i.repo === only) && !taken.has(`${i.github}#${i.number}`));
+}
 let suggestionsAsked = false;
 registerScreen({
   id: "backlog", label: "Backlog", paths: ["M3.5 6.5h13v9.5h-13z", "M5.5 4h9", "M8 10h4"],
-  count: () => openCount,
+  count: (repo) => openIssues(repo).length,
   onShow: () => void loadBacklog(true), // closed on GitHub since: gone when it answers
 });
 
@@ -249,14 +280,13 @@ onRender(({ only }) => {
   void loadBacklog();
   if (!suggestionsAsked) (suggestionsAsked = true), void loadSuggestions();
   const taken = new Set([...state.tickets.values()].filter((t) => t.issue).map((t) => `${t.issue.repo}#${t.issue.number}`));
-  const open = backlog.issues.filter((i) => (!only || i.repo === only) && !taken.has(`${i.github}#${i.number}`));
-  openCount = open.length;
+  const open = openIssues(only);
   const root = $("backlog");
   if (backlog.key === null) return root.replaceChildren(loading("Loading issues…"));
   if (!open.length) return root.replaceChildren(el("p", { className: "calm" }, `No open issues without a ticket in ${only ? repoName(only) : "the repos you have tickets in"}.`));
-  // Suggestions between issues still in the backlog (one closed since drops out).
-  const keys = new Set(backlog.issues.map((i) => i.key));
-  const links = suggested.links.filter((l) => keys.has(l.issue) && keys.has(l.blockedBy));
+  // Suggestions between issues still in the backlog (one closed since drops out), for the repo on show.
+  const byKey = new Map(backlog.issues.map((i) => [i.key, i]));
+  const links = suggested.links.filter((l) => byKey.has(l.blockedBy) && byKey.has(l.issue) && (!only || byKey.get(l.issue).repo === only));
   const tools = [];
   // The graph keeps an issue a ticket came from: what waits on it still waits.
   const multi = new Set(backlog.issues.map((i) => i.github)).size > 1;
@@ -278,6 +308,6 @@ onRender(({ only }) => {
   if (suggested.note) tools.push(el("span", { className: "suggest-note", role: "status" }, suggested.note));
   root.replaceChildren(
     el("div", { className: "suggest-bar" }, el("h2", {}, `${open.length} open issue${open.length === 1 ? "" : "s"}`), ...tools),
-    ...(links.length ? [el("div", { role: "group", ariaLabel: "Suggested dependencies", className: "backlog-list" }, ...links.map(suggestionRow))] : []),
+    ...(links.length ? [el("div", { role: "group", ariaLabel: "Suggested dependencies", className: "backlog-list" }, ...links.map(suggestionRow), acceptAllBar(links))] : []),
     graph && showGraph ? graph : el("div", { className: "backlog-list" }, ...open.map((i) => backlogRow(i, open.some((o) => o.blockers.length)))));
 });

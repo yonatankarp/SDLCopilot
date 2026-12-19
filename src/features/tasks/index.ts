@@ -4,7 +4,7 @@ import type { Ticket } from "../../core/store.ts";
 import { commitItem, MIN_ITEMS, noteOf, renderProgress, type Row } from "./tasks.ts";
 
 /** Statuses from the end of the work on: the card no longer shows item progress. */
-const AFTER_WORK = new Set(["done", "shipping", "ship_failed", "pr_open", "pr_needs_you", "merged", "pr_closed"]);
+const AFTER_WORK = new Set(["done", "shipping", "ship_failed", "pr_open", "pr_needs_you", "pr_held", "merged", "pr_closed"]);
 /** Where an item-by-item ticket stops and waits for you. */
 const STOPPED = new Set(["failed", "checks_failed", "cancelled", "needs_decision", "interrupted"]);
 

@@ -90,7 +90,7 @@ registerNow(["pr_open", "pr_needs_you"], (t) => {
   const ask = el("button", { type: "button" }, "Ask for a change");
   ask.onclick = focusReply;
   body.push(costLine(t));
-  const next = held ? "held, it won't merge until you release it" : noCi ? "merge it on GitHub when you're ready" : t.status === "pr_open" ? "it merges when CI is green" : "the pull request needs you";
+  const next = held ? "held, it won't merge until you release it" : noCi ? "merge it on GitHub when you're ready" : t.status === "pr_open" ? (state.detail?.riskyFlag ? "it waits for you when CI is green" : "it merges when CI is green") : "the pull request needs you";
   return { turn: held || t.status === "pr_open" ? "lab" : "you", say: held ? next : t.status === "pr_open" ? next : "the pull request needs you", next: held ? "" : t.status === "pr_open" ? "" : "", body, bar: el("div", { className: "actions" }, hold, ask) };
 });
 
@@ -114,6 +114,27 @@ registerNow(["done", "ship_failed"], (t) => {
     }
   };
   return { turn: "you", say: failed ? "shipping failed" : github ? "open the pull request" : "merge it", next: "", body, bar: el("div", { className: "actions" }, ship) };
+});
+
+registerNow(["pr_held"], (t) => {
+  const { riskyHeld, decided } = state.detail ?? {};
+  const body = [el("p", { className: "reason" }, "It changes risky paths, so the lab waits for you:"), el("ul", {}, ...(riskyHeld?.files ?? []).map((f) => el("li", {}, f)))];
+  if (riskyHeld?.pausedBy) body.push(el("p", { className: "reason" }, `Merges into this branch are paused: CI failed there after a lab merge (ticket ${riskyHeld.pausedBy}). Merging is still up to you.`));
+  body.push(prRows(), el("h3", {}, "Decided without you"), decided ? md(decided) : el("p", {}, "none"), el("h3", {}, "Changes"), changesList(t), costLine(t));
+  const merge = el("button", { type: "button", className: "primary" }, "Merge");
+  merge.onclick = async () => {
+    merge.disabled = true;
+    try {
+      await api("POST", `/api/tickets/${t.id}/merge`);
+      await select(t.id);
+    } catch (err) {
+      report(err);
+      merge.disabled = false;
+    }
+  };
+  const ask = el("button", { type: "button" }, "Ask for a change");
+  ask.onclick = focusReply;
+  return { turn: "you", say: "it changes risky paths: merge it when you're ready", next: "", body, bar: el("div", { className: "actions" }, merge, ask) };
 });
 
 registerNow("shipping", activityNow("Ship"));

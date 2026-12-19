@@ -79,7 +79,9 @@ export function dependencyGraph(list, { label, taken }) {
     ref.className = "dep-ref";
     ref.textContent = label(n);
     title.append(ref, ` ${n.title}`);
-    card.append(title, div(`dep-status ${tone}`, status));
+    const badge = div(`dep-status ${tone}`, status);
+    badge.title = status; // a long "Waits on" list is cut short on the card
+    card.append(title, badge);
     card.onmouseenter = card.onfocus = () => light(n.key);
     card.onmouseleave = card.onblur = () => light(null);
     graph.append(card);

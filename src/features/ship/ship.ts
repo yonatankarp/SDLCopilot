@@ -6,6 +6,7 @@ import { HttpError } from "../../core/http.ts";
 import type { Ticket } from "../../core/store.ts";
 import { type Gh, githubOrigin, labGit } from "../../core/git.ts";
 import { baseFailurePrompt, baseFailureTitle, beforeOf, checkRunId, checksOf, ciCounts, ciRows, ciFixPrompt, commitChecks, commentsPrompt, conflictPrompt, findingsLog, jobId, newComments, PR_FIELDS, prRef, type Check, type Comment, type PrView } from "./watch.ts";
+import { filesArgs, heldLine, parseFiles, riskyFiles } from "./risky.ts";
 
 /**
  * Step 05: a finished ticket leaves the lab. A repo whose origin is on GitHub gets a pull request, opened on its own
@@ -30,6 +31,8 @@ export interface ShipDeps {
   ciWatchMin?: number;
   /** The clock (ms). */
   now?: () => number;
+  /** Globs of risky paths: a PR changing one waits for you. Undefined: none. */
+  riskyPaths?: string[];
 }
 
 const message = (e: unknown) => String((e as { stderr?: string }).stderr || (e instanceof Error ? e.message : e)).trim();
@@ -82,10 +85,13 @@ export interface PrState {
   ciPassed: number | null;
   ciTotal: number | null;
   autoMerge: boolean;
+  risky: boolean | null;
+  heldSha: string | null;
+  heldFiles: string[];
 }
 export function prState(core: Core, id: string): PrState | undefined {
   const r = core.store.db.prepare("SELECT * FROM ship_pr WHERE ticket_id = ?").get(id) as Record<string, any> | undefined;
-  return r && { openedAt: r.opened_at, review: r.review, ciPassed: r.ci_passed, ciTotal: r.ci_total, autoMerge: !!r.auto_merge };
+  return r && { openedAt: r.opened_at, review: r.review, ciPassed: r.ci_passed, ciTotal: r.ci_total, autoMerge: !!r.auto_merge, risky: r.risky === null || r.risky === undefined ? null : !!r.risky, heldSha: r.held_sha ?? null, heldFiles: JSON.parse(r.held_files ?? "[]") };
 }
 
 export function createShipper(deps: ShipDeps) {
@@ -269,13 +275,27 @@ export function createShipper(deps: ShipDeps) {
    * behind: merge the base branch (a conflict goes to the agent). CI failed or new comments: a fix run. All green:
    * merge it. Each await can find the ticket moved on (your follow-up started): then it does nothing.
    */
+  async function riskOf(t: ShipTicket, gh: (args: string[]) => Promise<string>, view: PrView): Promise<{ files: string[] } | { error: string } | null> {
+    const globs = deps.riskyPaths ?? [];
+    if (!globs.length) return null;
+    const ref = prRef(t.prUrl!);
+    if (!ref) return { error: "the PR's URL isn't a GitHub PR" };
+    try {
+      const rows = parseFiles(await gh(filesArgs(ref)));
+      if (rows.length >= 3000 || (typeof view.changedFiles === "number" && rows.length < view.changedFiles)) return { error: `GitHub gave only ${rows.length} of ${view.changedFiles ?? "3000 or more"} changed files` };
+      return { files: riskyFiles(rows, globs) };
+    } catch (e) {
+      return { error: message(e) };
+    }
+  }
+
   async function watch(t: ShipTicket): Promise<void> {
     const gh = (args: string[]) => deps.gh(args, t.repo);
     const view = JSON.parse(await gh(["pr", "view", t.prUrl!, "--json", PR_FIELDS])) as PrView;
     saveCi(t.id, view.statusCheckRollup ?? [], view.isDraft);
     const now = store.getTicket(t.id)?.status;
     // Waiting for you (09c), you may merge or close it on GitHub yourself: then it's cleaned up, nothing more.
-    if (now === "pr_needs_you" && (view.state === "MERGED" || view.state === "CLOSED")) return closed(t, view.state === "MERGED");
+    if ((now === "pr_needs_you" || now === "pr_held") && (view.state === "MERGED" || view.state === "CLOSED")) return closed(t, view.state === "MERGED");
     // What the home screen shows of the PR: GitHub's review verdict and the checks' counts.
     const { passed, total } = ciCounts(view.statusCheckRollup);
     const state = checksOf(view.statusCheckRollup).state;
@@ -283,9 +303,12 @@ export function createShipper(deps: ShipDeps) {
       `INSERT INTO ship_pr (ticket_id, review, ci_passed, ci_total, auto_merge) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(ticket_id) DO UPDATE SET review = excluded.review, ci_passed = excluded.ci_passed, ci_total = excluded.ci_total, auto_merge = excluded.auto_merge`,
     ).run(t.id, view.reviewDecision || null, passed, total, !view.isDraft && (state === "pending" || state === "passed") ? 1 : 0);
-    const still = () => store.getTicket(t.id)?.status === "pr_open";
+    const still = () => ["pr_open", "pr_held"].includes(store.getTicket(t.id)?.status ?? "");
     if (!still()) return; // a follow-up started while gh answered: its worktree is in use
     if (view.state === "MERGED" || view.state === "CLOSED") return closed(t, view.state === "MERGED");
+    const risk = await riskOf(t, gh, view);
+    if (!still()) return;
+    store.db.prepare("UPDATE ship_pr SET risky = ? WHERE ticket_id = ?").run(risk && "files" in risk ? (risk.files.length ? 1 : 0) : null, t.id);
     if (view.mergeable === "UNKNOWN") return; // GitHub is still working it out (just after a push)
 
     if (view.mergeStateStatus === "DIRTY" || view.mergeStateStatus === "BEHIND") return updateBranch(t, view.baseRefName);
@@ -317,6 +340,18 @@ export function createShipper(deps: ShipDeps) {
     }
 
     if (view.isDraft || view.mergeable !== "MERGEABLE") return; // a draft is yours to hold
+    if (risk && "error" in risk) {
+      if (!watched(t).some((i) => i.meta.watch === "risky-unknown" && i.meta.sha === sha))
+        note(t, `Could not check the pull request's files for risky paths (${risk.error}): the lab doesn't merge until it can.`, { watch: "risky-unknown", sha });
+      return;
+    }
+    if (risk?.files.length) {
+      store.db.prepare("UPDATE ship_pr SET held_sha = ?, held_files = ? WHERE ticket_id = ?").run(sha, JSON.stringify(risk.files), t.id);
+      if (!watched(t).some((i) => i.meta.watch === "held" && i.meta.sha === sha))
+        note(t, `Waits for you to merge: it changes risky paths (${heldLine(risk.files)}).`, { watch: "held", sha, files: risk.files });
+      if (store.getTicket(t.id)?.status !== "pr_held") setStatus(t.id, "pr_held");
+      return;
+    }
     // CI failed on this base branch after a lab merge: hold the lab's own merges until it's green or the ticket is closed.
     const red = pausedBy(t, view.baseRefName);
     if (red) {
@@ -574,7 +609,7 @@ export function createShipper(deps: ShipDeps) {
     /** Hold the merge (turn the PR into a draft) or release it (ready for review). */
     async hold(id: string, on: boolean): Promise<void> {
       const t = ticket(id);
-      if (!t?.prUrl || (t.status !== "pr_open" && t.status !== "pr_needs_you")) throw new HttpError(409, "No open pull request");
+      if (!t?.prUrl || (t.status !== "pr_open" && t.status !== "pr_needs_you" && t.status !== "pr_held")) throw new HttpError(409, "No open pull request");
       try {
         const { state } = JSON.parse(await deps.gh(["pr", "view", t.prUrl, "--json", "state"], t.repo)) as { state: string };
         if (state === "MERGED") throw new HttpError(409, "The pull request is already merged");
@@ -584,6 +619,39 @@ export function createShipper(deps: ShipDeps) {
         throw e instanceof HttpError ? e : new HttpError(502, message(e));
       }
       store.db.prepare("INSERT INTO ship_ci (ticket_id, checks, read_at, draft) VALUES (?, '[]', 0, ?) ON CONFLICT(ticket_id) DO UPDATE SET draft = excluded.draft").run(id, on ? 1 : 0);
+    },
+
+    /** The Merge action of a held PR: merges the head that went green and was held, with your approval. */
+    async mergeHeld(id: string): Promise<void> {
+      const t = ticket(id);
+      if (!t || t.status !== "pr_held" || !t.prUrl) throw new HttpError(409, "The pull request isn't waiting for you to merge");
+      const gh = (args: string[]) => deps.gh(args, t.repo);
+      let view: PrView;
+      try {
+        view = JSON.parse(await gh(["pr", "view", t.prUrl, "--json", PR_FIELDS])) as PrView;
+      } catch (e) {
+        throw new HttpError(502, message(e));
+      }
+      if (view.state !== "OPEN") throw new HttpError(409, `The pull request is already ${view.state === "MERGED" ? "merged" : "closed"}`);
+      if (view.isDraft) throw new HttpError(409, "The pull request is a draft: release the hold first");
+      if (view.headRefOid !== prState(core, id)?.heldSha) throw new HttpError(409, "The pull request changed since it was held: the lab checks it again");
+      if (checksOf(view.statusCheckRollup).state !== "passed") throw new HttpError(409, "CI is not passing on the pull request");
+      try {
+        await gh(["pr", "merge", t.prUrl, "--merge", "--match-head-commit", view.headRefOid]);
+      } catch (e) {
+        throw new HttpError(502, message(e));
+      }
+      note(t, "You approved the merge: the lab merged the pull request.", { watch: "merged", sha: view.headRefOid, by: "you" });
+      await recordMerge(t, view.baseRefName, gh);
+      closed(t, true);
+    },
+
+    /** What a held ticket waits on, or null when it isn't held. */
+    heldOf(id: string): { sha: string | null; files: string[]; pausedBy: string | null } | null {
+      const t = ticket(id);
+      if (t?.status !== "pr_held") return null;
+      const p = prState(core, id);
+      return { sha: p?.heldSha ?? null, files: p?.heldFiles ?? [], pausedBy: pausedBy(t, t.baseBranch ?? "") ?? null };
     },
 
     /** The CI result last read, or null. */
@@ -600,7 +668,7 @@ export function createShipper(deps: ShipDeps) {
         const rows = store.db.prepare("SELECT * FROM ship_base_watch WHERE state = 'watching'").all() as BaseRow[];
         for (const row of rows) await watchBase(row).catch((e) => console.error(`Watching CI after the merge of ${row.pr_url}: ${message(e)}`));
         if (openFailures().length) await checkHeads(); // nothing paused: no extra wait before the PRs
-        for (const t of store.listTickets().filter((x) => x.status === "pr_open" || x.status === "pr_needs_you").map((x) => ticket(x.id)!).filter((x) => x.prUrl)) {
+        for (const t of store.listTickets().filter((x) => x.status === "pr_open" || x.status === "pr_needs_you" || x.status === "pr_held").map((x) => ticket(x.id)!).filter((x) => x.prUrl)) {
           await watch(t).catch((e) => console.error(`Watching ${t.prUrl}: ${message(e)}`)); // offline or gh logged out: next time
         }
       } finally {
