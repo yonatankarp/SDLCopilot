@@ -1,27 +1,28 @@
-import { loadTickets } from "./core/board.js";
-import { api, report } from "./core/dom.js";
+import { loadTickets, renderBoard } from "./core/board.js";
+import { $, api, loadFailed, report } from "./core/dom.js";
 import { connect } from "./core/events.js";
-import { renderFields, renderPicker } from "./features/tickets/forms.js";
 import { loadModels } from "./core/models.js";
 import { loadRepos } from "./features/tickets/repos.js";
 import { state } from "./core/state.js";
 // Features that plug into the drawer (item cards, tabs, head actions). Add a feature: one line here.
 import "./core/requests.js";
 import "./features/gates.js";
+import "./features/retro.js";
 import "./features/checks.js";
 import "./features/visual.js";
 import "./features/review.js";
+import "./features/security.js";
 import "./features/ship.js";
 import "./features/issues.js";
 import "./features/debug.js";
+import "./features/report.js";
 
+// Nothing waits for anything: each part draws now and fills in when its data arrives.
 // The board's columns and what each status allows come from the server (statuses.ts): one table, not two.
-const { columns, statuses } = await api("GET", "/api/statuses").catch((err) => (report(err), { columns: [], statuses: {} }));
-Object.assign(state, { columns, statuses });
-
 connect();
-await loadModels(); // the phases, before the cards draw their steps
-loadTickets().catch(report);
-renderPicker();
-renderFields();
-loadRepos().catch(report);
+api("GET", "/api/statuses")
+  .then(({ columns, statuses }) => Object.assign(state, { columns, statuses }), report)
+  .then(loadTickets) // a ticket's section comes from its status
+  .catch((err) => $("board").querySelector(".no-key") || $("board").replaceChildren(loadFailed("the tickets", err)));
+loadModels().then(renderBoard); // the phases: the steps on a card
+loadRepos();

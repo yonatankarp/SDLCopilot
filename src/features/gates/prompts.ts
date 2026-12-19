@@ -1,5 +1,5 @@
 import type { Store } from "../../core/store.ts";
-import { SAFE_NETWORK_HINT } from "../../core/permissions.ts";
+import { safeNetworkHint } from "../../core/permissions.ts";
 
 /**
  * The process every ticket follows: spec and plan (read-only) → human approves → build.
@@ -49,20 +49,44 @@ ${task}`;
 }
 
 /** What a planning run returns, as structured output: parsed by the SDK, not dug out of Markdown. */
+export interface TaskItem {
+  n: number;
+  title: string;
+  does: string;
+  criteria: string[];
+  checkCommand: string;
+}
 export interface PlanOutput {
   plan: string;
   checkCommand: string;
+  tasks: TaskItem[];
 }
-/** The plan's output schema: the plan and check command, plus each feature's own part (its key, required). */
+/** The plan's output schema: the plan, check command and task list, plus each feature's own part (its key, required). */
 export function planSchema(extra: { key: string; schema: Record<string, unknown> }[] = []) {
   return {
     type: "object",
     properties: {
       plan: { type: "string", description: "The plan, in Markdown" },
       checkCommand: { type: "string", description: "One shell command that proves the work, or an empty string" },
+      tasks: {
+        type: "array",
+        description: "The ordered task list: small items, each buildable in one run",
+        items: {
+          type: "object",
+          properties: {
+            n: { type: "integer", description: "The item's number, from 1" },
+            title: { type: "string", description: "A short title" },
+            does: { type: "string", description: "What it changes, pointing at the plan's Changes" },
+            criteria: { type: "array", items: { type: "string" }, description: "The acceptance criteria (AC1, ...) it helps prove; empty without a spec" },
+            checkCommand: { type: "string", description: "One command that proves this item" },
+          },
+          required: ["n", "title", "does", "criteria", "checkCommand"],
+          additionalProperties: false,
+        },
+      },
       ...Object.fromEntries(extra.map((e) => [e.key, e.schema])),
     },
-    required: ["plan", "checkCommand", ...extra.map((e) => e.key)],
+    required: ["plan", "checkCommand", "tasks", ...extra.map((e) => e.key)],
     additionalProperties: false,
   };
 }
@@ -73,7 +97,7 @@ const CHECK_SHELL = process.platform === "win32" ? "cmd.exe" : "bash";
 export function planPrompt(task: string, extra: { instructions: string }[] = []): string {
   return `You are in the PLANNING phase. You can read the code but not change it, and a human reviews your plan before any code is written.
 
-Investigate what the task needs, then return two things as structured output: \`plan\` and \`checkCommand\`.
+Investigate what the task needs, then return three things as structured output: \`plan\`, \`checkCommand\` and \`tasks\`.
 
 The plan is the hand-off to the build, which may run on a smaller, cheaper model. Make every design decision here, so the builder only follows it: name the files, functions, types and test cases, and say how each one behaves. Leave nothing for the builder to choose.
 
@@ -93,14 +117,21 @@ Anything the reviewer should decide or watch out for. Write "None" if there are 
 
 \`checkCommand\` is one ${CHECK_SHELL} command, run from the repository root, that proves the work: this repo's own tests, lint or build, including tests your plan adds. Find it in the build files, README or CI config; the repo may use any language or build tool. After the build, the server runs it automatically, in a sandbox that reaches only the internet hosts the user allowed (often none), with an empty private HOME: assume it can't install or download anything that isn't already there. Use an empty string if there is nothing meaningful to run, and say so in the plan. Don't write one-off inline scripts as the check.
 
+\`tasks\` is the ordered task list: small items, each buildable in one run, each with its own \`checkCommand\` (one command, run the same way as the full check, that passes once that item is done). Each item has a number, a short title, what it changes (pointing at the plan's Changes) and the acceptance criteria it helps prove (\`criteria\`: AC1, AC2, ...; empty when there is no spec). Every acceptance criterion must be listed by some item. A small change gets one or two items.
+
 If the task is ambiguous, ask with AskUserQuestion before planning. Be concrete (names, not ideas) and short where the code makes the change obvious.
 ${extra.map((e) => `\n${e.instructions}\n`).join("")}
 Task:
 ${task}`;
 }
 
+/** The task list as a Markdown numbered list. */
+export function renderTasks(tasks: TaskItem[]): string {
+  return tasks.map((t) => `${t.n}. **${t.title}**: ${t.does}${t.criteria.length ? ` (${t.criteria.join(", ")})` : ""} Check: ${t.checkCommand ? `\`${t.checkCommand}\`` : "none"}`).join("\n");
+}
+
 export function revisePrompt(phase: "spec" | "plan", feedback: string): string {
-  const what = phase === "spec" ? "spec" : "plan and check command";
+  const what = phase === "spec" ? "spec" : "plan, check command and task list";
   return `The reviewer asked for changes to the ${phase}:
 
 ${feedback}
@@ -119,9 +150,10 @@ export interface Handoff {
   spec?: string;
   request: string;
   plan: string;
+  tasks: TaskItem[];
 }
 
-export function buildPrompt(note: string, checkCommand: string, h: Handoff): string {
+export function buildPrompt(note: string, checkCommand: string, h: Handoff, branch: string): string {
   const checks = checkCommand
     ? `When you finish, the server runs the agreed checks (\`${checkCommand}\`) and sends you any failures. You don't need to run them yourself.`
     : "No automatic checks were agreed for this ticket.";
@@ -138,15 +170,49 @@ ${h.plan}
 
 ${checks}
 
-${SAFE_NETWORK_HINT}`;
+${safeNetworkHint(branch)}`;
   return note ? `${base}\n\nNote from the reviewer:\n${note}` : base;
+}
+
+/** One item's run (item-by-item build): a fresh session that knows only the documents, the list, the progress and its item. */
+export function itemPrompt(h: Handoff, n: number, progress: string, opts: { continuing: boolean; note: string }, branch: string): string {
+  const item = h.tasks.find((t) => t.n === n)!;
+  const source = h.spec ? "spec" : "request";
+  const checks = item.checkCommand
+    ? `When you finish, the server runs this item's check (\`${item.checkCommand}\`) and sends you any failures. You don't need to run it yourself.`
+    : "No check was agreed for this item.";
+  const base = `Implement one item of this approved plan's task list, then summarize what you changed. The ${source}, the plan and the task list below are everything decided so far: follow the plan. Where it leaves something open, take the choice most consistent with the ${source} and the plan; nobody is there to ask. End your summary with a "Decided without you" section listing each such choice in one line (or "none"): it goes into the pull request.
+
+<${source}>
+${h.spec ?? h.request}
+</${source}>
+
+<plan>
+${h.plan}
+</plan>
+
+<tasks>
+${renderTasks(h.tasks)}
+</tasks>
+
+<progress>
+${progress}
+</progress>
+
+Do only item ${n}: ${item.title}. Earlier items are done and committed; don't redo them. Don't start later items.${opts.continuing ? " A previous run on this item stopped at its turn or budget limit; its uncommitted work is in the worktree. Continue it." : ""}
+
+${checks}
+
+${safeNetworkHint(branch)}`;
+  return opts.note ? `${base}\n\nNote from the reviewer:\n${opts.note}` : base;
 }
 
 /** What a new session starts from: the approved spec (or the request when there was none) and the plan. */
 export function handoff(store: Store, ticketId: string): Handoff {
   const items = store.listItems(ticketId);
   const doc = (kind: string) => items.findLast((i) => i.kind === kind)?.text;
-  return { spec: doc("spec"), request: store.getTicket(ticketId)!.prompt, plan: doc("plan") ?? "" };
+  const tasks = items.findLast((i) => i.kind === "plan")?.meta.tasks;
+  return { spec: doc("spec"), request: store.getTicket(ticketId)!.prompt, plan: doc("plan") ?? "", tasks: Array.isArray(tasks) ? (tasks as TaskItem[]) : [] };
 }
 
 /** The plan check's verdict: each acceptance criterion covered or not, and anything else wrong with the plan. */
@@ -187,7 +253,10 @@ export const PLAN_CHECK_SCHEMA = {
  * Step 09: the plan is checked by a fresh reader against the approved spec, instead of by you. It passes only if
  * every acceptance criterion is covered and nothing else is wrong; otherwise it waits for you, with the reasons.
  */
-export function planCheckPrompt(spec: string, note: string, plan: string, checkCommand: string): string {
+export function planCheckPrompt(spec: string, note: string, plan: string, checkCommand: string, tasks: TaskItem[] = []): string {
+  const list = tasks.length >= 3
+    ? `\n\n<tasks>\n${renderTasks(tasks)}\n</tasks>\n\nThe build works through this list one item at a time. Report as a problem every acceptance criterion that no item lists, and every item whose check command is empty (name the item). Mark a criterion \`covered: false\` when no item lists it.`
+    : "";
   return `You are checking an implementation plan before it is built. You did not write it, and nobody will read it after you: if you pass it, it is built as is. You can read the repository; you can't change anything.
 
 Go through every acceptance criterion in the spec (AC1, AC2, ...). A criterion is covered when the plan changes what it needs (files, functions) and names a test or check that would fail without the change. Read the code the plan names where you need to: a file, function or test it relies on that doesn't exist, or works differently than the plan assumes, is a problem.
@@ -202,7 +271,7 @@ ${note ? `\nThe human approved the spec with this note, which binds the plan lik
 ${plan}
 </plan>
 
-The check command the plan proposes: ${checkCommand ? `\`${checkCommand}\`` : "none"}`;
+The check command the plan proposes: ${checkCommand ? `\`${checkCommand}\`` : "none"}${list}`;
 }
 
 /** The plan check as Markdown: the card's text. */

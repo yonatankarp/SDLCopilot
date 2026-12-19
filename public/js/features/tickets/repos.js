@@ -1,6 +1,7 @@
-import { $, api, el, report } from "../../core/dom.js";
+import { $, api, el, loadFailed, report } from "../../core/dom.js";
+import { renderBoard } from "../../core/board.js";
 import { repoName, state } from "../../core/state.js";
-import { loadForms } from "./forms.js";
+import { loadForms, noForms } from "./forms.js";
 
 // Repositories: found in REPO_ROOTS on the server, or cloned from GitHub; each ticket names its own.
 
@@ -19,12 +20,19 @@ function renderRepos(selected) {
 async function fetchRepos(selected) {
   const { repos: list, selected: serverSelected, roots } = await api("GET", "/api/repos");
   state.repos = list;
+  renderBoard(); // a gone folder's note lists them
   renderRepos(selected ?? localStorage.getItem("repo") ?? serverSelected);
   $("repo-hint").textContent = state.repos.length ? "" : `No git repositories in ${roots.join(", ") || "REPO_ROOTS"}: choose "Add a repo…" in the menu, or set REPO_ROOTS.`;
 }
 
 export async function loadRepos() {
-  await fetchRepos();
+  try {
+    await fetchRepos();
+  } catch (err) {
+    $("new").repo.firstChild.textContent = "No repositories";
+    noForms();
+    return $("repo-hint").replaceChildren(loadFailed("the repositories", err));
+  }
   await formsFor();
 }
 

@@ -1,7 +1,8 @@
 import { $, el, money, stylesheet } from "../core/dom.js";
-import { registerItem, registerTab } from "../core/drawer.js";
+import { detailPlaceholder, registerItem, registerTab } from "../core/drawer.js";
 import { state } from "../core/state.js";
-import { askGroups, buildTree, contextOf, costByPhase, EMPTY, entryMatches, filterCalls, filterCounts, FILTERS, flat, oneLine, timeSplit } from "./debug/model.js";
+import { hbars, lanes, legend, stack } from "../core/charts.js";
+import { askGroups, buildTree, contextOf, costByPhase, EMPTY, entryMatches, filterCalls, filterCounts, FILTERS, flat, isFailed, isRunning, modelOf, oneLine, timeSplit } from "./debug/model.js";
 
 // The Debug tab: where the time went, what it cost, why you were asked, and the runs with their tool calls.
 stylesheet("/css/features/debug.css");
@@ -46,24 +47,54 @@ function details(key, force, className, summary, ...body) {
 const timeCard = () => {
   const timeline = state.detail?.timeline ?? [];
   const { total, rows } = timeSplit(timeline, state.statuses, Date.now());
-  return div("card", el("h3", {}, "Where the time went"), div("big", secs(total) || "0s"),
-    el("div", { className: "bar" }, ...rows.filter((r) => r.ms > 0).map((r) => el("span", { className: r.key, title: r.label, style: `width:${(r.ms / total) * 100}%` }))),
-    ...rows.map((r) => div("line", span(`dot ${r.key}`), span("grow", r.label), span("", secs(r.ms) || "0s"))),
+  const fmt = (ms) => secs(ms) || "0s";
+  return div("card time-card", el("h3", {}, "Where the time went"), div("big", fmt(total)), stack(rows, fmt, total), legend(rows, fmt, total),
     details("timeline", false, "sub", ["Timeline"], el("table", {}, el("thead", {}, el("tr", {}, el("th", {}, "Status"), el("th", {}, "At"), el("th", {}, "For"))),
       el("tbody", {}, ...timeline.map((s, i) => el("tr", {}, el("td", {}, state.statuses[s.status]?.label ?? s.status), el("td", {}, clock(s.ts)), el("td", {}, i < timeline.length - 1 ? secs(timeline[i + 1].ts - s.ts) : "now")))))));
 };
 
 const costCard = (runs) => {
   const { rows, total } = costByPhase(runs);
-  return div("card", el("h3", {}, "Cost by phase"),
-    ...(rows.length ? rows.map((r) => div("line", span("grow", span("", r.phase), div("muted", r.models.join(" · "))), span("", `${money(r.cost)} · ${r.runs} run${r.runs === 1 ? "" : "s"}${r.running ? " · running" : ""}`))) : [div("muted", "No agent runs recorded")]),
-    div("line total", span("grow", "Total"), span("", money(total))));
+  return div("card", el("h3", {}, "Cost by phase"), div("big", money(total)),
+    rows.length ? hbars(rows.map((r) => ({ label: r.phase ?? "no phase recorded", sub: r.models.join(" · "), value: r.cost, text: `${money(r.cost)} · ${r.runs}${r.running ? " · running" : ""}` })))
+      : div("muted", "No agent runs recorded"));
+};
+
+/** Each phase's runs on the ticket's clock: when they ran, how long, which failed. */
+const runsCard = (runs) => {
+  if (!runs.length) return null;
+  const now = Date.now();
+  const endOf = (r) => (isRunning(r) ? now : r.start + (r.meta.durationMs ?? r.end - r.start));
+  const from = Math.min(state.detail?.timeline?.[0]?.ts ?? Infinity, ...runs.map((r) => r.start));
+  const to = Math.max(...runs.map(endOf));
+  const phases = [];
+  for (const r of runs) {
+    const name = r.meta.run ?? "run";
+    let lane = phases.find((p) => p.label === name);
+    if (!lane) phases.push((lane = { label: name, spans: [] }));
+    const tone = isFailed(r) ? "failed" : isRunning(r) ? "running" : "";
+    lane.spans.push({ start: r.start, end: endOf(r), tone, title: `${name} at ${clock(r.start)}: ${secs(endOf(r) - r.start)}${r.meta.costUsd == null ? "" : `, ${money(r.meta.costUsd)}`}${tone ? `, ${tone}` : ""}` });
+  }
+  const failed = runs.filter(isFailed).length;
+  return div("card runs-card", el("h3", {}, `Runs over time (${runs.length}${failed ? `, ${failed} failed` : ""})`), lanes(phases, from, to, secs),
+    div("muted", "Hover a bar for its run. Red: failed. Faded: still running."));
+};
+
+// The retro after a merge (the server's retro feature): that it ran, what it concluded or why it failed, and its cost.
+const retroCard = (items) => {
+  const rows = items.filter((i) => i.kind === "retro" || (i.kind === "error" && i.meta.retro));
+  if (!rows.length) return null;
+  const cost = rows.reduce((n, i) => n + Number(i.meta.costUsd ?? 0), 0);
+  return div("card", el("h3", {}, "Retro"),
+    ...rows.map((i) => div("line", span("grow", i.kind === "error" ? span("", i.text) : span("", i.text), i.kind === "retro" ? div("muted", `${i.meta.proposed ?? 0} proposed · ${i.meta.signals ?? 0} friction signal${i.meta.signals === 1 ? "" : "s"}`) : ""), span("", i.kind === "error" ? "failed" : money(Number(i.meta.costUsd ?? 0))))),
+    ...(cost ? [div("line total", span("grow", "Retro cost"), span("", money(cost)))] : []));
 };
 
 const asksCard = (tree) => {
   const groups = askGroups([...tree.runs.flatMap((r) => r.calls), ...tree.unattributed]);
   const n = groups.reduce((s, g) => s + g.count, 0);
-  return div("card", el("h3", {}, n ? `Asked you ${n} time${n === 1 ? "" : "s"}` : "Asked you"), ...(n ? groups.map((g) => div("line", span("grow", g.reason), span("", g.count))) : [div("muted", "Never asked you")]));
+  return div("card", el("h3", {}, "Asked you"), div("big", n ? `${n} time${n === 1 ? "" : "s"}` : "Never"),
+    ...(n ? [hbars(groups.map((g) => ({ label: g.reason, value: g.count, text: String(g.count) })))] : [div("muted", "The agent never stopped to ask you")]));
 };
 
 // The full call and its result, once each.
@@ -105,7 +136,7 @@ function runRow(run, force) {
   const running = m.turns == null && !m.subtype;
   const shown = filterCalls(filter, run.calls);
   return details(`run:${run.id}`, force, "run",
-    [span("name", m.run), span("outcome", run.outcome), span("model", `${m.tier} (${m.effort}), ${m.model}`), span("n", `${flat(run.calls).length} calls`),
+    [span("name", m.run), span("outcome", run.outcome), span("model", modelOf(m)), span("n", `${flat(run.calls).length} calls`),
       span("n", running ? secs(Date.now() - run.start) : secs(m.durationMs)), span("n", running ? "running" : m.costUsd == null ? "" : money(m.costUsd))],
     ctxBox(run), shown.length ? callList(shown, force) : div("muted", "No tool calls"));
 }
@@ -122,7 +153,14 @@ function scroller(node) {
   return null;
 }
 
+/** The ticket's branch and the model tier each phase runs with (they left the drawer's header). */
+function ticketBlock(t) {
+  return div("ticket-info", el("h3", {}, "Ticket"), div("line", span("grow", "Branch"), el("code", {}, t.branch ?? "none")),
+    ...Object.entries(t.models ?? {}).map(([phase, m]) => div("line", span("grow", `${phase}`), span("", modelOf(m)))));
+}
+
 function renderDebug() {
+  if (!state.detail) return void ((lastSig = ""), $("debug").replaceChildren(detailPlaceholder("the runs")));
   const { items } = state;
   const timeline = state.detail?.timeline ?? [];
   const sig = [state.detail?.id, items.length, items.reduce((m, i) => Math.max(m, i.ts), 0), timeline.length, filter, items.filter((i) => i.kind === "run").map((r) => r.meta.turns ?? "-").join()].join(":");
@@ -139,8 +177,10 @@ function renderDebug() {
   const segmented = el("div", { className: "segmented", role: "radiogroup" }, ...FILTERS.map(([key, label]) =>
     el("button", { type: "button", role: "radio", className: key === filter ? "on" : "", ariaChecked: String(key === filter), onclick: () => { filter = key; lastSig = ""; renderDebug(); } }, `${label} ${counts[key]}`)));
 
+  const t = state.tickets.get(state.selectedId);
   $("debug").replaceChildren(
-    div("cards", timeCard(), costCard(tree.runs), asksCard(tree)),
+    ...(t ? [ticketBlock(t)] : []),
+    div("cards", timeCard(), costCard(tree.runs), asksCard(tree), ...[retroCard(items), runsCard(tree.runs)].filter(Boolean)),
     segmented,
     div("runs", ...(entries.length || loose.length
       ? [...entries.map((e) => (e.kind === "checks" ? checksRow(e, force) : runRow(e, force))),
@@ -153,7 +193,7 @@ function renderDebug() {
 setInterval(() => {
   const box = $("debug");
   const last = state.detail?.timeline?.at(-1);
-  const old = box.querySelector(".card");
+  const old = box.querySelector(".time-card");
   const column = last && state.statuses[last.status]?.column;
   if (!box.offsetParent || !old || !column || column === "Done" || column === "Stopped") return;
   old.replaceWith(timeCard());

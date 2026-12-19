@@ -1,45 +1,124 @@
-import { $, api, el, report, stylesheet } from "../core/dom.js";
-import { registerHead, registerItem, renderHead } from "../core/drawer.js";
+import { api, el, loadFailed, loading, report, stylesheet, $ } from "../core/dom.js";
+import { activityNow, costLine, focusReply, registerHead, registerItem, registerNow, select } from "../core/drawer.js";
+import { ago } from "../core/board.js";
+import { md } from "../core/markdown.js";
 import { state, status } from "../core/state.js";
 
 // Ship: a PR when the repo's origin is on GitHub (the detail's `github`), otherwise a merge into its branch.
-// And the change itself, loaded when opened (a diff can be large), coloured by line.
+// The PR screen, the list of changed files, and the full coloured diff (loaded when opened: a diff can be large).
 stylesheet("/css/features/ship.css");
-$("chat").prepend(el("details", { id: "d-diff" }, el("summary", {}, "Changes"), el("pre")));
+document.body.append(el("dialog", { id: "diff-dialog", ariaLabel: "Changes" }, el("pre"), el("button", { type: "button", id: "diff-close" }, "Close")));
+$("diff-close").onclick = () => $("diff-dialog").close();
 
 const prLink = (url, text = url) => (/^https:\/\/github\.com\//.test(url ?? "") ? el("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, text) : null);
 
-registerHead((t) => {
+registerHead((t) => [prLink(t.prUrl, "Pull request ↗")].filter(Boolean));
+
+registerItem("ship", (it) => el("div", { className: "item ship" }, it.text, ...(it.meta.url ? [" ", prLink(it.meta.url) ?? it.meta.url] : [])));
+
+async function openDiff() {
+  const box = $("diff-dialog").querySelector("pre");
+  box.replaceChildren(loading("Loading the diff…"));
+  $("diff-dialog").showModal();
+  try {
+    const { diff } = await api("GET", `/api/tickets/${state.selectedId}/diff`);
+    box.replaceChildren(...(diff ? diff.split("\n").map((l) => el("span", { className: /^\+(?!\+\+)/.test(l) ? "add" : /^-(?!--)/.test(l) ? "del" : /^@@/.test(l) ? "hunk" : "" }, l + "\n")) : ["No changes."]));
+  } catch (err) {
+    box.replaceChildren(loadFailed("the diff", err));
+  }
+}
+
+/** The changed files with their line counts, and the two ways to the full diff. */
+function changesList(t) {
+  const { changes, changesError } = state.detail ?? {};
+  const box = el("div", { className: "changes" });
+  if (changes) box.append(changes.length ? el("ul", { className: "changes-list" }, ...changes.map((c) => el("li", {}, el("code", {}, c.file), " ", el("span", { className: "add" }, `+${c.added}`), " ", el("span", { className: "del" }, `−${c.removed}`)))) : el("p", { className: "muted" }, "No changes."));
+  if (changesError) box.append(el("p", { className: "muted" }, `The changes can't be loaded: ${changesError}`));
+  const links = el("p", {}, ...[prLink(t.prUrl ? `${t.prUrl}/files` : null, "Open on GitHub ↗")].filter(Boolean));
+  if (changes) {
+    const open = el("button", { type: "button", className: "link" }, "Open diff");
+    open.onclick = openDiff;
+    links.append(" ", open);
+  }
+  box.append(links);
+  return box;
+}
+
+/** "X of Y criteria met" from the last review, or null. */
+function criteriaMet() {
+  const list = state.items.findLast((i) => i.kind === "review")?.meta.criteria;
+  return Array.isArray(list) && list.length ? { met: list.filter((c) => c.status === "met").length, total: list.length } : null;
+}
+
+const ciText = (state_) => ({ pending: "pending", passed: "passed", failed: "failed", skipped: "skipped" })[state_] ?? state_;
+
+function prRows() {
+  const checkItem = state.items.findLast((i) => i.kind === "check");
+  const review = state.items.findLast((i) => i.kind === "review");
+  const met = criteriaMet();
+  const reviewText = met ? `${met.met} of ${met.total} criteria met` : review ? (review.meta.blocking ? `${review.meta.blocking} blocking` : "passed") : "not reviewed";
+  const ci = state.detail?.ci;
+  const ciCell = !ci ? "not checked yet"
+    : !ci.checks.length ? "No CI: the lab won't merge; merge it on GitHub"
+    : el("ul", { className: "ci" }, ...ci.checks.map((c) => el("li", {}, `${c.name} `, el("span", { className: `pill tone-${c.state === "passed" ? "success" : c.state === "failed" ? "danger" : c.state === "pending" ? "active" : "neutral"}` }, ciText(c.state)))), el("li", { className: "muted" }, `read ${ago(ci.readAt)} ago`));
+  const row = (k, v) => [el("dt", {}, k), el("dd", {}, v)];
+  return el("dl", { className: "pr-rows" }, ...row("Checks", checkItem ? (checkItem.meta.passed ? "passed" : "failed") : "no checks"), ...row("Review", reviewText), ...row("CI", ciCell));
+}
+
+registerNow(["pr_open", "pr_needs_you"], (t) => {
+  const { held, ci, decided } = state.detail ?? {};
+  const noCi = ci && !ci.checks.length;
+  const body = [];
+  if (t.status === "pr_needs_you") {
+    const ships = state.items.filter((i) => i.kind === "ship");
+    const why = ships.findLast((i) => ["stuck", "merge", "conflict"].includes(i.meta.watch)) ?? ships.at(-1);
+    if (why) body.push(el("p", { className: "reason" }, why.text));
+  }
+  if (held) body.push(el("p", { className: "reason" }, "The merge is held: the pull request is a draft."));
+  body.push(prRows(), el("h3", {}, "Decided without you"), decided ? md(decided) : el("p", {}, "none"), el("h3", {}, "Changes"), changesList(t));
+  const hold = el("button", { type: "button" }, held ? "Release hold" : "Hold the merge");
+  hold.onclick = async () => {
+    hold.disabled = true;
+    try {
+      await api("POST", `/api/tickets/${t.id}/${held ? "release" : "hold"}`);
+      await select(t.id);
+    } catch (err) {
+      report(err);
+      hold.disabled = false;
+    }
+  };
+  const ask = el("button", { type: "button" }, "Ask for a change");
+  ask.onclick = focusReply;
+  body.push(costLine(t));
+  const next = held ? "held, it won't merge until you release it" : noCi ? "merge it on GitHub when you're ready" : t.status === "pr_open" ? "it merges when CI is green" : "the pull request needs you";
+  return { turn: held || t.status === "pr_open" ? "lab" : "you", say: held ? next : t.status === "pr_open" ? next : "the pull request needs you", next: held ? "" : t.status === "pr_open" ? "" : "", body, bar: el("div", { className: "actions" }, hold, ask) };
+});
+
+registerNow(["done", "ship_failed"], (t) => {
   const github = state.detail?.github;
-  const nodes = [prLink(t.prUrl, "Pull request ↗")].filter(Boolean);
-  if (!status(t).shippable) return nodes;
-  const ship = el("button", { type: "button" }, github ? (t.status === "ship_failed" ? "Retry pull request" : "Open pull request") : `Merge into ${t.baseBranch ?? "its branch"}`);
+  const failed = t.status === "ship_failed";
+  const body = [];
+  if (failed) body.push(el("p", { className: "reason" }, state.items.findLast((i) => i.kind === "error")?.text ?? "Shipping failed."));
+  body.push(el("h3", {}, "Changes"), changesList(t));
+  const ship = el("button", { className: "primary", type: "button" }, github ? (failed ? "Retry pull request" : "Open pull request") : `Merge into ${t.baseBranch ?? "its branch"}`);
   ship.onclick = async () => {
     if (!github && !confirm(`Merge ${t.branch} into ${t.baseBranch} in ${t.repo}? This changes your checkout.`)) return;
     ship.disabled = true;
     try {
       state.tickets.set(t.id, await api("POST", `/api/tickets/${t.id}/ship`));
-      renderHead();
+      await select(t.id);
     } catch (err) {
       report(err);
     } finally {
       ship.disabled = false;
     }
   };
-  return [...nodes, ship];
+  return { turn: "you", say: failed ? "shipping failed" : github ? "open the pull request" : "merge it", next: "", body, bar: el("div", { className: "actions" }, ship) };
 });
 
-registerItem("ship", (it) => el("div", { className: "item ship" }, it.text, ...(it.meta.url ? [" ", prLink(it.meta.url) ?? it.meta.url] : [])));
+registerNow("shipping", activityNow("Ship"));
 
-$("drawer").addEventListener("select", () => ($("d-diff").open = false));
-$("d-diff").ontoggle = async () => {
-  const box = $("d-diff").querySelector("pre");
-  if (!$("d-diff").open) return;
-  box.textContent = "Loading…";
-  try {
-    const { diff } = await api("GET", `/api/tickets/${state.selectedId}/diff`);
-    box.replaceChildren(...(diff ? diff.split("\n").map((l) => el("span", { className: /^\+(?!\+\+)/.test(l) ? "add" : /^-(?!--)/.test(l) ? "del" : /^@@/.test(l) ? "hunk" : "" }, l + "\n")) : ["No changes."]));
-  } catch (err) {
-    box.textContent = err.message;
-  }
-};
+for (const [s, text, label] of [["merged", "Merged.", "merged"], ["pr_closed", "The pull request was closed without merging.", "closed"]])
+  registerNow(s, (t) => ({ turn: "lab", say: label, next: "", body: [el("p", {}, text, " ", ...[prLink(t.prUrl, "Pull request ↗")].filter(Boolean)), changesList(t), costLine(t)] }));
+
+$("drawer").addEventListener("select", () => $("diff-dialog").open && $("diff-dialog").close());

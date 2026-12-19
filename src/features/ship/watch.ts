@@ -50,11 +50,21 @@ const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
 const PASSED = new Set(["SUCCESS", "NEUTRAL", "SKIPPED"]);
 
+export const done = (c: Check) => (c.__typename === "StatusContext" ? !["PENDING", "EXPECTED"].includes(c.state ?? "") : c.status === "COMPLETED");
+export const ok = (c: Check) => PASSED.has((c.__typename === "StatusContext" ? c.state : c.conclusion) ?? "");
+
+/** Each check by name and state, for the PR screen. */
+export function ciRows(rollup: Check[]): { name: string; state: "pending" | "passed" | "failed" | "skipped" }[] {
+  return rollup.map((c) => {
+    const result = (c.__typename === "StatusContext" ? c.state : c.conclusion) ?? "";
+    const state = !done(c) ? "pending" : result === "SUCCESS" ? "passed" : result === "SKIPPED" || result === "NEUTRAL" ? "skipped" : "failed";
+    return { name: c.name ?? c.context ?? "check", state } as const;
+  });
+}
+
 /** Where the checks stand on the PR's head commit. "none": no checks at all (then the lab never merges). */
 export function checksOf(rollup: Check[]): { state: "none" | "pending" | "failed" | "passed"; failed: Check[] } {
   if (!rollup.length) return { state: "none", failed: [] };
-  const done = (c: Check) => (c.__typename === "StatusContext" ? !["PENDING", "EXPECTED"].includes(c.state ?? "") : c.status === "COMPLETED");
-  const ok = (c: Check) => PASSED.has((c.__typename === "StatusContext" ? c.state : c.conclusion) ?? "");
   const failed = rollup.filter((c) => done(c) && !ok(c));
   if (rollup.some((c) => !done(c))) return { state: "pending", failed };
   if (failed.length) return { state: "failed", failed };
@@ -71,6 +81,21 @@ export function ciCounts(rollup: Check[]): { passed: number; total: number } {
 
 /** A GitHub Actions job's id from its URL (…/actions/runs/1/job/2): its log is `gh run view --job 2 --log-failed`. */
 export const jobId = (c: Check): string | undefined => /\/actions\/runs\/\d+\/job(?:s)?\/(\d+)/.exec(c.detailsUrl ?? c.targetUrl ?? "")?.[1];
+
+/**
+ * A check run's id from its URL (github.com/o/n/runs/3) when it isn't an Actions job: code scanning (CodeQL) and
+ * other apps' checks. They have no log; what failed is in the run's output and annotations.
+ */
+export const checkRunId = (c: Check): string | undefined => /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/runs\/(\d+)/.exec(c.detailsUrl ?? c.targetUrl ?? "")?.[1];
+
+interface Annotation { path?: string; start_line?: number; annotation_level?: string; title?: string; message?: string }
+
+/** What a check run without a log found, as the fix run reads it: its title and summary, then one line per annotation. */
+export function findingsLog(run: { output?: { title?: string | null; summary?: string | null } }, annotations: Annotation[]): string {
+  const head = [run.output?.title, run.output?.summary].filter(Boolean).join("\n\n");
+  const lines = annotations.map((a) => `${a.path ?? "?"}:${a.start_line ?? "?"} [${a.annotation_level ?? "failure"}] ${a.title ? `${a.title}: ` : ""}${a.message ?? ""}`);
+  return [head, ...lines].filter(Boolean).join("\n") || "(The check reported no findings.)";
+}
 
 /**
  * New comments with something to say, from trusted people, not bots: PR comments, review bodies, line comments. Not
@@ -117,4 +142,62 @@ export function conflictPrompt(base: string, files: string[]): string {
 ${files.map((f) => `- \`${f}\``).join("\n")}
 
 Resolve each conflict in the files: keep what both sides meant (your change, and what \`${base}\` changed since), and remove every conflict marker. Don't run git to add, commit or abort: the lab commits the merge when you're done. Then summarize how you resolved each file.`;
+}
+
+/** GitHub's REST answers for a commit's check runs and statuses, as the `Check` shape the PR rules already read. */
+export function commitChecks(runs: { check_runs?: any[] }, status: { statuses?: any[] }): Check[] {
+  const fromRuns: Check[] = (runs.check_runs ?? []).map((r) => ({
+    __typename: "CheckRun",
+    name: r.name,
+    status: String(r.status ?? "").toUpperCase(),
+    conclusion: String(r.conclusion ?? "").toUpperCase(),
+    detailsUrl: r.details_url ?? r.html_url,
+  }));
+  const fromStatuses: Check[] = (status.statuses ?? []).map((s) => ({
+    __typename: "StatusContext",
+    context: s.context,
+    state: String(s.state ?? "").toUpperCase(),
+    targetUrl: s.target_url,
+  }));
+  return [...fromRuns, ...fromStatuses];
+}
+
+export type Before = "also failed before" | "passed before" | "unknown";
+
+/** Whether a check of the same name also failed on the commit before the merge. */
+export function beforeOf(name: string, parent: Check[] | null): Before {
+  const c = parent?.find((p) => (p.name ?? p.context) === name);
+  if (!c || !done(c)) return "unknown";
+  return ok(c) ? "passed before" : "also failed before";
+}
+
+export const baseFailureTitle = (base: string, mergedTitle: string): string => `CI failed on ${base} after merging "${mergedTitle}"`.slice(0, 200);
+
+export function baseFailurePrompt(x: {
+  base: string;
+  merged: { id: string; title: string };
+  prUrl: string;
+  sha: string;
+  commitUrl: string;
+  failed: { name: string; url?: string; log: string; before: Before }[];
+}): string {
+  const checks = x.failed.map((f) => `### ${f.name}
+
+- Link: ${f.url ?? "(none)"}
+- Before the merge: ${f.before}
+
+\`\`\`text
+${f.log}
+\`\`\``).join("\n\n");
+  return `CI failed on \`${x.base}\` after the lab merged a pull request.
+
+- Merged ticket: ${x.merged.id} "${x.merged.title}"
+- Pull request: ${x.prUrl}
+- Merge commit: [${x.sha}](${x.commitUrl})
+
+## Failed checks
+
+${checks}
+
+The lab has not reverted anything. Reply to ask the agent to fix forward or to revert.`;
 }

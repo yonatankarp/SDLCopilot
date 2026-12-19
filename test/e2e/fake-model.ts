@@ -42,8 +42,9 @@ export async function startFakeModel(): Promise<{ url: string; requests: () => n
 
 function answerFor(fields: string[]): Record<string, unknown> {
   if (fields.includes("spec")) return { spec: "## Problem\nadd() subtracts.\n\n## Acceptance criteria\nAC1: add(2, 3) is 5." };
-  if (fields.includes("plan")) return { plan: "## Steps\n1. Use + in add() (math.js).", checkCommand: `test -f node_modules/dep/package.json && node -e "import('./math.js').then((m) => process.exit(m.add(2, 3) === 5 ? 0 : 1))"` };
-  if (fields.includes("findings")) return { summary: "add() now adds, as the plan says.", findings: [], criteria: [{ id: "AC1", status: "met", evidence: "math.js: add uses +" }], tests: [] };
+  if (fields.includes("plan")) return { plan: "## Steps\n1. Use + in add() (math.js).", checkCommand: `test -f node_modules/dep/package.json && node -e "import('./math.js').then((m) => process.exit(m.add(2, 3) === 5 ? 0 : 1))"`, tasks: [] }; // the plan schema requires a task list; under three items builds in one run
+  if (fields.includes("findings") && !fields.includes("criteria")) return { summary: "Nothing exploitable in the change.", findings: [], followUps: [] }; // the security review
+  if (fields.includes("findings")) return { summary: "add() now adds, as the plan says.", findings: [], criteria: [{ id: "AC1", status: "met", evidence: "math.js: add uses +" }], tests: [], security: { relevant: false, reason: "arithmetic only" }, followUps: [] };
   if (fields.includes("criteria")) return { summary: "Builds as is.", criteria: [{ id: "AC1", covered: true, how: "Step 1; the check command runs add(2, 3)." }], problems: [] };
   throw new Error(`The fake model has no answer for ${fields.join(", ")}`);
 }

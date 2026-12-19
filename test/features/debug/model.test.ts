@@ -125,3 +125,9 @@ test("buildTree: AC12", () => {
   const old = buildTree([run("o", 0), call("ag", 5, "Agent", { description: "d" }), call("new", 6, "Agent", { description: "d" }, { parentToolUseId: null })]);
   assert.deepEqual(old.runs[0].calls.map((c: any) => c.agent.recorded), [false, true]);
 });
+
+test("costByPhase: counts failed runs per phase", () => {
+  const got = costByPhase([run("a", 0, { subtype: "error_max_turns" }), run("b", 10, { subtype: "success" })]);
+  assert.equal(got.rows[0].failed, 1);
+  assert.equal(got.rows[0].runs, 2);
+});

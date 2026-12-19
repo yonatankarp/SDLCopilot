@@ -2,6 +2,7 @@
 // an object's fields.
 export const state = {
   tickets: new Map(),
+  ticketsLoaded: false, // until then the board keeps saying "Loading tickets…", not "No tickets yet"
   /** From GET /api/statuses: the board's columns, and what each status allows (statuses.ts on the server). */
   columns: [],
   statuses: {},
@@ -9,8 +10,11 @@ export const state = {
   phases: [],
   /** The repos you can pick (GET /api/repos). */
   repos: [],
+  missingRepos: [], // folders tickets point to that are gone
   /** What the agent cost since local midnight (GET /api/spend). */
-  spentToday: 0,
+  spentToday: null, // null: not loaded yet; undefined: it failed
+  /** The plan's 7-day window as the last run saw it (GET /api/plan): { used: 0-1, resetsAt, at }, or null: not known. */
+  weekly: null,
   selectedId: null,
   /** The selected ticket's GET /api/tickets/:id answer: ticket, items, and what features add (github, timeline…). */
   detail: null,

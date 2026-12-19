@@ -28,6 +28,8 @@ export interface Ticket {
   createdAt: number;
   /** When the ticket entered its current status (from the status log; tickets from before it: createdAt). */
   statusSince: number;
+  /** You chose, when you made it, to let it run without you: no gates, no questions, a tool ask is denied. */
+  autoApprove?: boolean;
 }
 
 export interface Item {
@@ -92,6 +94,8 @@ const MIGRATIONS = [
   // 8 (step 10). Each increase of a ticket's cost, and when: what was spent today.
   `CREATE TABLE cost_log (ticket_id TEXT NOT NULL, usd REAL NOT NULL, ts INTEGER NOT NULL);
    CREATE INDEX cost_log_ts ON cost_log (ts);`,
+  // 9. Tickets that run without you (auto-approve), chosen per ticket when it's made. Older ones: no.
+  `ALTER TABLE tickets ADD COLUMN auto_approve INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 function migrate(db: DatabaseSync): void {
@@ -146,6 +150,7 @@ export function openStore(file: string) {
     priorCostUsd: r.prior_cost_usd,
     createdAt: r.created_at,
     statusSince: r.status_since ?? r.created_at,
+    autoApprove: !!r.auto_approve,
   });
   const SELECT = `SELECT *, (SELECT MAX(ts) FROM status_log s WHERE s.ticket_id = tickets.id) AS status_since FROM tickets`;
   const toItem = (r: any): Item => ({
@@ -184,11 +189,11 @@ export function openStore(file: string) {
 
     createTicket(t: Omit<Ticket, "statusSince">): void {
       db.prepare(
-        `INSERT INTO tickets (id, repo, title, prompt, model, models, status, phase, branch, worktree, session_id, cost_usd, prior_cost_usd, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO tickets (id, repo, title, prompt, model, models, status, phase, branch, worktree, session_id, cost_usd, prior_cost_usd, created_at, auto_approve)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         t.id, t.repo, t.title, t.prompt, (t.models.build ?? Object.values(t.models)[0])?.model ?? "", JSON.stringify(t.models), t.status, t.phase, t.branch, t.worktree, t.sessionId,
-        t.costUsd, t.priorCostUsd, t.createdAt,
+        t.costUsd, t.priorCostUsd, t.createdAt, t.autoApprove ? 1 : 0,
       ); // model: still filled, for the NOT NULL column from step 01
       db.prepare(`INSERT INTO status_log VALUES (?, ?, ?)`).run(t.id, t.status, t.createdAt);
     },
@@ -241,6 +246,13 @@ export function openStore(file: string) {
       return db.prepare(`SELECT * FROM items WHERE ticket_id = ? ORDER BY seq`).all(ticketId).map(toItem);
     },
 
+    /** Points every ticket of `from` at `to` (you renamed or moved the folder). Returns the ids it moved. */
+    moveRepo(from: string, to: string): string[] {
+      const ids = (db.prepare(`SELECT id FROM tickets WHERE repo = ?`).all(from) as { id: string }[]).map((r) => r.id);
+      db.prepare(`UPDATE tickets SET repo = ? WHERE repo = ?`).run(to, from);
+      return ids;
+    },
+
     /** Tickets from before step 04b don't know their repo: `find` works it out from the worktree. */
     fillRepos(find: (worktree: string) => string | null): void {
       for (const r of db.prepare(`SELECT id, worktree FROM tickets WHERE repo IS NULL`).all() as { id: string; worktree: string }[]) {
@@ -251,18 +263,20 @@ export function openStore(file: string) {
     /**
      * After a restart nothing is running any more: mark unfinished tickets and their open requests as stale.
      * Resting statuses (waiting for you, nothing runs) stay.
+     * Returns the ids of the tickets it moved (each to its status's afterRestart).
      */
-    markInterrupted(statuses: Record<string, StatusInfo>): number {
+    markInterrupted(statuses: Record<string, StatusInfo>): string[] {
       db.exec(`UPDATE items SET meta = json_set(meta, '$.state', 'expired')
                WHERE kind = 'request' AND json_extract(meta, '$.state') = 'pending'`);
       // Each status the restart cut off becomes its afterRestart (statuses.ts): a run was going, or a push.
-      let changed = 0;
+      const moved: string[] = [];
       for (const [from, info] of Object.entries(statuses)) {
         if (!info.afterRestart) continue;
+        for (const r of db.prepare(`SELECT id FROM tickets WHERE status = ?`).all(from) as { id: string }[]) moved.push(r.id);
         db.prepare(`INSERT INTO status_log SELECT id, ?, ? FROM tickets WHERE status = ?`).run(info.afterRestart, Date.now(), from);
-        changed += Number(db.prepare(`UPDATE tickets SET status = ? WHERE status = ?`).run(info.afterRestart, from).changes);
+        db.prepare(`UPDATE tickets SET status = ? WHERE status = ?`).run(info.afterRestart, from);
       }
-      return changed;
+      return [...new Set(moved)];
     },
   };
 }

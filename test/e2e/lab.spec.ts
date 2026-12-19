@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 // The core loop through the real page: a ticket made in the dialog goes spec → plan → build → review → PR.
 const dir = path.join(os.tmpdir(), "sdlcopilot-e2e-lab"); // playwright.config.ts
@@ -22,8 +22,106 @@ async function openDialog(page: Page) {
 }
 
 const card = (page: Page, title: string) => page.locator("#board .row, #board .chip", { hasText: title });
+
+/** Stopped tickets are chips that show on request. */
+async function showStopped(page: Page) {
+  const more = page.getByRole("button", { name: /^\d+ stopped$/ });
+  if ((await more.count()) && (await more.getAttribute("aria-expanded")) === "false") await more.click();
+}
+
+/** The board, then the ticket's drawer (it opens on Now). */
+async function open(page: Page, title: string) {
+  if (!page.url().includes("localhost")) await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
+  if (!(await card(page, title).count())) await showStopped(page);
+  if (!(await card(page, title).count())) {
+    const all = page.getByRole("button", { name: "Show all" });
+    if (await all.count()) await all.click();
+  }
+  const c = card(page, title).first();
+  const t = c.locator(".row-title");
+  await ((await t.count()) ? t : c).click();
+  await expect(page.locator("#d-title")).toHaveText(title);
+}
 // The tests share one board: a title of its own per run finds this run's card.
 const unique = (title: string) => `${title} ${Math.random().toString(36).slice(2, 7)}`;
+// A redraw, as an item event makes one: a harmless item (a tool call, not shown on Now) arrives, so the screen's
+// signature changes and Now is built again, through the page's own modules.
+const drawer = "/js/core/drawer.js"; // variables, so tsc doesn't resolve them
+const stateModule = "/js/core/state.js";
+let tick = 0;
+const redraw = (page: Page) =>
+  page.evaluate(([d, s, n]) => Promise.all([import(d), import(s)]).then(([m, st]) => {
+    st.state.items.push({ id: `redraw-${n}`, ticketId: st.state.selectedId, kind: "tool", ts: Date.now(), text: "noop", meta: { input: {} } });
+    m.renderItems();
+  }), [drawer, stateModule, String(++tick)]);
+
+async function askedTicket(page: Page) {
+  const title = unique("Asked, half-answered");
+  const dialog = await openDialog(page);
+  await dialog.getByRole("button", { name: "Blank" }).click();
+  await dialog.getByLabel("Title", { exact: true }).fill(title);
+  await dialog.getByLabel("Intent").fill("[asks] add() subtracts.");
+  await dialog.getByRole("button", { name: "Create ticket" }).click();
+  // The spec phase asks, on Now.
+  await expect(page.locator("#now-body")).toContainText("Which operator?");
+  await expect(page.getByText("1 of 2 ·")).toBeVisible();
+  return title;
+}
+
+/** Holds issue n's response until the returned release() (a 500 "GitHub is down" if fail): a pick that lands late, without sleeping. */
+async function holdIssue(page: Page, n: number, { fail = false } = {}) {
+  const url = new RegExp(`/api/issues/${n}\\?`);
+  let open!: () => void;
+  const held = new Promise<void>((r) => (open = r));
+  await page.route(url, async (route) => {
+    await held;
+    await (fail ? route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "GitHub is down" }) }) : route.continue());
+  });
+  return async () => {
+    const done = page.waitForEvent("requestfinished", (r) => url.test(r.url()));
+    open();
+    await done;
+    await page.evaluate(() => new Promise((r) => setTimeout(r, 0))); // the page has handled it
+  };
+}
+
+test("a browser without the key is told how to get one, not shown an empty page", async ({ page }) => {
+  const alerts: string[] = [];
+  page.on("dialog", (d) => (alerts.push(d.message()), d.dismiss()));
+  await page.goto("/");
+  await expect(page.getByRole("alert")).toContainText("This browser has no key for the lab");
+  await expect(page.getByRole("alert").locator("code")).toHaveText("npm run link");
+  await expect(page.getByRole("button", { name: "New ticket" })).toBeHidden();
+  expect(alerts).toEqual([]);
+});
+
+test("each part shows while its data loads, and says so in place when it fails", async ({ page }) => {
+  let releaseList!: () => void;
+  const listHeld = new Promise<void>((r) => (releaseList = r));
+  await page.route(/\/api\/tickets$/, async (route) => (await listHeld, route.continue()));
+  await page.route(/\/api\/models$/, (route) => route.fulfill({ status: 500, json: { error: "models down" } }));
+  await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
+  await expect(page.locator("#board").getByRole("status")).toHaveText("Loading tickets…");
+  // The dialog works meanwhile; the models say why they're missing instead of an alert.
+  await page.getByRole("button", { name: "New ticket" }).click();
+  await page.locator("#models summary").click();
+  await expect(page.locator("#model-rows").getByRole("alert")).toContainText("Couldn't load the models (tickets use the server's defaults): models down");
+  await page.getByRole("button", { name: "Close" }).click();
+  releaseList();
+  const row = page.locator("#board .row").first();
+  await expect(row).toBeVisible();
+  // A ticket opens at once from the board's copy; its conversation loads, then fails in place.
+  let failDetail!: () => void;
+  const detailHeld = new Promise<void>((r) => (failDetail = r));
+  await page.route(/\/api\/tickets\/[^/?]+$/, async (route) => (await detailHeld, route.fulfill({ status: 500, json: { error: "detail down" } })));
+  await row.locator(".row-title").click();
+  await expect(page.locator("#drawer")).toBeVisible();
+  await expect(page.locator("#items").getByRole("status")).toHaveText("Loading the conversation…");
+  failDetail();
+  await expect(page.locator("#items").getByRole("alert")).toHaveText("Couldn't load the conversation: detail down");
+  await page.getByRole("tab", { name: "Debug" }).click();
+  await expect(page.locator("#debug").getByRole("alert")).toHaveText("Couldn't load the runs: detail down");
+});
 
 test("the page is titled SDLCopilot", async ({ page }) => {
   await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
@@ -41,6 +139,7 @@ test("Blank, spec first: approve the spec and the plan, the ticket ends as an op
   await expect(dialog).toBeHidden(); // created: the dialog closes and the drawer opens on the ticket
   // The repo has a package-lock.json: its dependencies are installed into the worktree before the agent starts.
   await expect(page.locator(".item.setup").last()).toHaveText("Installed dependencies: npm ci --ignore-scripts --no-audit --no-fund");
+  await page.getByRole("tab", { name: "Conversation" }).click();
 
   await page.getByRole("button", { name: "Approve and plan" }).click();
   await page.getByRole("button", { name: "Approve and build" }).click();
@@ -51,8 +150,10 @@ test("Blank, spec first: approve the spec and the plan, the ticket ends as an op
   await expect(page.getByRole("link", { name: "Pull request ↗" })).toHaveAttribute("href", "https://github.com/octo/demo/pull/1");
 
   // The change, loaded when opened; the Debug tab's record of the runs.
-  await page.getByText("Changes", { exact: true }).click();
-  await expect(page.locator("#d-diff pre")).toContainText("+export const add = (a, b) => a + b;");
+  await expect(page.locator("#now-body")).toContainText("math.js");
+  await page.getByRole("button", { name: "Open diff" }).click();
+  await expect(page.locator("#diff-dialog pre")).toContainText("+export const add = (a, b) => a + b;");
+  await page.locator("#diff-close").click(); // the diff's own Close (the drawer has one too)
   await page.getByRole("tab", { name: "Debug" }).click();
   await expect(page.getByRole("tabpanel")).toContainText("build");
   await page.getByRole("tab", { name: "Conversation" }).click();
@@ -63,7 +164,7 @@ test("Blank, spec first: approve the spec and the plan, the ticket ends as an op
   await expect(page.locator("#items")).toContainText("Pushed the new commits to the pull request.", { timeout: 20_000 });
 });
 
-test("Request changes on the spec: the feedback goes back, and the revised spec comes up for approval", async ({ page }) => {
+test("Send back on the spec: the feedback goes back, and the revised spec comes up for approval", async ({ page }) => {
   const dialog = await openDialog(page);
   await dialog.getByRole("button", { name: "Blank" }).click();
   await dialog.getByLabel("Intent").fill("add() subtracts.");
@@ -73,33 +174,27 @@ test("Request changes on the spec: the feedback goes back, and the revised spec 
   await expect(page.getByLabel("Spec feedback")).toBeInViewport();
   // Sent back with no reason: the box asks for one, and nothing goes to the server.
   page.on("dialog", (d) => { throw new Error(`Unexpected alert: ${d.message()}`); });
-  await page.getByRole("button", { name: "Request changes" }).click();
+  await page.getByRole("button", { name: "Send back" }).click();
   await expect(page.getByLabel("Spec feedback")).toBeFocused();
   expect(await page.getByLabel("Spec feedback").evaluate((t: HTMLTextAreaElement) => t.validationMessage)).toBe("Say what to change");
 
   await page.getByLabel("Spec feedback").fill("Shorter, please");
-  await page.getByRole("button", { name: "Request changes" }).click();
-  await expect(page.locator(".item.spec.decision")).toContainText("add() subtracts (revised).");
+  await page.getByRole("button", { name: "Send back" }).click();
+  await expect(page.locator("#now-body")).toContainText("add() subtracts (revised).");
   await expect(page.getByRole("button", { name: "Approve and plan" })).toHaveCount(1); // only the revision waits
 });
 
-test("the agent's requests: approve a command, answer a question, and the build goes on", async ({ page }) => {
+test("the agent's requests: the spec asks questions, the build asks to run a command", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 420 });
   const title = unique("Fix add, asking first");
   const dialog = await openDialog(page);
   await dialog.getByRole("button", { name: "Blank" }).click();
   await dialog.getByLabel("Title", { exact: true }).fill(title);
   await dialog.getByLabel("Intent").fill("[asks] add() subtracts.");
-  await dialog.getByLabel("Spec first").uncheck();
   await dialog.getByRole("button", { name: "Create ticket" }).click();
-  await page.getByRole("button", { name: "Approve and build" }).click();
 
-  await expect(page.locator(".item.request.decision")).toContainText("touch built.txt");
-  // What waits for you is the conversation's last card, scrolled into view as it comes (the short window makes it overflow).
-  await expect(page.locator("#items > .item").last()).toHaveClass(/request decision|decision request|request.*decision/);
-  await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeInViewport();
-  await page.getByRole("button", { name: "Approve", exact: true }).click();
-  await expect(page.locator("#items > .item").last()).toContainText("Which operator?"); // the question comes next, last
+  // The spec phase asks, on Now.
+  await expect(page.locator("#now-body")).toContainText("Which operator?");
   await expect(page.getByRole("radio", { name: "+" })).toBeInViewport();
   // One question at a time: picking a single choice moves on to the next one.
   await expect(page.getByText("1 of 2 ·")).toBeVisible();
@@ -109,9 +204,25 @@ test("the agent's requests: approve a command, answer a question, and the build 
   await page.getByRole("checkbox", { name: "math.js" }).check(); // multi-select: checkboxes, more than one
   await page.getByRole("checkbox", { name: "README.md" }).check();
   await page.getByRole("button", { name: "Send answers" }).click();
+
+  // The answers reached the agent: the spec waiting for approval (on Now) quotes them.
+  const now = page.locator("#now-body");
+  await expect(now).toContainText("Operator: +");
+  await expect(now).toContainText("Files: math.js, README.md");
   await expect(page.locator("#items")).toContainText("→ +");
   await expect(page.locator("#items")).toContainText("→ math.js, README.md");
+  await page.getByRole("tab", { name: "Conversation" }).click();
+
+  await page.getByRole("button", { name: "Approve and plan" }).click();
+  await page.getByRole("button", { name: "Approve and build" }).click();
+
+  // The build only asks to run a command; no question comes with it.
+  await expect(page.locator("#now-body .request")).toContainText("touch built.txt");
+  await expect(page.locator("#now-body")).not.toContainText("Which operator?");
+  await expect(page.getByRole("button", { name: "Approve", exact: true })).toBeInViewport();
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 });
+  await expect(page.locator("#items .request", { hasText: "Which operator?" })).toHaveCount(1); // the spec's only
 });
 
 test("Cancel on a ticket waiting for you closes it", async ({ page }) => {
@@ -128,7 +239,10 @@ test("Cancel on a ticket waiting for you closes it", async ({ page }) => {
   await expect(needs).toContainText(title);
   await expect(card(page, title)).toContainText(/waiting (just now|\d+ min)/);
   await card(page, title).getByRole("button", { name: "Review spec" }).click();
-  await expect(page.locator("#items .decision").last()).toBeInViewport();
+  // The drawer opens on Now, with what waits for you in view.
+  await expect(page.getByRole("tab", { name: "Conversation" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("button", { name: "Approve and plan" })).toBeInViewport();
+  await expect(page.getByLabel("Spec feedback")).toBeInViewport();
 
   // The repo filter keeps its choice across a reload.
   await page.getByRole("button", { name: "demo", exact: true }).click();
@@ -137,7 +251,8 @@ test("Cancel on a ticket waiting for you closes it", async ({ page }) => {
   await expect(page.getByRole("button", { name: "demo", exact: true })).toHaveAttribute("aria-pressed", "true");
   await card(page, title).locator(".row-title").click(); // the reload closed the drawer
 
-  await page.getByRole("button", { name: "Cancel run" }).click();
+  await page.locator("#d-menu summary").click();
+  await page.locator("#d-cancel").click();
   await page.getByRole("button", { name: /^\d+ stopped$/ }).click(); // stopped tickets show as chips on request
   await expect(card(page, title)).toHaveClass(/stopped/);
   await expect(page.getByRole("button", { name: "Approve and plan" })).toHaveCount(0);
@@ -167,12 +282,16 @@ test("keyboard only: Enter on a row's title opens the ticket; its button, with S
   await expect(row.getByRole("button", { name: "Review spec" })).toBeFocused();
   await page.keyboard.press("Space");
   await expect(page.locator("#drawer")).toBeVisible();
-  await expect(page.locator("#items .decision").last()).toBeInViewport();
+  // On Now, with what waits for you in view and the cursor on it.
+  await expect(page.getByRole("tab", { name: "Conversation" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("button", { name: "Approve and plan" })).toBeInViewport();
+  await expect(page.getByLabel("Spec feedback")).toBeFocused();
 
-  await page.getByRole("button", { name: "Cancel run" }).click(); // leave the board as it was found
+  await page.locator("#d-menu summary").click(); // leave the board as it was found
+  await page.locator("#d-cancel").click();
 });
 
-test("accessibility: the board, the dialog and the drawer pass axe's WCAG A/AA rules", async ({ page }) => {
+test("accessibility: the board, the dialog, the drawer (Debug too) and the Report screen pass axe's WCAG A/AA rules", async ({ page }) => {
   const scan = async (include: string) => (await new AxeBuilder({ page }).include(include).withTags(["wcag2a", "wcag2aa"]).analyze()).violations.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(" ")).join(", ")})`);
   const dialog = await openDialog(page);
   expect(await scan("#new-dialog")).toEqual([]);
@@ -185,6 +304,20 @@ test("accessibility: the board, the dialog and the drawer pass axe's WCAG A/AA r
   await page.emulateMedia({ colorScheme: "dark" });
   expect(await scan("#board")).toEqual([]);
   expect(await scan("#drawer")).toEqual([]);
+  // The charts: the Debug tab and the Report screen, in both modes.
+  await page.getByRole("tab", { name: "Debug" }).click();
+  await expect(page.locator("#debug .time-card")).toBeVisible();
+  for (const scheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    expect(await scan("#debug")).toEqual([]);
+  }
+  await page.locator("#d-close").click();
+  await page.getByRole("button", { name: "Report" }).click();
+  await expect(page.locator("#report .viz-tiles")).toBeVisible();
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    expect(await scan("#report")).toEqual([]);
+  }
 });
 
 test("Bug form without the spec: the answers are the request, and it goes straight to the plan", async ({ page }) => {
@@ -199,8 +332,33 @@ test("Bug form without the spec: the answers are the request, and it goes straig
   await expect(dialog).toBeHidden();
 
   await expect(page.locator("#drawer")).toContainText("What happens");
+  await page.getByRole("tab", { name: "Conversation" }).click();
   await page.getByRole("button", { name: "Approve and build" }).click();
   await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 });
+});
+
+test("Auto-approve: off by default; ticked, the ticket goes to its PR without stopping for you", async ({ page }) => {
+  const title = unique("Auto");
+  let dialog = await openDialog(page);
+  const box = () => dialog.getByLabel("Auto-approve");
+  await expect(box()).not.toBeChecked();
+  await dialog.getByRole("button", { name: "Blank" }).click();
+  await dialog.getByLabel("Title", { exact: true }).fill(title);
+  await dialog.getByLabel("Intent").fill("add() subtracts.");
+  await box().check();
+  const [req] = await Promise.all([
+    page.waitForRequest((r) => r.url().endsWith("/api/tickets") && r.method() === "POST"),
+    dialog.getByRole("button", { name: "Create ticket" }).click(),
+  ]);
+  expect(req.postDataJSON().autoApprove).toBe(true);
+  await expect(page.locator("#drawer").getByText("Auto-approve", { exact: true })).toBeVisible();
+  // The spec, the plan (the fake check gives no verdict) and the build: no button pressed.
+  await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 });
+  await expect(page.locator("#items")).toContainText("Auto-approved the spec");
+  await expect(page.locator("#items")).toContainText("Auto-approve builds the plan as it is");
+  // The next ticket starts without it again.
+  dialog = await openDialog(page);
+  await expect(box()).not.toBeChecked();
 });
 
 test("from an issue: the Bug form is filled, the issue hears about it and gets the step's label", async ({ page }) => {
@@ -224,6 +382,70 @@ test("from an issue: the Bug form is filled, the issue hears about it and gets t
   await expect(page.getByRole("link", { name: "octo/demo#5 ↗" })).toBeVisible();
   await expect.poll(() => ghCalls().some((c) => c[0] === "issue" && c[1] === "comment" && c[2] === "5")).toBe(true);
   await expect.poll(() => ghCalls().some((c) => c[1] === "edit" && c.includes("agent: spec"))).toBe(true);
+});
+
+test("the backlog: open issues without a ticket, and Start fills the dialog without starting anything", async ({ page }) => {
+  // After the test above: #5 has a ticket, #6 has none.
+  await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
+  const backlog = page.getByRole("region", { name: "Backlog" });
+  const toggle = backlog.getByRole("button", { name: "1 open issue" });
+  await expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await expect(backlog.getByText("#6 Docs: explain mul()")).toBeHidden();
+  await toggle.click();
+  await expect(backlog.getByRole("link", { name: "#6 Docs: explain mul()" })).toHaveAttribute("href", "https://github.com/octo/demo/issues/6");
+  await expect(backlog).toContainText("demo · docs");
+  // #5 has a ticket, so it has no row; it's still open, so #6 still waits on it.
+  await expect(backlog.getByRole("link", { name: /^#5 / })).toHaveCount(0);
+  await expect(backlog.getByRole("link", { name: "Blocked by #5" })).toHaveAttribute("href", "https://github.com/octo/demo/issues/5");
+
+  const comments = ghCalls().filter((c) => c[1] === "comment").length;
+  await backlog.getByRole("button", { name: "Start" }).click();
+  const dialog = page.getByRole("dialog", { name: "New ticket" });
+  await expect(dialog.getByText("From #6 Docs: explain mul()")).toBeVisible();
+  await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue("Docs: explain mul()");
+  await expect(dialog.locator("input[name=issue]")).toHaveValue("6");
+  // Nothing made and nothing posted until Create ticket.
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toBeHidden();
+  expect(ghCalls().filter((c) => c[1] === "comment").length).toBe(comments);
+  await expect(backlog.getByRole("link", { name: "#6 Docs: explain mul()" })).toBeVisible();
+});
+
+test("suggested dependencies: Suggest asks the agent, Accept orders the backlog, a loop is flagged", async ({ page }) => {
+  await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
+  const backlog = page.getByRole("region", { name: "Backlog" });
+  await backlog.getByRole("button", { name: "1 open issue" }).click();
+  await backlog.getByRole("button", { name: "Suggest dependencies" }).click();
+  await expect(backlog.getByRole("status")).toHaveText(/^1 suggestion · \$0\.01$/);
+  const suggestions = backlog.getByRole("group", { name: "Suggested dependencies" });
+  await expect(suggestions).toContainText("#5 waits on #6");
+  await expect(suggestions).toContainText("The docs describe the fixed add().");
+  await suggestions.getByRole("button", { name: "Accept" }).click();
+  await expect(suggestions).toBeHidden();
+  await expect(backlog.getByText("In a dependency cycle")).toBeVisible();
+  await expect(backlog.getByRole("link", { name: "Blocked by #5" })).toBeVisible();
+  // The same backlog again: no new call, and nothing to propose.
+  await backlog.getByRole("button", { name: "Suggest dependencies" }).click();
+  await expect(backlog.getByRole("status")).toHaveText("No new dependencies found · nothing changed since the last run");
+});
+
+test("Start from the backlog while the dialog is on another repo: the issue's text survives the forms loading late", async ({ page }) => {
+  const dialog = await openDialog(page);
+  await dialog.getByLabel("Repository", { exact: true }).selectOption({ label: "local" });
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await page.route(/\/api\/intent-forms/, async (route) => (await new Promise((r) => setTimeout(r, 800)), route.continue()));
+  const backlog = page.getByRole("region", { name: "Backlog" });
+  const toggle = backlog.getByRole("button", { name: "1 open issue" });
+  if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
+  await backlog.getByRole("button", { name: "Start" }).click();
+  await expect(dialog.getByLabel("Repository", { exact: true })).toHaveValue(/demo$/);
+  await expect(dialog.getByText("From #6 Docs: explain mul()")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Blank" })).toHaveAttribute("aria-pressed", "true");
+  await expect(dialog.getByLabel("Intent")).toHaveValue(/mul\(\) has no doc comment/);
+  await page.waitForTimeout(1000); // past the delayed forms: nothing replaces the text after
+  await expect(dialog.getByLabel("Intent")).toHaveValue(/mul\(\) has no doc comment/);
+  await expect(dialog.locator("input[name=issue]")).toHaveValue("6");
+  await dialog.getByRole("button", { name: "Close" }).click();
 });
 
 test("the dialog asks only what it needs", async ({ page }) => {
@@ -289,6 +511,141 @@ test("unlinking an issue keeps the text, and a new form unlinks it", async ({ pa
   expect(req.postDataJSON().issue).toBeUndefined();
 });
 
+test.describe("an issue that loads late", () => {
+  const issueInput = (dialog: Locator) => dialog.locator("input[name=issue]"); // what options() sends with the ticket
+  const pickFive = async (dialog: Locator) => {
+    await dialog.getByRole("button", { name: "Start from an issue" }).click();
+    await dialog.getByRole("button", { name: "#5 Fix: add() subtracts" }).click();
+  };
+  const reopen = (page: Page) =>
+    Promise.all([page.waitForResponse((r) => r.url().includes("/api/issues?")), page.getByRole("button", { name: "New ticket" }).click()]);
+
+  test("a form chosen meanwhile keeps it unlinked and your text", async ({ page }) => {
+    const release = await holdIssue(page, 5);
+    const dialog = await openDialog(page);
+    await pickFive(dialog);
+    await dialog.getByRole("button", { name: "Feature" }).click();
+    const field = dialog.locator("#fields").locator("input, textarea").first();
+    await dialog.getByLabel("Title", { exact: true }).fill("Mine");
+    await field.fill("Typed while it loaded.");
+    await release();
+    await expect(dialog.getByRole("button", { name: "Start from an issue" })).toBeVisible();
+    await expect(dialog.getByText("From #5")).toBeHidden();
+    await expect(dialog.getByRole("button", { name: "Feature" })).toHaveAttribute("aria-pressed", "true");
+    await expect(dialog.getByRole("button", { name: "Bug" })).toHaveAttribute("aria-pressed", "false");
+    await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue("Mine");
+    await expect(field).toHaveValue("Typed while it loaded.");
+    await expect(issueInput(dialog)).toHaveValue("");
+  });
+
+  test("a repo chosen meanwhile keeps it unlinked", async ({ page }) => {
+    const release = await holdIssue(page, 5);
+    const dialog = await openDialog(page);
+    await pickFive(dialog);
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes("/api/issues?")),
+      dialog.getByLabel("Repository", { exact: true }).selectOption({ label: "demo" }),
+    ]);
+    await release();
+    await expect(dialog.getByRole("button", { name: "Start from an issue" })).toBeVisible();
+    await expect(dialog.getByText("From #5")).toBeHidden();
+    await expect(dialog.getByRole("button", { name: "Bug" })).toHaveAttribute("aria-pressed", "false");
+    await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue("");
+    await expect(issueInput(dialog)).toHaveValue("");
+  });
+
+  test("a ticket created meanwhile: the next one starts clean", async ({ page }) => {
+    const release = await holdIssue(page, 5);
+    const dialog = await openDialog(page);
+    await dialog.getByRole("button", { name: "Blank" }).click();
+    await dialog.getByLabel("Title", { exact: true }).fill(unique("Created while it loaded"));
+    await dialog.getByLabel("Intent").fill("add() subtracts.");
+    await dialog.getByLabel("Spec first").uncheck();
+    await pickFive(dialog);
+    const [req] = await Promise.all([
+      page.waitForRequest((r) => r.url().endsWith("/api/tickets") && r.method() === "POST"),
+      dialog.getByRole("button", { name: "Create ticket" }).click(),
+    ]);
+    expect(req.postDataJSON().issue).toBeUndefined();
+    await expect(dialog).toBeHidden();
+    await release();
+    await reopen(page);
+    await expect(dialog.getByRole("button", { name: "Start from an issue" })).toBeVisible();
+    await expect(dialog.getByText("From #5")).toBeHidden();
+    await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue("");
+    await expect(dialog.getByLabel("Intent")).toHaveValue("");
+    await expect(dialog.getByRole("button", { name: "Bug" })).toHaveAttribute("aria-pressed", "false");
+    await expect(issueInput(dialog)).toHaveValue("");
+  });
+
+  test("of two picks, the last one wins whatever order they land in", async ({ page }) => {
+    const release = await holdIssue(page, 5);
+    await page.route(/\/api\/issues\?repo=/, async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      await route.fulfill({ response, json: { ...json, issues: [...json.issues, { ...json.issues[0], number: 6, title: "Fix: add() is slow" }] } });
+    });
+    await page.route(/\/api\/issues\/6\?/, async (route) => {
+      const response = await route.fetch();
+      const json = await response.json();
+      await route.fulfill({ response, json: { ...json, number: 6, title: "Fix: add() is slow" } });
+    });
+    const dialog = await openDialog(page);
+    await pickFive(dialog);
+    await dialog.getByRole("button", { name: "Start from an issue" }).click();
+    await dialog.getByRole("button", { name: "#6 Fix: add() is slow" }).click();
+    await expect(dialog.getByText("From #6 Fix: add() is slow")).toBeVisible();
+    await release();
+    await expect(dialog.getByText("From #6 Fix: add() is slow")).toBeVisible();
+    await expect(dialog.getByText("From #5")).toBeHidden();
+    await expect(dialog.getByLabel("Title", { exact: true })).toHaveValue("Fix: add() is slow");
+    await expect(issueInput(dialog)).toHaveValue("6");
+  });
+
+  test("a pick taken back that fails says nothing", async ({ page }) => {
+    const release = await holdIssue(page, 5, { fail: true });
+    const alerts: string[] = [];
+    page.on("dialog", (d) => {
+      alerts.push(d.message());
+      void d.dismiss();
+    });
+    const dialog = await openDialog(page);
+    await pickFive(dialog);
+    await dialog.getByRole("button", { name: "Feature" }).click();
+    await release();
+    expect(alerts).toEqual([]);
+    await expect(dialog.getByRole("button", { name: "Start from an issue" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Feature" })).toHaveAttribute("aria-pressed", "true");
+    await expect(issueInput(dialog)).toHaveValue("");
+  });
+
+  test("the current pick failing unlinks and says why, in place", async ({ page }) => {
+    const release = await holdIssue(page, 5, { fail: true });
+    const dialog = await openDialog(page);
+    await pickFive(dialog);
+    await expect(dialog.getByRole("status")).toHaveText("Loading #5…");
+    await release();
+    await expect(dialog.getByRole("alert")).toHaveText("Couldn't load #5: GitHub is down");
+    await expect(dialog.getByRole("button", { name: "Start from an issue" })).toBeVisible();
+    await expect(dialog.getByText("From #5")).toBeHidden();
+    await expect(issueInput(dialog)).toHaveValue("");
+  });
+
+  test("closing the dialog meanwhile keeps the pick", async ({ page }) => {
+    const release = await holdIssue(page, 5);
+    const dialog = await openDialog(page);
+    await pickFive(dialog);
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(dialog).toBeHidden();
+    await release();
+    await reopen(page);
+    await expect(dialog.getByText("From #5 Fix: add() subtracts")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Bug" })).toHaveAttribute("aria-pressed", "true");
+    await expect(dialog.getByLabel("What happens")).toHaveValue("add(2, 3) returns -1.");
+    await expect(issueInput(dialog)).toHaveValue("5");
+  });
+});
+
 test("More: the models you choose go with the ticket", async ({ page }) => {
   const dialog = await openDialog(page);
   await dialog.getByText("More", { exact: true }).click();
@@ -324,4 +681,357 @@ test("a ticket that starts waiting for you: a desktop notification while the tab
   await expect.poll(() => page.evaluate(() => (window as unknown as { notes: string[] }).notes)).toContain(`Approve spec: ${title}`);
   await expect(page).toHaveTitle(/^\(\d+\) SDLCopilot$/);
   await expect(page.getByRole("button", { name: "Notify me", exact: true })).toHaveCount(0); // already allowed: nothing to ask
+});
+
+test("a half-answered question keeps its place, choices and Other text through redraws and tab switches", async ({ page }) => {
+  const title = await askedTicket(page);
+  await page.getByRole("radio", { name: "+" }).check();
+  await expect(page.getByText("2 of 2 ·")).toBeVisible();
+  await page.getByRole("checkbox", { name: "math.js" }).check();
+  await page.getByLabel("Other answer for: Which files?").fill("foo");
+  for (let i = 0; i < 3; i++) await redraw(page);
+  const kept = async () => {
+    await expect(page.getByText("2 of 2 ·")).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: "math.js" })).toBeChecked();
+    await expect(page.getByLabel("Other answer for: Which files?")).toHaveValue("foo");
+    await expect(page.getByRole("button", { name: "Back" })).toBeVisible();
+  };
+  await kept();
+  await page.getByRole("tab", { name: "Debug" }).click();
+  await page.getByRole("tab", { name: "Conversation" }).click();
+  await kept();
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(page.getByText("1 of 2 ·")).toBeVisible();
+  await expect(page.getByRole("radio", { name: "+" })).toBeChecked();
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByText("2 of 2 ·")).toBeVisible();
+  await page.getByRole("button", { name: "Send answers" }).click();
+  await expect(page.locator("#now-body")).toContainText("Operator: +");
+  await expect(page.locator("#items")).toContainText("→ +");
+  await expect(page.locator("#items")).toContainText("→ foo");
+  await page.getByRole("tab", { name: "Conversation" }).click();
+  await page.getByRole("button", { name: "Approve and plan" }).click();
+  await page.getByRole("button", { name: "Approve and build" }).click();
+  await expect(page.locator("#now-body .request")).toContainText("touch built.txt");
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 });
+});
+
+test("leaving the ticket forgets a half-answered question", async ({ page }) => {
+  const title = await askedTicket(page);
+  await page.getByRole("radio", { name: "+" }).check();
+  await expect(page.getByText("2 of 2 ·")).toBeVisible();
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.locator("#drawer")).toBeHidden();
+  await card(page, title).locator(".row-title").click();
+  await expect(page.getByText("1 of 2 ·")).toBeVisible();
+  await expect(page.getByRole("radio", { name: "+" })).not.toBeChecked();
+  await page.getByRole("button", { name: "Decline" }).click();
+  await expect(page.locator("#items")).toContainText("(no answer)");
+});
+
+test("a waiting plan keeps its feedback, edited check command and cursor through a redraw", async ({ page }) => {
+  const dialog = await openDialog(page);
+  await dialog.getByRole("button", { name: "Blank" }).click();
+  await dialog.getByLabel("Title", { exact: true }).fill(unique("Plan kept"));
+  await dialog.getByLabel("Intent").fill("add() subtracts.");
+  await dialog.getByLabel("Spec first").uncheck();
+  await dialog.getByRole("button", { name: "Create ticket" }).click();
+  await expect(page.getByRole("button", { name: "Approve and build" })).toBeVisible();
+  await page.getByLabel("Check command").fill("echo kept");
+  await page.getByLabel("Plan feedback").fill("Looks good");
+  await page.getByLabel("Plan feedback").evaluate((t: HTMLTextAreaElement) => { t.focus(); t.setSelectionRange(5, 5); });
+  await redraw(page);
+  await expect(page.getByLabel("Plan feedback")).toBeFocused();
+  await expect(page.getByLabel("Plan feedback")).toHaveValue("Looks good");
+  await expect(page.getByLabel("Check command")).toHaveValue("echo kept");
+  await page.keyboard.type("X");
+  await expect(page.getByLabel("Plan feedback")).toHaveValue("LooksX good");
+  await page.locator("#d-menu summary").click();
+  await page.locator("#d-cancel").click(); // so the checks never run
+});
+
+test("a ticket opens on the conversation, whatever tab was open before; it has no tool calls and Debug does", async ({ page }) => {
+  const title = unique("Opens on Now");
+  const dialog = await openDialog(page);
+  await dialog.getByRole("button", { name: "Blank" }).click();
+  await dialog.getByLabel("Title", { exact: true }).fill(title);
+  await dialog.getByLabel("Intent").fill("add() subtracts; it should add.");
+  await dialog.getByRole("button", { name: "Create ticket" }).click();
+  await expect(page.getByRole("button", { name: "Approve and plan" })).toBeVisible();
+  await expect(page.locator("#d-turn")).toContainText("Your turn: approve the spec");
+  await expect(page.locator("#d-sub code")).toHaveCount(0); // no branch in the header
+  await expect(page.getByLabel("Follow-up message")).toBeHidden(); // no reply box while the spec waits
+  await page.getByRole("tab", { name: "Debug" }).click();
+  await expect(page.getByRole("tab", { name: "Debug" })).toHaveAttribute("aria-selected", "true");
+  await page.locator("#d-close").click();
+  await card(page, title).click();
+  await expect(page.getByRole("tab", { name: "Conversation" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator("#items .item.tool")).toHaveCount(0);
+});
+
+test("the long ticket: the decision is in view without scrolling; the conversation above folds the old spec and has no tool calls; Debug lists them", async ({ page }) => {
+  await open(page, "Long ticket");
+  await expect(page.locator("#d-turn")).toContainText("Your turn: approve the plan");
+  await expect(page.getByRole("button", { name: "Approve and build" })).toBeInViewport();
+  // The history above is announced, and the line jumps to its start.
+  const earlier = page.getByRole("button", { name: /^↑ \d+ earlier messages?$/ });
+  await expect(earlier).toBeInViewport();
+  await earlier.click();
+  await expect(page.locator("#items > *").first()).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Show 9 more" })).toBeVisible();
+  await expect(page.locator("ol.criteria li:visible")).toHaveCount(5);
+  await expect(page.getByLabel("Check command")).toHaveValue("npm test");
+  await expect(page.locator(".plancheck-findings")).toContainText("The plan misses a test.");
+  await page.getByRole("button", { name: "Show 9 more" }).click();
+  await expect(page.locator("ol.criteria li:visible")).toHaveCount(14);
+  await expect(page.getByRole("button", { name: /Show \d+ more/ })).toHaveCount(0);
+  await expect(page.locator("#items .old-doc")).toHaveCount(1);
+  await expect(page.locator("#items .old-doc summary")).toHaveText("Spec v1 · sent back: Be shorter");
+  await expect(page.locator("#items .item.tool")).toHaveCount(0);
+  await page.getByRole("tab", { name: "Debug" }).click();
+  await expect(page.getByRole("tabpanel")).toContainText("calls"); // the tool calls are listed here, not in the conversation
+  await expect(page.getByRole("tabpanel")).toContainText("lab/long"); // the branch left the header, it is here
+});
+
+test("spec review: whose turn, compact criteria with Show more, a bar that stays in view, no reply box", async ({ page }) => {
+  const title = unique("Spec screen");
+  const dialog = await openDialog(page);
+  await dialog.getByRole("button", { name: "Blank" }).click();
+  await dialog.getByLabel("Title", { exact: true }).fill(title);
+  await dialog.getByLabel("Intent").fill("add() subtracts.");
+  await dialog.getByRole("button", { name: "Create ticket" }).click();
+  await expect(page.locator("#d-turn")).toContainText("Your turn: approve the spec");
+  await expect(page.locator("#d-title")).toHaveText(title);
+  await expect(page.locator("#d-sub")).toContainText("demo");
+  await expect(page.locator("#now-body h3", { hasText: "Problem" })).toBeVisible();
+  await expect(page.locator("ol.criteria li:visible")).toHaveCount(5);
+  await expect(page.locator("ol.criteria li").first().locator("code")).toHaveText("AC1");
+  await page.getByRole("button", { name: "Show 36 more" }).click();
+  await expect(page.locator("ol.criteria li:visible")).toHaveCount(41);
+  await page.locator("#chat").evaluate((e) => (e.scrollTop = e.scrollHeight)); // scrolled to the end, the bar is still there
+  await expect(page.getByRole("button", { name: "Approve and plan" })).toBeInViewport();
+  await expect(page.getByLabel("Spec feedback")).toBeInViewport();
+  await expect(page.getByLabel("Follow-up message")).toBeHidden();
+  await expect(page.getByLabel("Follow-up message")).toBeHidden();
+});
+
+test("plan review: the check command is editable and the approved one is kept", async ({ page }) => {
+  const title = unique("Plan screen");
+  const dialog = await openDialog(page);
+  await dialog.getByRole("button", { name: "Blank" }).click();
+  await dialog.getByLabel("Title", { exact: true }).fill(title);
+  await dialog.getByLabel("Intent").fill("add() subtracts.");
+  await dialog.getByRole("button", { name: "Create ticket" }).click();
+  await page.getByRole("button", { name: "Approve and plan" }).click();
+  await expect(page.locator("#d-turn")).toContainText("Your turn: approve the plan");
+  await page.getByLabel("Check command").fill("echo plan-screen");
+  await page.getByRole("button", { name: "Approve and build" }).click();
+  await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 });
+  await expect(page.locator("#items .item.plan")).toContainText("echo plan-screen");
+});
+
+test("checks failed: the command, the last 20 lines, the full output, the reply box and Retry", async ({ page }) => {
+  await open(page, "Seed checks failed");
+  await expect(page.locator("#d-turn")).toContainText("Your turn: the checks failed");
+  await expect(page.locator("#now-body")).toContainText("npm test");
+  await expect(page.locator("#now-body")).toContainText("Exit 1");
+  await expect(page.locator("#now-body .tail")).toContainText("output line 200");
+  await expect(page.locator("#now-body .tail")).toContainText("output line 181");
+  await expect(page.locator("#now-body .tail")).not.toContainText(/output line 180(?!\d)/);
+  await page.getByText("Full output").click();
+  await expect(page.locator("#now-body details pre")).toContainText(/output line 1(?!\d)/);
+  await expect(page.getByLabel("Follow-up message")).toBeVisible();
+  for (const name of ["Retry", "Reply", "Cancel"]) await expect(page.locator("#now-bar").getByRole("button", { name, exact: true })).toBeVisible();
+  await page.locator("#now-bar").getByRole("button", { name: "Reply", exact: true }).click();
+  await expect(page.getByLabel("Follow-up message")).toBeFocused();
+  await page.locator("#now-bar").getByRole("button", { name: "Retry", exact: true }).click();
+  // The same command runs again, without an agent run: the ticket leaves Checks failed (the checks here pass).
+  await expect(page.locator("#d-turn")).not.toContainText("the checks failed", { timeout: 20_000 });
+});
+
+test("PR open: the rows, decided, changes, cost; no spec and no raw diff", async ({ page }) => {
+  await open(page, "Seed PR open");
+  await expect(page.locator("#d-turn")).toContainText("Nothing for you: it merges when CI is green");
+  await expect(page.locator("#d-sub")).toContainText("demo");
+  const rows = page.locator(".pr-rows");
+  await expect(rows).toContainText("Checks");
+  await expect(rows).toContainText("passed");
+  await expect(rows).toContainText("14 of 14 criteria met");
+  await expect(rows).toContainText("test (ubuntu)");
+  await expect(rows).toContainText("test (macos)");
+  await expect(rows).toContainText("pending");
+  await expect(rows).toContainText("read ");
+  await expect(page.locator("#now-body")).toContainText("Kept the signature of add().");
+  await expect(page.locator("#now-body h3", { hasText: "Changes" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open on GitHub ↗" })).toHaveAttribute("href", "https://github.com/octo/demo/pull/9/files");
+  await expect(page.locator("#now-body")).toContainText("$1.50 · 1 agent run");
+  await expect(page.locator("#now-body")).not.toContainText("Acceptance criteria");
+  await expect(page.locator("#now-body pre")).toHaveCount(0);
+  await expect(page.getByLabel("Follow-up message")).toBeVisible();
+  await page.getByRole("button", { name: "Ask for a change" }).click();
+  await expect(page.getByLabel("Follow-up message")).toBeFocused();
+});
+
+test("PR open: CI not read yet, and no CI at all", async ({ page }) => {
+  await open(page, "Seed PR unread");
+  await expect(page.locator(".pr-rows")).toContainText("not checked yet");
+  await open(page, "Seed PR no CI");
+  await expect(page.locator(".pr-rows")).toContainText("the lab won't merge");
+  await expect(page.locator("#d-turn")).toContainText("merge it on GitHub");
+});
+
+test("hold the merge turns the PR into a draft; release hold marks it ready", async ({ page }) => {
+  await open(page, "Seed PR open");
+  await page.getByRole("button", { name: "Hold the merge" }).click();
+  await expect(page.getByRole("button", { name: "Release hold" })).toBeVisible();
+  await expect(page.locator("#d-turn")).toContainText("Nothing for you: held, it won't merge until you release it");
+  expect(ghCalls()).toContainEqual(["pr", "ready", "https://github.com/octo/demo/pull/9", "--undo"]);
+  await page.getByRole("button", { name: "Release hold" }).click();
+  await expect(page.getByRole("button", { name: "Hold the merge" })).toBeVisible();
+  expect(ghCalls()).toContainEqual(["pr", "ready", "https://github.com/octo/demo/pull/9"]);
+});
+
+test("PR needs you: the reason is at the top, with the reply box", async ({ page }) => {
+  await open(page, "Seed PR stuck");
+  await expect(page.locator("#d-turn")).toContainText("Your turn");
+  await expect(page.locator("#now-body > .reason").first()).toContainText("CI still fails on the same commit");
+  await expect(page.getByLabel("Follow-up message")).toBeVisible();
+  await expect(page.locator(".pr-rows")).toContainText("failed");
+});
+
+test("running shows the current activity; queued says it waits for a slot; merged says so and has no menu or reply box", async ({ page }) => {
+  await open(page, "Seed running");
+  await expect(page.locator("#d-turn")).toContainText("Nothing for you");
+  await expect(page.locator(".activity")).toHaveText("Bash: npm test");
+  await expect(page.getByLabel("Follow-up message")).toBeHidden();
+  await open(page, "Seed queued");
+  await expect(page.locator("#now-body")).toContainText("Waiting for a free slot.");
+  await open(page, "Seed merged");
+  await expect(page.locator("#now-body")).toContainText("Merged.");
+  await expect(page.locator("#now-body").getByRole("link", { name: "Pull request ↗" })).toBeVisible();
+  await expect(page.locator("#now-body")).toContainText("$1.50");
+  await expect(page.locator("#now-body").getByRole("button", { name: "Open diff" })).toHaveCount(0); // the working copy is gone
+  await expect(page.locator("#d-menu")).toBeHidden();
+  await expect(page.getByLabel("Follow-up message")).toBeHidden();
+});
+
+test("a renamed folder: its tab says the folder is gone, and Move tickets puts them under the folder it is now", async ({ page }) => {
+  await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
+  const tabs = page.getByRole("group", { name: "Show tickets of" });
+  await tabs.getByRole("button", { name: "old-name" }).click();
+  const note = page.getByRole("note");
+  await expect(note).toContainText("isn't there any more");
+  await note.getByLabel("Its folder now").selectOption({ label: "local" });
+  await note.getByRole("button", { name: "Move tickets" }).click();
+  await expect(tabs.getByRole("button", { name: "old-name" })).toHaveCount(0);
+  await expect(tabs.getByRole("button", { name: "local", pressed: true })).toBeVisible();
+  await expect(page.getByRole("note")).toHaveCount(0);
+});
+
+test("the Conversation tab is marked when it becomes your turn while you are on Debug", async ({ page }) => {
+  const title = unique("Marker");
+  const dialog = await openDialog(page);
+  await dialog.getByRole("button", { name: "Blank" }).click();
+  await dialog.getByLabel("Title", { exact: true }).fill(title);
+  await dialog.getByLabel("Intent").fill("add() subtracts.");
+  await dialog.getByRole("button", { name: "Create ticket" }).click();
+  await expect(page.getByRole("button", { name: "Approve and plan" })).toBeVisible();
+  await page.getByRole("tab", { name: "Debug" }).click();
+  const token = fs.readFileSync(path.join(dir, "token"), "utf8");
+  const headers = { "X-SDLCopilot-Token": token };
+  const { tickets: list } = (await (await page.request.get("/api/tickets", { headers })).json()) as { tickets: { id: string; title: string }[] };
+  const id = list.find((t) => t.title === title)!.id;
+  await page.request.post(`/api/tickets/${id}/spec`, { headers, data: { approve: true, feedback: "" } });
+  await expect(page.locator("#tab-now")).toHaveClass(/unseen/, { timeout: 20_000 });
+  await expect(page.getByRole("tab", { name: "Debug" })).toHaveAttribute("aria-selected", "true"); // the tab stayed
+  await page.getByRole("tab", { name: /^Conversation/ }).click();
+  await expect(page.locator("#tab-now")).not.toHaveClass(/unseen/);
+  await expect(page.locator("#d-turn")).toContainText("Your turn: approve the plan");
+});
+
+test("review failed: the criteria not met and the blocking findings; Reply and Cancel", async ({ page }) => {
+  await open(page, "Seed review failed");
+  await expect(page.locator("#d-turn")).toContainText("Your turn: the review failed");
+  await expect(page.locator(".criteria-open")).toContainText("AC2");
+  await expect(page.locator(".criteria-open")).not.toContainText("AC1");
+  await expect(page.locator("#now-body")).toContainText("Negatives not handled");
+  await expect(page.getByLabel("Follow-up message")).toBeVisible();
+  await page.locator("#now-bar").getByRole("button", { name: "Reply", exact: true }).click();
+  await expect(page.getByLabel("Follow-up message")).toBeFocused();
+  await page.locator("#now-bar").getByRole("button", { name: "Cancel", exact: true }).click();
+  await showStopped(page);
+  await expect(card(page, "Seed review failed")).toHaveClass(/stopped/);
+});
+
+test("failed and interrupted say what happened, with the cost line and a reply box", async ({ page }) => {
+  await open(page, "Seed failed");
+  await expect(page.locator("#d-turn")).toContainText("it failed");
+  await expect(page.locator("#now-body")).toContainText("Something broke in the build");
+  await expect(page.locator("#now-body")).toContainText("$1.50");
+  await expect(page.getByLabel("Follow-up message")).toBeVisible();
+  await open(page, "Seed interrupted");
+  await expect(page.locator("#now-body")).toContainText("Interrupted by a restart.");
+});
+
+test("ready to merge on GitHub: the changes, then Open pull request", async ({ page }) => {
+  await open(page, "Seed ready to merge");
+  await expect(page.locator("#d-turn")).toContainText("Your turn: open the pull request");
+  await expect(page.locator("#now-body .changes")).toContainText("math.js");
+  await expect(page.locator("#now-body")).not.toContainText("Acceptance criteria");
+  await page.locator("#now-bar").getByRole("button", { name: "Open pull request" }).click();
+  await expect(card(page, "Seed ready to merge")).toContainText("PR open", { timeout: 20_000 });
+  expect(ghCalls().some((c) => c[0] === "pr" && c[1] === "create")).toBe(true);
+});
+
+test("ship failed: the error, then Retry pull request", async ({ page }) => {
+  await open(page, "Seed ship failed");
+  await expect(page.locator("#d-turn")).toContainText("Your turn: shipping failed");
+  await expect(page.locator("#now-body .reason")).toContainText("push rejected");
+  await expect(page.locator("#now-body .changes")).toContainText("math.js");
+  await page.locator("#now-bar").getByRole("button", { name: "Retry pull request" }).click();
+  await expect(card(page, "Seed ship failed")).toContainText("PR open", { timeout: 20_000 });
+});
+
+test("ready to merge in a repo without GitHub: Merge into the base branch asks first", async ({ page }) => {
+  await open(page, "Seed ready local");
+  await expect(page.locator("#d-turn")).toContainText("Your turn: merge it");
+  let asked = "";
+  page.once("dialog", (d) => {
+    asked = d.message();
+    void d.dismiss(); // no: nothing changes
+  });
+  await page.locator("#now-bar").getByRole("button", { name: "Merge into main" }).click();
+  await expect.poll(() => asked).toContain("into main");
+  await expect(page.locator("#board .chip", { hasText: "Seed ready local" })).toHaveCount(0); // still waiting for you
+  page.once("dialog", (d) => void d.accept());
+  await page.locator("#now-bar").getByRole("button", { name: "Merge into main" }).click();
+  await expect(page.locator("#board .chip", { hasText: "Seed ready local" })).toBeVisible({ timeout: 20_000 }); // merged: done
+});
+
+test("a tool request is denied on Now, and the build goes on", async ({ page }) => {
+  const title = unique("Deny and decline");
+  const dialog = await openDialog(page);
+  await dialog.getByRole("button", { name: "Blank" }).click();
+  await dialog.getByLabel("Title", { exact: true }).fill(title);
+  await dialog.getByLabel("Intent").fill("[asks] add() subtracts.");
+  await dialog.getByLabel("Spec first").uncheck();
+  await dialog.getByRole("button", { name: "Create ticket" }).click();
+  await page.getByRole("button", { name: "Approve and build" }).click();
+  await expect(page.locator("#now-body .request")).toContainText("touch built.txt");
+  await page.getByRole("button", { name: "Deny", exact: true }).click();
+  await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 }); // the build asks nothing else
+  await expect(page.locator("#items .request").first()).toContainText("denied");
+  await expect(page.locator("#items .request")).toHaveCount(1);
+});
+
+test("a reply being typed keeps focus and cursor through a redraw that changes the screen", async ({ page }) => {
+  await open(page, "Seed checks failed");
+  const reply = page.getByLabel("Follow-up message");
+  await reply.fill("hello world");
+  await reply.evaluate((t: HTMLTextAreaElement) => { t.focus(); t.setSelectionRange(5, 5); });
+  await redraw(page);
+  await expect(reply).toBeFocused();
+  await page.keyboard.type("X");
+  await expect(reply).toHaveValue("helloX world");
 });

@@ -1,6 +1,8 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
 import { found, HttpError, or, readJson, reply, type Routes, text } from "../../core/http.ts";
-import { ticketModels } from "../../core/models.ts";
+import { ticketModels, type PhaseModels } from "../../core/models.ts";
 import type { Lab } from "../../core/runner.ts";
 import type { Ticket } from "../../core/store.ts";
 import { createWorktree } from "../../core/worktree.ts";
@@ -14,6 +16,48 @@ export interface TicketDeps {
   worktreeRoot: string;
 }
 
+export interface OpenInput {
+  repo: string;
+  title: string;
+  prompt: string;
+  body: Record<string, unknown>;
+  models?: PhaseModels;
+  /** Opens the ticket resting in this status and phase (a feature's own ticket): no first run, nothing queued. */
+  status?: string;
+  phase?: string;
+}
+
+/**
+ * A new ticket: its branch and worktree, the record, the features told. Without `status` the ticket starts like
+ * one from the form (`first` is its first run, for the caller to enqueue); with it, it just waits there.
+ * Throws HttpError 502 when a GitHub clone can't be fetched.
+ */
+export function openTicket({ lab, repos, worktreeRoot }: TicketDeps, input: OpenInput): { ticket: Ticket; first: { phase: string; prompt: string } } {
+  const { store } = lab.core;
+  const { repo, title, prompt, body } = input;
+  const models = input.models ?? ticketModels(undefined, lab.core.models);
+  const id = `t-${Date.now().toString(36)}-${randomUUID().slice(0, 4)}`;
+  try {
+    fetchClone(repo, repos); // a GitHub clone: branch from what's on GitHub now
+  } catch (e) {
+    throw new HttpError(502, `Could not fetch ${repo} from GitHub: ${(e as Error).message}`);
+  }
+  const base = baseRef(repo, repos);
+  const { branch, worktree } = createWorktree(repo, worktreeRoot, id, title, base);
+  const now = Date.now();
+  const draft: Ticket = {
+    id, repo, title, prompt, models, status: input.status ?? "queued", phase: input.phase ?? "build", branch, worktree, sessionId: null, costUsd: 0, priorCostUsd: 0, createdAt: now, statusSince: now,
+    autoApprove: body.autoApprove === true, // only a ticked box: off unless you chose it
+  };
+  const first = input.status ? { phase: draft.phase, prompt } : lab.begin(draft, { prompt, body }); // a feature's first phase (the spec, the plan), or the build
+  const ticket = { ...draft, phase: first.phase };
+  store.createTicket(ticket);
+  lab.created(ticket, { baseBranch: branchOf(repo, base), body });
+  lab.addItem(id, { kind: "user", text: prompt, meta: {} });
+  lab.core.milestone(id, "ticket created");
+  return { ticket, first };
+}
+
 /**
  * Tickets: the board's list, one ticket's detail, a new ticket, a follow-up message, cancel. Not a lab feature but
  * the lab's front door: it uses the lab (how a ticket begins, every feature's fields) and the repos you can pick.
@@ -23,7 +67,37 @@ export function tickets({ lab, repos, worktreeRoot }: TicketDeps): Routes {
   const ticketOf = (id: string) => found(store.getTicket(id), "No such ticket");
   return {
     routes: [
-      { method: "GET", path: "/api/tickets", handle: () => ({ tickets: store.listTickets().map(lab.view) }) },
+      {
+        method: "GET",
+        path: "/api/tickets",
+        handle: () => {
+          const list = store.listTickets();
+          // Folders tickets point to that are gone (renamed or moved on disk): the board offers to move them.
+          const missingRepos = [...new Set(list.map((t) => t.repo))].filter((r) => !fs.existsSync(r));
+          return { tickets: list.map(lab.view), missingRepos };
+        },
+      },
+      {
+        method: "POST",
+        path: "/api/repos/moved",
+        handle: async ({ req }) => {
+          const body = await readJson(req);
+          const from = text(body.from, "from", 4096);
+          if (fs.existsSync(from)) throw new HttpError(409, `${from} is still there: only a folder that is gone can be moved`);
+          const to = await or(400, () => resolveRepo(body.to, repos));
+          const ids = store.moveRepo(from, to);
+          if (!ids.length) throw new HttpError(404, `No ticket works on ${from}`);
+          // The ticket worktrees still link to the old folder's .git: point them at the new one.
+          const worktrees = ids.map((id) => store.getTicket(id)!.worktree).filter((w) => fs.existsSync(w));
+          let repaired = true;
+          try {
+            if (worktrees.length) execFileSync("git", ["worktree", "repair", ...worktrees], { cwd: to, stdio: "pipe" });
+          } catch {
+            repaired = false; // the tickets moved; a follow-up on one of them may fail until you run git worktree repair
+          }
+          return { moved: ids.length, repaired };
+        },
+      },
       {
         method: "GET",
         path: /^\/api\/tickets\/([\w-]+)$/,
@@ -52,25 +126,9 @@ export function tickets({ lab, repos, worktreeRoot }: TicketDeps): Routes {
           } else prompt = text(body.prompt, "prompt", 20_000);
           const firstLine = prompt.split("\n").find((l) => l.trim() && !/^(#{1,6} |`{3,})/.test(l)) ?? prompt;
           const title = text(body.title, "title", 200, false) || (titlePrefix + firstLine.trim()).slice(0, 80);
-          const chosen = await or(400, () => ticketModels(body.models, lab.core.models));
-          const id = `t-${Date.now().toString(36)}-${randomUUID().slice(0, 4)}`;
-          try {
-            fetchClone(repo, repos); // a GitHub clone: branch from what's on GitHub now
-          } catch (e) {
-            throw new HttpError(502, `Could not fetch ${repo} from GitHub: ${(e as Error).message}`);
-          }
-          const base = baseRef(repo, repos);
-          const { branch, worktree } = createWorktree(repo, worktreeRoot, id, title, base);
-          const now = Date.now();
-          const draft: Ticket = {
-            id, repo, title, prompt, models: chosen, status: "queued", phase: "build", branch, worktree, sessionId: null, costUsd: 0, priorCostUsd: 0, createdAt: now, statusSince: now,
-          };
-          const first = lab.begin(draft, { prompt, body }); // a feature's first phase (the spec, the plan), or the build
-          const ticket = { ...draft, phase: first.phase };
-          store.createTicket(ticket);
-          lab.created(ticket, { baseBranch: branchOf(repo, base), body });
-          lab.addItem(id, { kind: "user", text: prompt, meta: {} });
-          lab.core.milestone(id, "ticket created");
+          const models = await or(400, () => ticketModels(body.models, lab.core.models));
+          const { ticket: opened, first } = openTicket({ lab, repos, worktreeRoot }, { repo, title, prompt, body, models });
+          const { id, worktree } = opened;
           // A JavaScript repo's dependencies, so the agent's tests and the checks can run: then the first run.
           const install = installCommand(worktree);
           if (!install) lab.enqueue(id, first.prompt);
@@ -94,7 +152,16 @@ export function tickets({ lab, repos, worktreeRoot }: TicketDeps): Routes {
           if (!lab.statuses[ticket.status]?.followUp) throw new HttpError(409, "The ticket is still running");
           const prompt = text((await readJson(req)).prompt, "prompt", 20_000);
           lab.addItem(ticket.id, { kind: "user", text: prompt, meta: {} });
-          lab.enqueue(ticket.id, prompt, { resume: true });
+          lab.enqueue(ticket.id, prompt, { resume: true, byYou: true });
+          return reply(202, { ok: true });
+        },
+      },
+      {
+        method: "POST",
+        path: /^\/api\/tickets\/([\w-]+)\/continue$/,
+        handle: ({ params: [id] }) => {
+          ticketOf(id);
+          if (!lab.continueHeld(id)) throw new HttpError(409, "Nothing is held for this ticket");
           return reply(202, { ok: true });
         },
       },

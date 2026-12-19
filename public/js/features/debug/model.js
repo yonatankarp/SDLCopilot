@@ -37,8 +37,8 @@ export function askOf(decision) {
 }
 
 const firstLine = (t) => String(t ?? "").split("\n")[0];
-const isFailed = (run) => !!run.meta.subtype && run.meta.subtype !== "success";
-const isRunning = (run) => run.meta.turns == null && !run.meta.subtype;
+export const isFailed = (run) => !!run.meta.subtype && run.meta.subtype !== "success";
+export const isRunning = (run) => run.meta.turns == null && !run.meta.subtype;
 const walk = (nodes, fn) => nodes.forEach((n) => (fn(n), walk(n.children, fn)));
 export const flat = (nodes) => { const out = []; walk(nodes, (n) => out.push(n)); return out; };
 
@@ -125,7 +125,8 @@ export function outcome(run) {
   return parts.length ? parts.join(" · ") : isRunning(run) ? "running" : "done";
 }
 
-const modelOf = (m) => `${m.tier} (${m.effort}), ${m.model}`;
+/** "strong (high), claude-opus", leaving out what was not recorded. */
+export const modelOf = (m) => [m.tier && `${m.tier}${m.effort ? ` (${m.effort})` : ""}`, m.model].filter(Boolean).join(", ") || "model not recorded";
 
 /** One row per phase that ran, in the order its first run started. */
 export function costByPhase(runs) {
@@ -133,11 +134,12 @@ export function costByPhase(runs) {
   for (const r of runs) {
     const m = r.meta;
     let row = rows.find((x) => x.phase === m.phase);
-    if (!row) rows.push((row = { phase: m.phase, models: [], cost: 0, runs: 0, running: false }));
+    if (!row) rows.push((row = { phase: m.phase, models: [], cost: 0, runs: 0, failed: 0, running: false }));
     const label = modelOf(m);
     if (!row.models.includes(label)) row.models.push(label);
     row.cost += m.costUsd ?? 0;
     row.runs++;
+    if (isFailed(r)) row.failed++;
     row.running ||= isRunning(r);
   }
   return { rows, total: rows.reduce((s, r) => s + r.cost, 0) };

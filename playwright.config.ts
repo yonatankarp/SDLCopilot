@@ -20,7 +20,7 @@ export default defineConfig({
   webServer: Object.entries(servers).map(([name, port]) => ({
     command: "node test/e2e/serve.ts",
     url: `http://localhost:${port}/`,
-    env: { E2E_DIR: dirOf(name), E2E_PORT: String(port), ...(name === "real-sdk" && { E2E_MODEL: "1" }) },
+    env: { E2E_DIR: dirOf(name), E2E_PORT: String(port), ...(name === "real-sdk" ? { E2E_MODEL: "1" } : { E2E_SEED: "1", E2E_LONG_TICKET: "1" }) },
     reuseExistingServer: false,
   })),
 });

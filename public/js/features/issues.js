@@ -1,5 +1,8 @@
-import { $, api, el, report, stylesheet } from "../core/dom.js";
+import { $, api, el, loadFailed, loading, money, report, stylesheet } from "../core/dom.js";
+import { registerSection, renderBoard } from "../core/board.js";
 import { registerHead } from "../core/drawer.js";
+import { repoName, state } from "../core/state.js";
+import { orderBacklog } from "./issues/deps.js";
 
 // Issues: for a repo on GitHub, the new-ticket dialog offers its open issues. Picking one fills the request with
 // the issue as the server renders it (you can still edit it), and the ticket is linked: the server comments on
@@ -15,28 +18,35 @@ const list = el("div", { id: "issue-list", ariaLabel: "Open issues", hidden: tru
 list.setAttribute("role", "group");
 const issue = el("input", { type: "hidden", name: "issue" });
 issue.dataset.option = ""; // sent with the ticket (forms.js)
-const row = el("div", { id: "issue-row", hidden: true }, link, chip, issue, list);
+const note = el("span"); // loading, or what failed
+const row = el("div", { id: "issue-row", hidden: true }, link, chip, note, issue, list);
 $("repo-row").after(row);
 let issues = [];
+let pick = 0; // the latest issue pick; one that isn't, when its issue arrives, was taken back (another form, repo, reset, issue)
 
 function unlink() {
+  pick++;
   issue.value = "";
   chip.hidden = true;
   link.hidden = false;
   list.hidden = true;
+  note.replaceChildren(); // what it was loading or failing on is no longer asked for
 }
 
 async function load() {
   const repo = f.repo.value;
-  row.hidden = true;
   list.hidden = true;
   list.replaceChildren(); // another repo's issue number must not go with the ticket, even while this one loads
   issues = [];
-  if (!repo) return unlink();
+  if (!repo) return (row.hidden = true), unlink();
+  link.hidden = true;
+  note.replaceChildren(loading("Looking for open issues…"));
+  row.hidden = false;
   try {
     const { github, issues: open } = await api("GET", `/api/issues?repo=${encodeURIComponent(repo)}`);
     if (f.repo.value !== repo) return; // the repo changed meanwhile: that change unlinked and reloads
-    if (!github) return unlink(); // not on GitHub: no row, so no hidden link either
+    note.replaceChildren();
+    if (!github) return (row.hidden = true), unlink(); // not on GitHub: no row, so no hidden link either
     issues = open;
     list.replaceChildren(...issues.map((i) => {
       const b = el("button", { type: "button" }, `#${i.number} ${i.title}`);
@@ -49,8 +59,10 @@ async function load() {
     chip.hidden = !issue.value;
     row.hidden = false;
   } catch (err) {
-    unlink(); // the row stays hidden, so a link from before must not go with the ticket
-    report(err);
+    if (f.repo.value !== repo) return;
+    unlink(); // a link from before must not go with the ticket
+    link.hidden = true;
+    note.replaceChildren(loadFailed("the issues", err));
   }
 }
 
@@ -67,13 +79,21 @@ list.addEventListener("keydown", (e) => {
   link.focus();
 });
 
-list.addEventListener("click", async (e) => {
+list.addEventListener("click", (e) => {
   const button = e.target.closest("button");
   if (!button) return;
-  const n = button.dataset.number;
-  list.hidden = true;
+  list.hidden = true; // the link stays: another issue can still be picked while this one loads
+  pickIssue(button.dataset.number);
+});
+
+/** Links issue n of the dialog's repo and fills the dialog from it. */
+async function pickIssue(n) {
+  const mine = ++pick;
+  note.replaceChildren(loading(`Loading #${n}…`));
   try {
     const found = await api("GET", `/api/issues/${n}?repo=${encodeURIComponent(f.repo.value)}`);
+    if (mine !== pick) return; // taken back meanwhile
+    note.replaceChildren();
     issue.value = n;
     label.textContent = `From #${n} ${found.title}`;
     chip.hidden = false;
@@ -82,10 +102,11 @@ list.addEventListener("click", async (e) => {
     f.dispatchEvent(new CustomEvent("prefill", { detail: { title: found.title, prompt: found.request, form: found.prefill?.form, answers: found.prefill?.answers, appendix: found.appendix } }));
     $("fields").querySelector("input, textarea, select")?.focus();
   } catch (err) {
+    if (mine !== pick) return;
     unlink();
-    report(err);
+    note.replaceChildren(loadFailed(`#${n}`, err));
   }
-});
+}
 
 unlinkButton.onclick = () => {
   unlink();
@@ -103,3 +124,140 @@ f.addEventListener("reset", unlink);
 
 // The drawer links the ticket's issue.
 registerHead((t) => (t.issue ? [el("a", { href: t.issue.url, target: "_blank", rel: "noopener noreferrer", title: "The issue this ticket came from" }, `${t.issue.repo}#${t.issue.number} ↗`)] : []));
+
+// The backlog: the open issues of the repos you have tickets in, less those a ticket came from, each after the issues
+// it waits for (deps.js). Read from GitHub when those repos change and each time you open it; nothing is stored or
+// posted until you press Start.
+let backlog = { key: null, loading: false, issues: [] };
+let showBacklog = false;
+
+async function loadBacklog(force = false) {
+  const repos = [...new Set([...state.tickets.values()].map((t) => t.repo))].sort();
+  const key = repos.join("\n");
+  if (backlog.loading || (!force && key === backlog.key)) return;
+  backlog.loading = true;
+  const answers = await Promise.all(repos.map((repo) =>
+    api("GET", `/api/issues?repo=${encodeURIComponent(repo)}`).then((d) => ({ repo, ...d }), (err) => (console.error(err), null))));
+  const seen = new Set();
+  const found = [];
+  for (const a of answers) {
+    if (!a?.github || seen.has(a.github)) continue; // not on GitHub; or a second checkout of one GitHub repo: its issues once
+    seen.add(a.github);
+    found.push(...a.issues.map((i) => ({ ...i, repo: a.repo, github: a.github, key: `${a.github}#${i.number}` })));
+  }
+  // An issue a ticket came from still blocks what waits for it, so it's ordered with the rest and hidden after.
+  backlog = { key, loading: false, issues: orderBacklog(found) };
+  renderBoard();
+}
+
+// Suggested dependencies: the agent reads the backlog and proposes links it doesn't state; each waits for Accept or
+// Dismiss. An accepted one orders the backlog in this lab (GitHub's issue isn't changed).
+let suggested = { available: false, links: [], busy: false, note: "" };
+
+async function loadSuggestions() {
+  try {
+    const { links, available } = await api("GET", "/api/issues/suggestions");
+    suggested = { ...suggested, links, available };
+  } catch (err) {
+    console.error(err);
+  }
+  renderBoard();
+}
+
+async function suggest() {
+  suggested = { ...suggested, busy: true, note: "" };
+  renderBoard();
+  try {
+    const repos = [...new Set(backlog.issues.map((i) => i.repo))];
+    const { links, costUsd } = await api("POST", "/api/issues/suggestions", { repos });
+    const n = links.length;
+    suggested = { ...suggested, links, note: `${n ? `${n} suggestion${n === 1 ? "" : "s"}` : "No new dependencies found"}${costUsd ? ` · ${money(costUsd)}` : " · nothing changed since the last run"}` };
+  } catch (err) {
+    suggested = { ...suggested, note: `Couldn't suggest: ${err.message}` };
+  }
+  suggested.busy = false;
+  renderBoard();
+}
+
+async function decide(link, accept) {
+  try {
+    const { links } = await api("POST", "/api/issues/suggestions/decide", { ...link, accept });
+    suggested = { ...suggested, links };
+    if (accept) await loadBacklog(true); // it orders the backlog now
+    renderBoard();
+  } catch (err) {
+    report(err);
+  }
+}
+
+function suggestionRow(link) {
+  const issue = backlog.issues.find((i) => i.key === link.issue);
+  const ref = (key) => (issue ? refText(issue, key) : key);
+  const accept = el("button", { type: "button", className: "action" }, "Accept");
+  accept.onclick = () => decide(link, true);
+  const dismiss = el("button", { type: "button", className: "link-button" }, "Dismiss");
+  dismiss.onclick = () => decide(link, false);
+  return el("div", { className: "row backlog suggestion" },
+    el("div", { className: "row-title" }, `${ref(link.issue)} waits on ${ref(link.blockedBy)}`),
+    el("div", { className: "line" }, link.reason),
+    el("div", { className: "action" }, dismiss, accept));
+}
+
+/** Opens the new-ticket dialog on the issue's repo, with the issue picked: you still read it before Create ticket. */
+async function startFrom(i) {
+  if (![...f.repo.options].some((o) => o.value === i.repo)) return report(new Error(`${repoName(i.repo)} isn't one of the repos you can pick`));
+  if (f.repo.value !== i.repo) {
+    // The new repo's forms first: arriving after the issue, they would replace what it filled in.
+    const loaded = new Promise((done) => f.addEventListener("forms", done, { once: true }));
+    f.repo.value = i.repo;
+    f.repo.dispatchEvent(new Event("change", { bubbles: true }));
+    await loaded;
+  }
+  $("new-open").click();
+  await pickIssue(String(i.number));
+}
+
+/** "#12" in the issue's own repo, "name#12" in another. */
+const refText = (i, key) => (key.startsWith(`${i.github.toLowerCase()}#`) ? key.slice(i.github.length) : key.slice(key.indexOf("/") + 1));
+
+function backlogRow(i, anyBlocked) {
+  const start = el("button", { type: "button", className: "action" }, "Start");
+  start.onclick = () => startFrom(i);
+  const name = el("a", { className: "row-title", href: `https://github.com/${i.github}/issues/${i.number}`, target: "_blank", rel: "noopener noreferrer" }, `#${i.number} ${i.title}`);
+  const deps = i.cycle ? [el("span", { className: "dep cycle", title: "These issues wait on each other, so they can't be ordered" }, "In a dependency cycle")] : [];
+  if (i.ready && anyBlocked) deps.push(el("span", { className: "dep ready" }, "Ready"));
+  for (const b of i.blockers) {
+    const [repo, n] = b.split("#");
+    deps.push(el("a", { className: "dep", href: `https://github.com/${repo}/issues/${n}`, target: "_blank", rel: "noopener noreferrer" }, `Blocked by ${refText(i, b)}`));
+  }
+  return el("div", { className: "row backlog" }, name, el("div", { className: "line" }, ...deps, [repoName(i.repo), ...i.labels].join(" · ")), start);
+}
+
+let suggestionsAsked = false;
+registerSection(({ only }) => {
+  void loadBacklog();
+  if (!suggestionsAsked) (suggestionsAsked = true), void loadSuggestions();
+  const taken = new Set([...state.tickets.values()].filter((t) => t.issue).map((t) => `${t.issue.repo}#${t.issue.number}`));
+  const open = backlog.issues.filter((i) => (!only || i.repo === only) && !taken.has(`${i.github}#${i.number}`));
+  if (!open.length) return null;
+  const toggle = el("button", { type: "button", className: "link", ariaExpanded: String(showBacklog) }, `${open.length} open issue${open.length === 1 ? "" : "s"}`);
+  toggle.onclick = () => {
+    showBacklog = !showBacklog;
+    if (showBacklog) void loadBacklog(true); // closed on GitHub since: gone when it answers
+    renderBoard();
+  };
+  if (!showBacklog) return el("section", { className: "inbox-section", ariaLabel: "Backlog" }, el("h2", {}, "Backlog", toggle));
+  // Suggestions between issues still in the backlog (one closed since drops out).
+  const keys = new Set(backlog.issues.map((i) => i.key));
+  const links = suggested.links.filter((l) => keys.has(l.issue) && keys.has(l.blockedBy));
+  const tools = [];
+  if (suggested.available && backlog.issues.length > 1) {
+    const button = el("button", { type: "button", className: "link-button", disabled: suggested.busy }, suggested.busy ? "Suggesting…" : "Suggest dependencies");
+    button.onclick = suggest;
+    tools.push(button);
+  }
+  if (suggested.note) tools.push(el("span", { className: "suggest-note", role: "status" }, suggested.note));
+  return el("section", { className: "inbox-section", ariaLabel: "Backlog" }, el("h2", {}, "Backlog", toggle), ...(tools.length ? [el("div", { className: "suggest-bar" }, ...tools)] : []),
+    ...(links.length ? [el("div", { role: "group", ariaLabel: "Suggested dependencies" }, ...links.map(suggestionRow))] : []),
+    ...open.map((i) => backlogRow(i, open.some((o) => o.blockers.length))));
+});
