@@ -1,5 +1,6 @@
 import { $, api, el, loadFailed, loading, money, report, stylesheet } from "../core/dom.js";
-import { registerSection, renderBoard } from "../core/board.js";
+import { onRender, renderBoard } from "../core/board.js";
+import { registerScreen } from "../core/screens.js";
 import { registerHead } from "../core/drawer.js";
 import { repoName, state } from "../core/state.js";
 import { orderBacklog } from "./issues/deps.js";
@@ -130,7 +131,6 @@ registerHead((t) => (t.issue ? [el("a", { href: t.issue.url, target: "_blank", r
 // it waits for (deps.js). Read from GitHub when those repos change and each time you open it; nothing is stored or
 // posted until you press Start.
 let backlog = { key: null, loading: false, issues: [] };
-let showBacklog = false;
 let showGraph = false; // the backlog as a dependency graph instead of a list
 
 async function loadBacklog(force = false) {
@@ -235,40 +235,49 @@ function backlogRow(i, anyBlocked) {
   return el("div", { className: "row backlog" }, name, el("div", { className: "line" }, ...deps, [repoName(i.repo), ...i.labels].join(" · ")), start);
 }
 
+// The Backlog screen: Suggest dependencies, the suggestions, then the issues as a list (each with Start) or a graph.
+// Its menu badge: the open issues it shows.
+let openCount = 0;
 let suggestionsAsked = false;
-registerSection(({ only }) => {
+registerScreen({
+  id: "backlog", label: "Backlog", paths: ["M3.5 6.5h13v9.5h-13z", "M5.5 4h9", "M8 10h4"],
+  count: () => openCount,
+  onShow: () => void loadBacklog(true), // closed on GitHub since: gone when it answers
+});
+
+onRender(({ only }) => {
   void loadBacklog();
   if (!suggestionsAsked) (suggestionsAsked = true), void loadSuggestions();
   const taken = new Set([...state.tickets.values()].filter((t) => t.issue).map((t) => `${t.issue.repo}#${t.issue.number}`));
   const open = backlog.issues.filter((i) => (!only || i.repo === only) && !taken.has(`${i.github}#${i.number}`));
-  if (!open.length) return null;
-  const toggle = el("button", { type: "button", className: "link", ariaExpanded: String(showBacklog) }, `${open.length} open issue${open.length === 1 ? "" : "s"}`);
-  toggle.onclick = () => {
-    showBacklog = !showBacklog;
-    if (showBacklog) void loadBacklog(true); // closed on GitHub since: gone when it answers
-    renderBoard();
-  };
-  if (!showBacklog) return el("section", { className: "inbox-section", ariaLabel: "Backlog" }, el("h2", {}, "Backlog", toggle));
+  openCount = open.length;
+  const root = $("backlog");
+  if (backlog.key === null) return root.replaceChildren(loading("Loading issues…"));
+  if (!open.length) return root.replaceChildren(el("p", { className: "calm" }, `No open issues without a ticket in ${only ? repoName(only) : "the repos you have tickets in"}.`));
   // Suggestions between issues still in the backlog (one closed since drops out).
   const keys = new Set(backlog.issues.map((i) => i.key));
   const links = suggested.links.filter((l) => keys.has(l.issue) && keys.has(l.blockedBy));
   const tools = [];
-  if (suggested.available && backlog.issues.length > 1) {
-    const button = el("button", { type: "button", className: "link-button", disabled: suggested.busy }, suggested.busy ? "Suggesting…" : "Suggest dependencies");
-    button.onclick = suggest;
-    tools.push(button);
-  }
   // The graph keeps an issue a ticket came from: what waits on it still waits.
   const multi = new Set(backlog.issues.map((i) => i.github)).size > 1;
   const label = (i) => (multi ? `${i.github.split("/")[1]}#${i.number}` : `#${i.number}`);
   const graph = dependencyGraph(backlog.issues.filter((i) => !only || i.repo === only), { label, taken: (i) => taken.has(`${i.github}#${i.number}`) });
   if (graph) {
-    const view = el("button", { type: "button", className: "link-button" }, showGraph ? "Show list" : "Show graph");
-    view.onclick = () => ((showGraph = !showGraph), renderBoard());
-    tools.unshift(view);
+    const view = (asGraph, text) => {
+      const b = el("button", { type: "button", ariaPressed: String(showGraph === asGraph) }, text);
+      b.onclick = () => ((showGraph = asGraph), renderBoard());
+      return b;
+    };
+    tools.push(el("div", { className: "segmented", role: "group", ariaLabel: "Show the backlog as" }, view(false, "List"), view(true, "Graph")));
+  }
+  if (suggested.available && backlog.issues.length > 1) {
+    const button = el("button", { type: "button", disabled: suggested.busy }, suggested.busy ? "Suggesting…" : "Suggest dependencies");
+    button.onclick = suggest;
+    tools.push(button);
   }
   if (suggested.note) tools.push(el("span", { className: "suggest-note", role: "status" }, suggested.note));
-  return el("section", { className: "inbox-section", ariaLabel: "Backlog" }, el("h2", {}, "Backlog", toggle), ...(tools.length ? [el("div", { className: "suggest-bar" }, ...tools)] : []),
-    ...(links.length ? [el("div", { role: "group", ariaLabel: "Suggested dependencies" }, ...links.map(suggestionRow))] : []),
-    ...(graph && showGraph ? [graph] : open.map((i) => backlogRow(i, open.some((o) => o.blockers.length)))));
+  root.replaceChildren(
+    el("div", { className: "suggest-bar" }, el("h2", {}, `${open.length} open issue${open.length === 1 ? "" : "s"}`), ...tools),
+    ...(links.length ? [el("div", { role: "group", ariaLabel: "Suggested dependencies", className: "backlog-list" }, ...links.map(suggestionRow))] : []),
+    graph && showGraph ? graph : el("div", { className: "backlog-list" }, ...open.map((i) => backlogRow(i, open.some((o) => o.blockers.length)))));
 });

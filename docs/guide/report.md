@@ -10,7 +10,7 @@ Shows where a ticket's time and money went: time in each status, agent working t
 
 ## What you see and do
 
-Choose **Report** in the header. Filter by repository and by creation date (from/to, inclusive). The headline numbers come first (tickets, cost, time, time waiting for you, asks, runs), then charts: where the time went, cost per phase, cost by the day tickets were created, and asks by reason. Below them is the ticket table, with a small bar showing how each ticket's time was split. Each row is a ticket; click it to open it. Tickets still in progress count up to the moment you loaded the screen. Tickets that started before the lab recorded everything are marked "partial data". The numbers are the Debug tab's, so they agree.
+Choose **Report** in the side menu. Filter by repository and by creation date (from/to, inclusive). The headline numbers come first (tickets, cost, time, time waiting for you, asks, runs), then charts: where the time went, cost per phase, cost by the day tickets were created, and asks by reason. Below them is the ticket table, with a small bar showing how each ticket's time was split. Each row is a ticket; click it to open it. Tickets still in progress count up to the moment you loaded the screen. Tickets that started before the lab recorded everything are marked "partial data". The numbers are the Debug tab's, so they agree.
 
 ## Settings
 

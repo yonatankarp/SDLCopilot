@@ -312,7 +312,7 @@ test("accessibility: the board, the dialog, the drawer (Debug too) and the Repor
     expect(await scan("#debug")).toEqual([]);
   }
   await page.locator("#d-close").click();
-  await page.getByRole("button", { name: "Report" }).click();
+  await page.getByRole("navigation", { name: "Screens" }).getByRole("link", { name: "Report" }).click();
   await expect(page.locator("#report .viz-tiles")).toBeVisible();
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
@@ -387,23 +387,27 @@ test("from an issue: the Bug form is filled, the issue hears about it and gets t
 test("the backlog: open issues without a ticket, and Start fills the dialog without starting anything", async ({ page }) => {
   // After the test above: #5 has a ticket, #6 has none.
   await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
+  // The side menu: Backlog counts the open issues it shows, and its screen has the address #backlog.
+  const nav = page.getByRole("navigation", { name: "Screens" });
+  await expect(nav.getByRole("link", { name: "Backlog 1" })).toBeVisible();
   const backlog = page.getByRole("region", { name: "Backlog" });
-  const toggle = backlog.getByRole("button", { name: "1 open issue" });
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(backlog.getByText("#6 Docs: explain mul()")).toBeHidden();
-  await toggle.click();
+  await expect(backlog).toBeHidden();
+  await nav.getByRole("link", { name: /^Backlog/ }).click();
+  await expect(page).toHaveURL(/#backlog$/);
+  await expect(nav.getByRole("link", { name: /^Backlog/ })).toHaveAttribute("aria-current", "page");
+  await expect(backlog.getByRole("heading", { name: "1 open issue" })).toBeVisible();
   await expect(backlog.getByRole("link", { name: "#6 Docs: explain mul()" })).toHaveAttribute("href", "https://github.com/octo/demo/issues/6");
   await expect(backlog).toContainText("demo · docs");
   // #5 has a ticket, so it has no row; it's still open, so #6 still waits on it.
   await expect(backlog.getByRole("link", { name: /^#5 / })).toHaveCount(0);
   await expect(backlog.getByRole("link", { name: "Blocked by #5" })).toHaveAttribute("href", "https://github.com/octo/demo/issues/5");
   // The graph: #6 waits on #5, which a ticket came from; each box links to its issue. Graph again: back to the list.
-  await backlog.getByRole("button", { name: "Show graph" }).click();
+  await backlog.getByRole("button", { name: "Graph" }).click();
   const graph = backlog.getByRole("group", { name: "Dependency graph" });
   await expect(graph.getByRole("link", { name: /^#5 .*: Ticket started$/ })).toHaveAttribute("href", "https://github.com/octo/demo/issues/5");
   await expect(graph.getByRole("link", { name: "#6 Docs: explain mul(): Waits on #5" })).toHaveAttribute("href", "https://github.com/octo/demo/issues/6");
   await expect(backlog.getByRole("button", { name: "Start" })).toHaveCount(0);
-  await backlog.getByRole("button", { name: "Show list" }).click();
+  await backlog.getByRole("button", { name: "List" }).click();
   await expect(graph).toBeHidden();
 
   const comments = ghCalls().filter((c) => c[1] === "comment").length;
@@ -417,12 +421,18 @@ test("the backlog: open issues without a ticket, and Start fills the dialog with
   await expect(dialog).toBeHidden();
   expect(ghCalls().filter((c) => c[1] === "comment").length).toBe(comments);
   await expect(backlog.getByRole("link", { name: "#6 Docs: explain mul()" })).toBeVisible();
+  // A reload stays on the Backlog; Tickets goes back to the board.
+  await page.reload();
+  await expect(backlog.getByRole("link", { name: "#6 Docs: explain mul()" })).toBeVisible();
+  await nav.getByRole("link", { name: /^Tickets/ }).click();
+  await expect(backlog).toBeHidden();
+  await expect(page.locator("#board")).toBeVisible();
 });
 
 test("suggested dependencies: Suggest asks the agent, Accept orders the backlog, a loop is flagged", async ({ page }) => {
   await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
+  await page.getByRole("navigation", { name: "Screens" }).getByRole("link", { name: /^Backlog/ }).click();
   const backlog = page.getByRole("region", { name: "Backlog" });
-  await backlog.getByRole("button", { name: "1 open issue" }).click();
   await backlog.getByRole("button", { name: "Suggest dependencies" }).click();
   await expect(backlog.getByRole("status")).toHaveText(/^1 suggestion · \$0\.01$/);
   const suggestions = backlog.getByRole("group", { name: "Suggested dependencies" });
@@ -442,9 +452,8 @@ test("Start from the backlog while the dialog is on another repo: the issue's te
   await dialog.getByLabel("Repository", { exact: true }).selectOption({ label: "local" });
   await dialog.getByRole("button", { name: "Close" }).click();
   await page.route(/\/api\/intent-forms/, async (route) => (await new Promise((r) => setTimeout(r, 800)), route.continue()));
+  await page.getByRole("navigation", { name: "Screens" }).getByRole("link", { name: /^Backlog/ }).click();
   const backlog = page.getByRole("region", { name: "Backlog" });
-  const toggle = backlog.getByRole("button", { name: "1 open issue" });
-  if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.click();
   await backlog.getByRole("button", { name: "Start" }).click();
   await expect(dialog.getByLabel("Repository", { exact: true })).toHaveValue(/demo$/);
   await expect(dialog.getByText("From #6 Docs: explain mul()")).toBeVisible();
