@@ -33,6 +33,8 @@ npm run e2e    # end-to-end in Chromium: the page's flows with a fake agent,
 npm run check  # type-check
 ```
 
+What each kind of test proves, and what it doesn't: [How it's tested](testing.md).
+
 ## Screenshots
 
 The README's three screenshots are in `docs/images/`. Retake them with:

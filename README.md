@@ -72,6 +72,7 @@ All of them: [configuration reference](docs/guide/configuration.md).
 ## Documentation
 
 - [How SDLCopilot works](docs/architecture.md): the pipeline and its safety boundaries
+- [How it's tested](docs/testing.md): evals on held-out tasks, deterministic tests with fake models, and a run on the real Agent SDK
 - [User guide](docs/guide/README.md)
 - [Upgrading from Agentic SDLC Lab](docs/guide/upgrading.md)
 - [Developer docs](docs/development.md)

@@ -17,6 +17,13 @@ const OLD = [["agentic", "sdlc", "lab"].join("-"), ["agentic", "sdlc", "lab"].jo
 const OLD_TITLE = ["Upgrading from Agentic", "SDLC Lab"].join(" ");
 
 const mermaid = (text: string) => [...text.matchAll(/```mermaid\n([\s\S]*?)\n```/g)].map((m) => m[1]);
+const sectionOf = (text: string, head: string) => {
+  const i = text.indexOf(`\n## ${head}\n`);
+  assert.ok(i >= 0, head);
+  const rest = text.slice(i + head.length + 5);
+  const end = rest.indexOf("\n## ");
+  return end < 0 ? rest : rest.slice(0, end);
+};
 // No forced theme, and every class sets its own text colour, so the diagram reads in GitHub's light and dark modes.
 function assertMermaidThemeSafe(block: string) {
   assert.ok(!block.includes("%%{init"));
@@ -112,11 +119,47 @@ test("README: sections in order, badges, screenshots, no developer content", () 
   assert.ok(!readme.includes("board.png"));
   assert.ok(!fs.existsSync(path.join(root, "docs/images/board.png")));
   for (const s of ["npm test", "npm run e2e", "npm run check", "| Step |", "src/core/"]) assert.ok(!readme.includes(s), s);
-  for (const l of ["docs/guide/README.md", "docs/development.md", "docs/design-notes/README.md", "docs/architecture.md"]) assert.ok(readme.includes(`](${l})`), l);
+  for (const l of ["docs/guide/README.md", "docs/development.md", "docs/design-notes/README.md", "docs/architecture.md", "docs/testing.md"]) assert.ok(readme.includes(`](${l})`), l);
+  assert.match(readme, /^- \[[^\]]+\]\(docs\/testing\.md\): \S/m);
   const blocks = mermaid(readme);
   assert.equal(blocks.length, 1);
   assert.ok(readme.indexOf("```mermaid") < readme.indexOf("## Requirements"));
   assertMermaidThemeSafe(blocks[0]);
+});
+
+test("testing doc: four layers in order, what each catches and misses, #51 and links", () => {
+  const t = read("docs/testing.md");
+  assert.equal(t.split("\n")[0], "# How it's tested");
+  const heads = ["Evals", "Deterministic tests", "Real-SDK e2e", "Screenshot pipeline"];
+  let last = -1;
+  for (const h of heads) {
+    const i = t.indexOf(`\n## ${h}\n`);
+    assert.ok(i > last, h);
+    last = i;
+    const s = sectionOf(t, h);
+    assert.ok(s.includes("**Catches:**"), h);
+    assert.ok(s.includes("**Doesn't catch:**"), h);
+  }
+  const has = (head: string, strs: string[]) => { const s = sectionOf(t, head); for (const x of strs) assert.ok(s.includes(x), `${head}: ${x}`); };
+  has("Evals", ["npm run eval", "by hand", "real API calls", "5 tasks", "build phase", "not part of `npm test` or CI",
+    "](https://github.com/yonatankarp/SDLCopilot/issues/51)", "prompt-regression gate", "](guide/evals.md)"]);
+  has("Deterministic tests", ["npm test", "npm run e2e", "every pull request", "no API calls", "model quality"]);
+  has("Real-SDK e2e", ["only the model is faked", "tool calls", "sandbox", "permission"]);
+  has("Screenshot pipeline", ["npm run screenshots", "not a visual regression test"]);
+  assert.ok(t.includes("](development.md)"));
+});
+
+test("eval guide: task layout, adding a task, results and cost", () => {
+  const t = read("docs/guide/evals.md");
+  for (const h of ["What it does", "When it happens", "What you see and do", "Settings"]) assert.ok(t.includes(`\n## ${h}\n`), h);
+  const has = (head: string, strs: string[]) => { const s = sectionOf(t, head); for (const x of strs) assert.ok(s.includes(x), `${head}: ${x}`); };
+  has("How a task is built", ["evals/tasks/", "repo/", "hidden/", "task.json", "`title`", "`request`", "`plan`", "`done`", "exited 0"]);
+  has("Adding a task", ["fail before", "--tasks"]);
+  for (const s of ["--budget", "--run-budget", "`skipped`"]) assert.ok(t.includes(s), s);
+  has("Reading the results", ["evals/results/", "`status`", "`passed`", "`costUsd`", "`turns`", "`seconds`", "`output`"]);
+  has("Cost", ["real API calls"]);
+  assert.match(sectionOf(t, "Cost"), /\$0\.\d/);
+  assert.ok(t.includes("](../testing.md)"));
 });
 
 test("architecture doc: pipeline diagram and one paragraph per problem, each linked to a design note", () => {
