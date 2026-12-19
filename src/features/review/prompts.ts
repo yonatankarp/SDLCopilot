@@ -149,7 +149,8 @@ export function followUp(prev: Finding[], ups: FollowUp[] | undefined, rows: Row
   for (const p of prev) {
     if (seen.has(p.title)) continue;
     seen.add(p.title);
-    const u = (ups ?? []).find((x) => x.title === p.title);
+    // The prompt lists a finding as "title (file)", and reviewers copy the suffix too.
+    const u = (ups ?? []).find((x) => x.title === p.title || (p.file !== "" && x.title === `${p.title} (${p.file})`));
     const reason = u?.reason ?? "";
     const rec = (status: FollowedUp["status"], severity: Finding["severity"], why: string, kept = false) =>
       previous.push({ title: p.title, status, was: p.severity, severity, reason: why, kept });
