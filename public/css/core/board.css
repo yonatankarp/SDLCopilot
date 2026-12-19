@@ -30,6 +30,7 @@ body:has(#drawer:not([hidden])) :is(#nav h1, .nav-label) { display: none; }
 body:has(#drawer:not([hidden])) .nav-count { position: absolute; top: 0; right: -2px; min-width: 16px; padding: 0 4px; font-size: 10px; }
 /* The report has its own repo picker. */
 body[data-screen="report"] #repo-filter { display: none; }
+#repo-filter .filter-count { margin-left: 6px; padding: 0 6px; border-radius: var(--r-pill); background: var(--fill); color: var(--label-2); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 header > * { flex-shrink: 0; white-space: nowrap; }
 /* With a ticket open the toolbar is narrow: the spend line gives way, the buttons keep one line. */
 header #today { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-right: auto; }

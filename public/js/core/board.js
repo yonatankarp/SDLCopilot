@@ -1,7 +1,7 @@
 import { $, api, costSpan, el, money, report } from "./dom.js";
 import { select } from "./drawer.js";
 import { updateTitle } from "./notify.js";
-import { registerScreen, renderNav } from "./screens.js";
+import { current as currentScreen, registerScreen, renderNav } from "./screens.js";
 import { repoName, state, status } from "./state.js";
 
 /** The status table's label, in its colour. */
@@ -27,7 +27,7 @@ export const onRender = (render) => renders.push(render);
 
 registerScreen({
   id: "tickets", section: "board", label: "Tickets", paths: ["M4 5.5h12", "M4 10h12", "M4 14.5h8"], tone: "attention",
-  count: () => [...state.tickets.values()].filter((t) => sectionOf(t) === "needs").length,
+  count: (repo) => [...state.tickets.values()].filter((t) => (!repo || t.repo === repo) && sectionOf(t) === "needs").length,
 });
 
 let showAll = false;
@@ -52,8 +52,13 @@ function renderHeader() {
   const all = [...state.tickets.values()];
   const current = filterRepo();
   const repos = [...new Set(all.map((t) => t.repo))].sort((a, b) => repoName(a).localeCompare(repoName(b)));
+  // Each repo's number for the screen on show (Tickets: waiting on you; Backlog: open issues), so a filter can't hide work.
+  const screen = currentScreen();
   const segment = (repo, label) => {
-    const b = el("button", { type: "button", title: repo || "All repositories", ariaPressed: String(repo === current) }, label);
+    const n = screen.count(repo);
+    // The number is the tooltip's too (a description, not part of the button's name).
+    const b = el("button", { type: "button", title: `${repo || "All repositories"}${n ? ` · ${n} ${screen.label}` : ""}`, ariaPressed: String(repo === current) },
+      label, ...(n ? [el("span", { className: "filter-count", ariaHidden: "true" }, String(n))] : []));
     b.onclick = () => {
       localStorage.setItem("repo-filter", repo);
       renderBoard();
