@@ -1,11 +1,16 @@
 # The lab claims to run on macOS, Linux and Windows. This is where that claim is checked:
 # type-check and the whole test suite, including the real check sandbox, on each.
+# Pull requests and pushes run Linux only: GitHub's macOS runners sometimes never start, and a job left waiting
+# 15 minutes is cancelled, which turned runs red with nothing wrong. All three run nightly (and on demand).
 name: test
 
 on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -21,7 +26,7 @@ jobs:
       matrix:
         # ubuntu-24.04, not -latest: on the 26.04 image bubblewrap's nested user namespace gets no
         # capabilities even with the sysctl below. 24.04 is what the sandbox runtime's own CI uses.
-        os: [ubuntu-24.04, macos-latest, windows-latest]
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-24.04","macos-latest","windows-latest"]' || '["ubuntu-24.04"]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7

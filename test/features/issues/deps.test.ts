@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { Gh } from "../../../src/core/git.ts";
 import { bodyBlockers, listIssues } from "../../../src/features/issues/github.ts";
 // @ts-expect-error: the page's plain JS module, no types
-import { orderBacklog } from "../../../public/js/features/issues/deps.js";
+import { graphLayout, orderBacklog } from "../../../public/js/features/issues/deps.js";
 
 test("a body's blockers: 'depends on' and 'blocked by', lists, other repos; nothing else", () => {
   assert.deepEqual(bodyBlockers("o/r", "Depends on #12.\nAlso blocked by x/y#3, #4 and #5 & #6"), ["o/r#12", "x/y#3", "o/r#4", "o/r#5", "o/r#6"]);
@@ -46,4 +46,14 @@ test("a cycle is flagged on its issues, goes last with what waits on it, and doe
 test("repo names match whatever their case", () => {
   const out = orderBacklog([{ ...issue(2), blockedBy: ["O/R#1"] }, { ...issue(1), key: "O/r#1" }]);
   assert.deepEqual(out.map((i: any) => [i.key, i.blockers]), [["o/r#1", []], ["o/r#2", ["o/r#1"]]]);
+});
+
+test("graph: only linked issues, a column per depth, a cycle and what waits on it in a last column", () => {
+  const g = graphLayout(orderBacklog([issue(1), issue(2, [1]), issue(3, [2, 1]), issue(4), issue(5, [6]), issue(6, [5]), issue(7, [5])]));
+  const at = Object.fromEntries(g.nodes.map((n: { key: string; col: number; row: number }) => [keys([n])[0], [n.col, n.row]]));
+  assert.deepEqual(at, { 1: [0, 0], 2: [1, 0], 3: [2, 0], 5: [3, 0], 6: [3, 1], 7: [3, 2] });
+  assert.equal(g.cols, 4);
+  assert.equal(g.rows, 3);
+  assert.deepEqual(g.edges.filter((e: { to: string }) => e.to === "o/r#3"), [{ from: "o/r#2", to: "o/r#3" }, { from: "o/r#1", to: "o/r#3" }]);
+  assert.deepEqual(graphLayout(orderBacklog([issue(1), issue(2)])), { nodes: [], edges: [], cols: 0, rows: 0 });
 });
