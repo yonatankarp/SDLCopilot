@@ -66,20 +66,37 @@ test("package.json is named sdlcopilot", () => {
   assert.equal(JSON.parse(read("package.json")).name, "sdlcopilot");
 });
 
+test("LICENSE is MIT and package metadata declares it", () => {
+  const license = read("LICENSE");
+  assert.ok(license.trim().length > 0);
+  assert.equal(license.split("\n")[0], "MIT License");
+  assert.ok(license.includes("Copyright (c) 2026 Yonatan Karp-Rudin"));
+  assert.ok(license.includes("Permission is hereby granted, free of charge"));
+  assert.ok(license.includes("THE SOFTWARE IS PROVIDED \"AS IS\""));
+  const pkg = JSON.parse(read("package.json"));
+  assert.equal(pkg.license, "MIT");
+  assert.equal(pkg.private, true);
+  assert.equal(JSON.parse(read("package-lock.json")).packages[""].license, "MIT");
+});
+
 test("README: sections in order, badges, screenshots, no developer content", () => {
   const readme = read("README.md");
   const lines = readme.split("\n");
   assert.equal(lines[0], "# SDLCopilot");
   assert.deepEqual(lines.filter((l) => l.startsWith("## ")).map((l) => l.slice(3)),
     ["Requirements", "Install and first start", "Your first ticket", "Common settings", "Documentation"]);
-  for (const url of [
+  const badges = [
     "https://github.com/yonatankarp/sdlcopilot/actions/workflows/test.yml/badge.svg?branch=main",
     "https://img.shields.io/badge/node-24%2B-339933?logo=node.js&logoColor=white",
     "https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows%20%28alpha%29-lightgrey",
     "https://img.shields.io/badge/built%20with-Claude%20Agent%20SDK-D97757",
     "https://img.shields.io/badge/license-MIT-blue",
-  ]) assert.ok(readme.includes(url), url);
+  ];
+  for (const url of badges) assert.ok(readme.includes(url), url);
   assert.ok(readme.includes("[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)"), "license badge links to LICENSE");
+  const badgeLine = lines[2];
+  const idx = badges.map((u) => badgeLine.indexOf(u));
+  assert.ok(idx.every((v, i) => v >= 0 && (i === 0 || v > idx[i - 1])), "badges on one line, license last");
   assert.ok(!/img\.shields\.io\/(npm|github\/license|codecov|coveralls)/.test(readme));
   for (const n of ["new-ticket.png", "approval.png", "review-ship.png"]) {
     assert.match(readme, new RegExp(`!\\[[^\\]]+\\]\\(docs/images/${n.replace(".", "\\.")}\\)`), n);
