@@ -1,0 +1,37 @@
+// The backlog's order, from the issues' dependencies. Plain data in, plain data out, so a test can run it.
+
+/**
+ * Orders issues ({ key: "owner/name#n", blockedBy: [key], labels, createdAt }) so each comes after the issues it waits
+ * for. Among the issues free to go next: the one that unblocks the most, then a bug, then the oldest.
+ * Returns each issue with blockers (the open issues it waits for, from this list), ready (none), and cycle (it's in a
+ * loop of issues waiting on each other). Those can't be ordered, nor what waits on them: they go last.
+ * shortcut: a blocker outside the list (closed, another repo the lab doesn't offer, or past the 100 newest open issues
+ * of its repo) is ignored; fetch blockers by number if that turns out to hide real ones.
+ */
+export function orderBacklog(list) {
+  // GitHub names repos case-insensitively, and a remote URL may not use GitHub's case.
+  const issues = list.map((i) => ({ ...i, key: i.key.toLowerCase(), blockedBy: i.blockedBy.map((b) => b.toLowerCase()) }));
+  const byKey = new Map(issues.map((i) => [i.key, i]));
+  const blockers = new Map(issues.map((i) => [i.key, [...new Set(i.blockedBy)].filter((b) => b !== i.key && byKey.has(b))]));
+  const dependents = new Map(issues.map((i) => [i.key, []]));
+  for (const [key, bs] of blockers) for (const b of bs) dependents.get(b).push(key);
+  const bug = (i) => i.labels.some((l) => /bug/i.test(l));
+  const first = (a, b) => dependents.get(b.key).length - dependents.get(a.key).length || bug(b) - bug(a) || a.createdAt.localeCompare(b.createdAt);
+  const waiting = new Map([...blockers].map(([k, bs]) => [k, bs.length]));
+  const free = issues.filter((i) => !waiting.get(i.key));
+  const out = [];
+  while (free.length) {
+    free.sort(first);
+    const next = free.shift();
+    out.push(next);
+    for (const d of dependents.get(next.key)) if (waiting.set(d, waiting.get(d) - 1).get(d) === 0) free.push(byKey.get(d));
+  }
+  const placed = new Set(out.map((i) => i.key));
+  const inCycle = (key) => { // it waits, through its blockers, on itself
+    const seen = new Set();
+    const walk = (k) => blockers.get(k).some((b) => b === key || (!seen.has(b) && seen.add(b) && walk(b)));
+    return walk(key);
+  };
+  const rest = issues.filter((i) => !placed.has(i.key)).sort(first);
+  return [...out, ...rest].map((i) => ({ ...i, blockers: blockers.get(i.key), ready: !blockers.get(i.key).length, cycle: !placed.has(i.key) && inCycle(i.key) }));
+}

@@ -33,7 +33,7 @@ import { shipping } from "./features/ship/index.ts";
 import { ticketForms } from "./features/tickets/feature.ts";
 import { openTicket, tickets } from "./features/tickets/index.ts";
 import { repoPicker } from "./features/tickets/repo-routes.ts";
-import { baseRef, listRepos, repoRoots, resolveRepo, type RepoSettings } from "./features/tickets/repos.ts";
+import { baseRef, listRepos, repoRoots, resolveRepo, ticketBaseRef, type RepoSettings } from "./features/tickets/repos.ts";
 import { hasApiToken, isAllowedRequest, loadOrCreateTokenHash, openInBrowser, tokenLink } from "./core/web/guard.ts";
 import type { Gh } from "./core/git.ts";
 import { assertGitRepo, baseCommit, reviewDiff } from "./core/worktree.ts";
@@ -115,7 +115,9 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
   const maxParallel = Number(env.MAX_PARALLEL ?? 3);
   if (!Number.isInteger(maxParallel) || maxParallel < 1) throw new Error(`MAX_PARALLEL must be a whole number of 1 or more, not "${env.MAX_PARALLEL}"`);
   /** A ticket's change since it started, without the audit trail: what the reviewer reads, ships and the diff view shows. */
-  const changeOf = (t: Ticket) => reviewDiff(t.repo, t.worktree, baseRef(t.repo, repos), undefined, [ARTIFACTS_ROOT]);
+  // The branch it started from is ship's column, read through the lab (set below, before any ticket runs).
+  const baseOf = (t: Ticket) => ticketBaseRef(t.repo, repos, (lab.view(t).baseBranch as string | null | undefined) ?? null);
+  const changeOf = (t: Ticket) => reviewDiff(t.repo, t.worktree, baseOf(t), undefined, [ARTIFACTS_ROOT]);
 
   const ciWatchMin = Number(env.MAIN_CI_WATCH_MIN ?? 120);
   if (!Number.isFinite(ciWatchMin) || ciWatchMin <= 0) throw new Error("MAIN_CI_WATCH_MIN must be a positive number of minutes");
@@ -138,7 +140,7 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
     env, // TIER_<PHASE>, MODEL_STRONG/BALANCED/FAST; a typo stops the server here
     features: [
       // The repo's CLAUDE.md and skills, read at the commit the ticket started from.
-      context({ baseOf: (t) => baseCommit(t.repo, t.worktree, baseRef(t.repo, repos)), dir: path.join(dataDir, "context") }),
+      context({ baseOf: (t) => baseCommit(t.repo, t.worktree, baseOf(t)), dir: path.join(dataDir, "context") }),
       gates(),
       checks({
         // Fails closed: no sandbox for this OS (or its dependencies missing) and the server doesn't start.
@@ -162,7 +164,7 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
       // The intent forms, for other features (issues fills one in from an issue form).
       ticketForms(repos),
       // Tickets from GitHub issues you pick; only for the repos the lab offers.
-      issues({ gh, allowed: (repo) => { try { return !!resolveRepo(repo, repos); } catch { return false; } } }),
+      issues({ gh, query, allowed: (repo) => { try { return !!resolveRepo(repo, repos); } catch { return false; } } }),
       debug(),
       report(),
     ],

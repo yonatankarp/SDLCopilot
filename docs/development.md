@@ -35,13 +35,27 @@ npm run check  # type-check
 
 ## Screenshots
 
-The README's four screenshots are in `docs/images/`. Retake them with:
+The README's three screenshots are in `docs/images/`. Retake them with:
 
 ```bash
 npm run screenshots
 ```
 
 It starts the e2e server with its fake agent and a demo repo in a temp data folder: no API calls, no GitHub, nothing of yours is read or changed. It overwrites `docs/images/*.png`. Rerun it, and commit the images, whenever the board, the new-ticket dialog, the drawer or the diff view changes.
+
+## Demo video
+
+The README's demo walkthrough is `docs/images/demo.gif`, an animated GIF because GitHub plays no video kept in a repo. Retake it with:
+
+```bash
+npm run demo
+```
+
+It needs ffmpeg with ffprobe on your PATH (`brew install ffmpeg` or `sudo apt install ffmpeg`) and the Playwright Chromium (`npx playwright install chromium`). It stops before recording if ffmpeg is missing.
+
+It records six steps from the e2e server's fake agent and fake `gh`: a new ticket, the spec approved at the gate, the plan check passing and builds starting with no plan approval (two or more tickets building at once), checks and review with a pull request opening, a CI failure the agent fixes, and the merge. No API calls, no GitHub, and nothing of yours is read or changed. The recording also fails if a token link or your home-folder path shows on screen.
+
+Idle waits are sped up so the demo stays within 2:00 and the GIF under 10 MB. If a step doesn't show, or the result is too long or too big, the command fails and leaves `docs/images` unchanged. Retake it, and commit the GIF, after UI changes to any screen it shows. `npm run screenshots` does not retake it.
 
 ## Design notes
 

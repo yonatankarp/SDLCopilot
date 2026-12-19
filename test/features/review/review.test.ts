@@ -169,6 +169,12 @@ test("followUp: severity keeps unless a reason is given; silence keeps it open",
   assert.ok(silent.previous.every((p) => p.status === "not followed up"));
 });
 
+test("followUp: a title copied with the prompt's file suffix still matches", () => {
+  const out = followUp([F("A")], [{ title: "A (a.ts)", status: "fixed", severity: "blocking", reason: "" }], []);
+  assert.deepEqual(out.carried, []);
+  assert.equal(out.previous[0].status, "fixed");
+});
+
 test("judge: a planned test that is missing blocks even when reported or followed up as a suggestion, and a previous finding appears once", () => {
   const tests = [{ id: "T1", status: "missing" as const, evidence: "none" }];
   const a = judge(undefined, { summary: "s", findings: [F("T1 is missing", "suggestion")], tests });

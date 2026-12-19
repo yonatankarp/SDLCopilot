@@ -4,12 +4,14 @@
 
 A local kanban board where Claude agents take each ticket through intent → spec → plan → build → checks → review → ship. You approve at the gates: the spec, the plan, and anything the agent asks to run.
 
-![The board: tickets in Needs you and In review columns with status pills](docs/images/board.png)
+![Demo walkthrough: a new ticket, its spec approved at the gate, parallel builds, a pull request, a CI failure the agent fixes, and the merge](docs/images/demo.gif)
 
 ```mermaid
-flowchart LR
-  intent["Intent"] --> spec["Spec"] --> specGate{{"You approve the spec"}} --> plan["Plan"] --> planCheck{"Plan check"} --> build["Build in its own worktree"] --> checks["Checks in a sandbox"] --> review["Fresh-context review"] --> pr["Pull request"] --> merge["Merge"]
-  planCheck -.->|plan misses a criterion| planGate{{"You approve the plan"}} -.-> build
+flowchart TD
+  intent["Intent"] --> spec["Spec"] --> specGate{{"You approve<br/>the spec"}} --> plan["Plan"] --> planCheck{"Plan check"}
+  planCheck --> build["Build in its<br/>own worktree"]
+  planCheck -.->|misses a criterion| planGate{{"You approve<br/>the plan"}} -.-> build
+  build --> checks["Checks in<br/>a sandbox"] --> review["Fresh-context<br/>review"] --> pr["Pull request"] --> merge["Merge"]
   checks -.->|failures| build
   review -.->|blocking findings| build
   pr -.->|failed CI or review comments| build
