@@ -4,7 +4,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { REVIEW_TOOLS } from "../../../src/features/review/index.ts";
-import { followUp, judge, renderReview, REVIEW_SCHEMA, reviewPrompt, rowFindings, type Finding } from "../../../src/features/review/prompts.ts";
+import { followUp, judge, renderReview, REVIEW_SCHEMA, reviewFixPrompt, reviewPrompt, rowFindings, type Finding } from "../../../src/features/review/prompts.ts";
+import { fixPrompt } from "../../../src/features/checks/prompts.ts";
+import type { CheckResult } from "../../../src/features/checks/sandbox.ts";
+import { securityFixPrompt, type SecurityFinding } from "../../../src/features/security/prompts.ts";
 import { PASS, setup, msg, result, isReview, verdict, BLOCKING, SUGGESTION } from "../../lab.ts";
 
 test("a passing build is reviewed in a new session, read-only, on the review tier; no blocking findings: done", async () => {
@@ -309,4 +312,13 @@ test("the review fix keeps securityRound in counters", async () => {
   const out = { summary: "s", findings: [BLOCKING], security: { relevant: false, reason: "" } };
   await f.phases![0].onSuccess!(run, { structured_output: out, total_cost_usd: 0, num_turns: 1 } as any);
   assert.deepEqual(enqueued[1].counters, { securityRound: 1, reviewRound: 1 });
+});
+
+test("every fix prompt has the run check a blocker again before listing it under Needs you", () => {
+  const prompts = {
+    review: reviewFixPrompt([{ severity: "blocking", title: "t", file: "f", detail: "d" }]),
+    checks: fixPrompt("npm test", { exitCode: 1, timedOut: false, output: "x" } as CheckResult),
+    security: securityFixPrompt([{ title: "t", file: "f", line: 1, exploit: "e", fix: "x" } as SecurityFinding]),
+  };
+  for (const [name, p] of Object.entries(prompts)) assert.match(p, /Check each item again in this run before you list it/, name);
 });
