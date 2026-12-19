@@ -264,12 +264,15 @@ function backlogRow(i, anyBlocked) {
 }
 
 // The Backlog screen: Suggest dependencies, the suggestions, then the issues as a list (each with Start) or a graph.
-// Its menu badge: the open issues it shows.
-let openCount = 0;
+// Its count: the open issues without a ticket, in one repo or ("") all of them.
+function openIssues(only) {
+  const taken = new Set([...state.tickets.values()].filter((t) => t.issue).map((t) => `${t.issue.repo}#${t.issue.number}`));
+  return backlog.issues.filter((i) => (!only || i.repo === only) && !taken.has(`${i.github}#${i.number}`));
+}
 let suggestionsAsked = false;
 registerScreen({
   id: "backlog", label: "Backlog", paths: ["M3.5 6.5h13v9.5h-13z", "M5.5 4h9", "M8 10h4"],
-  count: () => openCount,
+  count: (repo) => openIssues(repo).length,
   onShow: () => void loadBacklog(true), // closed on GitHub since: gone when it answers
 });
 
@@ -277,8 +280,7 @@ onRender(({ only }) => {
   void loadBacklog();
   if (!suggestionsAsked) (suggestionsAsked = true), void loadSuggestions();
   const taken = new Set([...state.tickets.values()].filter((t) => t.issue).map((t) => `${t.issue.repo}#${t.issue.number}`));
-  const open = backlog.issues.filter((i) => (!only || i.repo === only) && !taken.has(`${i.github}#${i.number}`));
-  openCount = open.length;
+  const open = openIssues(only);
   const root = $("backlog");
   if (backlog.key === null) return root.replaceChildren(loading("Loading issues…"));
   if (!open.length) return root.replaceChildren(el("p", { className: "calm" }, `No open issues without a ticket in ${only ? repoName(only) : "the repos you have tickets in"}.`));
