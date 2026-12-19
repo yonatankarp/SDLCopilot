@@ -222,7 +222,7 @@ export function createCaptureRunner(opts: { dataDir: string; allowedDomains: str
       CI: "true",
       PLAYWRIGHT_BROWSERS_PATH: browsersDir(home, platform),
     };
-    for (const k of [...envKeep, "ANDROID_HOME", "ANDROID_SDK_ROOT"]) if (process.env[k] !== undefined) env[k] = process.env[k]!;
+    for (const k of envKeep) if (process.env[k] !== undefined) env[k] = process.env[k]!;
     if (surface.kind === "android") env.ANDROID_AVD_HOME = path.join(androidHome, "avd");
     const sdk = process.env.ANDROID_HOME ?? process.env.ANDROID_SDK_ROOT;
     const paths: SandboxPaths = {

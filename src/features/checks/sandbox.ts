@@ -30,11 +30,13 @@ export interface SandboxPaths {
 
 const MAX_OUTPUT = 64_000;
 // Only these reach the check. Everything else (API keys, tokens in your shell env) stays out.
-// SDKMAN_*: where toolchains live (Gradle finds a project's JDK there). The last lines: what Windows programs need.
+// SDKMAN_*: where toolchains live (Gradle finds a project's JDK there). ANDROID_*: the Android SDK, for Android
+// Gradle builds. The last lines: what Windows programs need.
 // LOCALAPPDATA and ProgramData are for the runtime's Windows helper (srt-win), which keeps its write-grant records
 // there; it gives the check the sandbox account's own LOCALAPPDATA, so yours never reaches it.
 export const ENV_KEEP = [
   "PATH", "USER", "LOGNAME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "JAVA_HOME", "SDKMAN_DIR", "SDKMAN_CANDIDATES_DIR",
+  "ANDROID_HOME", "ANDROID_SDK_ROOT",
   "SystemRoot", "SystemDrive", "windir", "ComSpec", "PATHEXT", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
   "LOCALAPPDATA", "ProgramData",
 ];
@@ -247,10 +249,11 @@ export async function createCheckRunner(opts: { dataDir: string; allowedDomains:
   };
   for (const k of ENV_KEEP) if (process.env[k] !== undefined) env[k] = process.env[k]!;
   writeGradleProxyAuth(env.GRADLE_USER_HOME);
+  const sdk = env.ANDROID_HOME ?? env.ANDROID_SDK_ROOT; // usually ~/Library/Android/sdk: in your home, so denied unless named
   const paths = {
     denied: [home, dataDir], // the data folder holds lab.db, the token hash and other tickets' worktrees
     checkHome,
-    readable: toolchainDirs(process.env, home),
+    readable: [...toolchainDirs(process.env, home), ...(sdk ? [sdk] : [])],
     // This process's own temp folder (on macOS not all of /private/var/folders: other apps' caches live there).
     tmp: [...new Set([realpathOr(os.tmpdir()), ...(fs.existsSync("/tmp") ? [realpathOr("/tmp")] : [])])],
   };
