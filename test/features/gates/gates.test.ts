@@ -340,6 +340,7 @@ test("plan output stores the task list and plan.md shows it; the check prompt li
   const p = planCheckPrompt("spec", "", "plan", "full", tasks);
   assert.match(p, /<tasks>/);
   assert.match(p, /no item lists/);
+  assert.match(p, /every step that acts outside the worktree: pushing a branch/, "a push or CI dispatch is held for the person before the build");
   assert.ok(!planCheckPrompt("spec", "", "plan", "full", tasks.slice(0, 2)).includes("<tasks>"), "fewer than three items: no list checks");
   assert.equal(prompts.length, 1);
 });

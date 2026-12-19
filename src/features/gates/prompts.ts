@@ -261,7 +261,7 @@ export function planCheckPrompt(spec: string, note: string, plan: string, checkC
 
 Go through every acceptance criterion in the spec (AC1, AC2, ...). A criterion is covered when the plan changes what it needs (files, functions) and names a test or check that would fail without the change. Read the code the plan names where you need to: a file, function or test it relies on that doesn't exist, or works differently than the plan assumes, is a problem.
 
-Also report as problems: the plan contradicts the spec or does something it rules out (non-goals), leaves out a requirement, drops or weakens an existing test, or its check command wouldn't run the repository's tests (the build is judged by it). Don't report style, or choices the spec leaves open: those are the plan's to make.
+Also report as problems: the plan contradicts the spec or does something it rules out (non-goals), leaves out a requirement, drops or weakens an existing test, or its check command wouldn't run the repository's tests (the build is judged by it). Report as a problem, naming the step, every step that acts outside the worktree: pushing a branch, opening a pull request, dispatching or re-running CI, posting on an issue. The build can't do those without the person and stops there, so the person approves them now or the plan drops them. Don't report style, or choices the spec leaves open: those are the plan's to make.
 
 <spec>
 ${spec}
