@@ -86,7 +86,7 @@ test("head runs in the ticket's worktree; base in a detached worktree that is re
   assert.equal(r.runs[0].timeoutMs, 60_000);
   assert.ok(r.runs[0].writable!.length >= 1);
   await r.runCapture(ticket, r.req(surface("web")), "base", signal());
-  assert.match(r.runs[1].cwd, /visual\/t-1\/base-abcdef123456$/);
+  assert.match(r.runs[1].cwd, /visual[\\/]t-1[\\/]base-abcdef123456$/);
   const add = r.gits.find((g) => g[1] === "add")!;
   assert.deepEqual([add[0], add[1], add[2]], ["worktree", "add", "--detach"]);
   assert.equal(add[4], "abcdef1234567890");
