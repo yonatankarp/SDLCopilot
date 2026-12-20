@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { ciPlanOutput, renderCiOnly } from "../../../src/features/checks/ci.ts";
 import { planCheckPrompt } from "../../../src/features/gates/prompts.ts";
-import { PLAN_TOOLS, renderDoc } from "../../../src/features/gates/index.ts";
+import { EXPLAIN_NOTE, PLAN_TOOLS, renderDoc } from "../../../src/features/gates/index.ts";
 import { openStore, type Item, type Ticket } from "../../../src/core/store.ts";
 import { createTicket, makeLab, MODELS, PASS, setup, msg, result, PLAN, planCheck, planResult, SPEC, specResult, verdict } from "../../lab.ts";
 
@@ -176,6 +176,7 @@ test("spec first: spec → changes → approved spec → plan (same session) →
   let review = statusIs("spec_review");
   runner.enqueue("t-1", "spec it");
   await review;
+  assert.ok(String(calls[0].systemPrompt).includes(EXPLAIN_NOTE), "you approve its calls: it says why before each");
   assert.deepEqual(calls[0].tools, PLAN_TOOLS, "the spec run is read-only");
   assert.deepEqual(Object.keys((calls[0].outputFormat as any).schema.properties), ["spec"]);
   assert.equal(runner.reviewPlan("t-1", true, ""), false, "no plan to approve yet");

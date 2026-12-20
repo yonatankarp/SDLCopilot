@@ -373,3 +373,32 @@ test("the plan's weekly window: the last run's 7-day rate_limit_event; other win
   const w = runner.weekly()!;
   assert.deepEqual({ used: w.used, resetsAt: w.resetsAt }, { used: 0.19, resetsAt: 1798131600_000 });
 });
+
+test("a request carries the agent's words before the call as its reason, whether they reach the loop before or after it asks", async () => {
+  const edit = { file_path: "/w/a.ts", old_string: "a", new_string: "b" };
+  const { store, runner, statusIs, nextRequest } = setup(async function* (options) {
+    yield msg({ type: "assistant", message: { content: [{ type: "text", text: "Rename a to b: the spec calls it b." }, { type: "tool_use", id: "tu-1", name: "Edit", input: edit }] }, session_id: "s" });
+    await options.canUseTool!("Edit", edit, { signal: options.abortController!.signal, toolUseID: "tu-1" } as any);
+    yield msg({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "tu-1", content: "ok" }] }, session_id: "s" });
+    // The SDK may ask before the loop sees the message: the reason is added to the waiting request.
+    const asked = options.canUseTool!("Bash", { command: "npm test" }, { signal: options.abortController!.signal, toolUseID: "tu-2" } as any);
+    yield msg({ type: "assistant", message: { content: [{ type: "text", text: "Run the tests to check the rename." }, { type: "tool_use", id: "tu-2", name: "Bash", input: { command: "npm test" } }] }, session_id: "s" });
+    await asked;
+    // No words since the last result: no reason, not a stale one.
+    await options.canUseTool!("Bash", { command: "ls" }, { signal: options.abortController!.signal, toolUseID: "tu-3" } as any);
+    yield result(0.01);
+  });
+  const done = statusIs("done");
+  runner.enqueue("t-1", "p");
+  for (let i = 0; i < 3; i++) {
+    const req = await nextRequest();
+    if (i === 1) await new Promise((r) => setTimeout(r, 10)); // let the message arrive while it waits
+    runner.answer(req.id, { allow: true });
+  }
+  await done;
+  const requests = new Map(store.listItems("t-1").filter((i) => i.kind === "request").map((i) => [i.meta.tool === "Bash" ? (i.meta.input as any).command : i.meta.tool, i.meta]));
+  assert.equal(requests.get("Edit")!.reason, "Rename a to b: the spec calls it b.");
+  assert.equal(requests.get("npm test")!.reason, "Run the tests to check the rename.");
+  assert.equal(requests.get("npm test")!.state, "approved", "settling keeps the reason added while it waited");
+  assert.equal(requests.get("ls")!.reason, undefined);
+});

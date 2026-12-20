@@ -65,7 +65,7 @@ const demo = process.env.E2E_DEMO === "1";
 const query: QueryFn = ({ prompt, options }) => (async function* () {
   const text = String(prompt);
   const props = (options.outputFormat as { schema?: { properties?: Record<string, unknown> } } | undefined)?.schema?.properties ?? {};
-  const ask = (tool: string, input: Record<string, unknown>) => options.canUseTool!(tool, input, { signal: options.abortController!.signal } as never);
+  const ask = (tool: string, input: Record<string, unknown>, toolUseID?: string) => options.canUseTool!(tool, input, { signal: options.abortController!.signal, toolUseID } as never);
   // What a plan login's CLI sends at the start of a run: the header's weekly figure.
   yield { type: "rate_limit_event", rate_limit_info: { status: "allowed", rateLimitType: "seven_day", unifiedWindows: { seven_day: { utilization: 0.19, resetsAt: Date.now() / 1000 + 3 * 86400 } } }, session_id: "s-e2e" } as never;
   if ("spec" in props) {
@@ -101,7 +101,9 @@ const query: QueryFn = ({ prompt, options }) => (async function* () {
     if (demo) await new Promise((r) => setTimeout(r, Number(process.env.E2E_BUILD_MS ?? 6000)));
     if (text.includes("[asks]")) {
       // As the SDK asks only for a command that leaves the sandbox: in it, Bash runs without asking.
-      const run = await ask("Bash", { command: "touch built.txt", dangerouslyDisableSandbox: true });
+      const input = { command: "touch built.txt", dangerouslyDisableSandbox: true };
+      yield { type: "assistant", message: { content: [{ type: "text", text: "Mark the build as done for the check." }, { type: "tool_use", id: "tu-ask", name: "Bash", input }] }, parent_tool_use_id: null, session_id: "s-e2e" } as never;
+      const run = await ask("Bash", input, "tu-ask");
       if (run?.behavior === "allow") fs.writeFileSync(path.join(options.cwd!, "built.txt"), "");
     }
     if (text.includes("[also]")) fs.writeFileSync(path.join(options.cwd!, "sub.js"), "export const sub = (a, b) => a - b;\n");

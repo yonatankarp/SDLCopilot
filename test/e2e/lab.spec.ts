@@ -1074,6 +1074,7 @@ test("a tool request is denied on Now, and the build goes on", async ({ page }) 
   await dialog.getByRole("button", { name: "Create ticket" }).click();
   await page.getByRole("button", { name: "Approve and build" }).click();
   await expect(page.locator("#now-body .request")).toContainText("touch built.txt");
+  await expect(page.locator("#now-body .request .reason")).toHaveText("Why: Mark the build as done for the check.");
   await page.getByRole("button", { name: "Deny", exact: true }).click();
   await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 }); // the build asks nothing else
   await expect(page.locator("#items .request").first()).toContainText("denied");
