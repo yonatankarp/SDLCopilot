@@ -401,7 +401,8 @@ test("ciInstructions: tells the planner the lab's OS, that it has no network, ev
 
 test("ciInstructions: macOS and allowed hosts", () => {
   const s = ciInstructions("darwin", ["registry.npmjs.org"]);
-  assert.ok(s.includes("macOS") && s.includes("registry.npmjs.org"));
+  assert.ok(s.includes("macOS"));
+  assert.match(s, /Checks may reach: registry\.npmjs\.org\./);
   assert.ok(!s.includes("no network"));
 });
 
