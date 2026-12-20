@@ -13,6 +13,8 @@ export function renderRequest(it, { live = false } = {}) {
   const box = el("div", { className: `item request${isQuestion ? " question" : ""}${reqState === "pending" ? " pending" : ""}` });
   box.append(el("strong", {}, isQuestion ? "Question" : `Approve ${tool}?`), ` (${it.meta.auto ? "denied without asking: auto-approve" : reqState})\n`);
   if (it.meta.why) box.append(`${it.meta.why}.\n`);
+  // The agent's own words before the call: why it wants this change.
+  if (it.meta.reason && !isQuestion) box.append(el("p", { className: "reason" }, el("span", { className: "muted" }, "Why: "), it.meta.reason));
 
   if (!isQuestion) {
     const shown = ["Edit", "Write", "MultiEdit"].includes(tool) && typeof input.file_path === "string"

@@ -28,6 +28,7 @@ const strong = { tier: "strong", effort: "high" }; // a strong model decides wha
 /** Auto-approve: how many times a plan the check flags goes back to the planner before it's built anyway. */
 export const AUTO_PLAN_REVISIONS = 2;
 /** What the spec and plan phases of an auto-approved ticket are told: no one answers, so they decide. */
+export const EXPLAIN_NOTE = `A person approves your file edits and commands. Before each Edit, Write or Bash call, write one or two sentences saying why it is needed (what it fixes or adds, and for which part of the request): they see them next to the change.`;
 export const AUTO_NOTE = `Nobody will answer questions on this ticket: it runs on auto-approve, and your document is approved without a person reading it. Where something is unclear or has real options, take the choice most consistent with the request and the code, and end the document with a "Decided without you" section listing each such choice in one line (or "none").`;
 
 /**
@@ -187,7 +188,8 @@ export const gates = (): FeatureFactory => (core) => {
       },
     ],
     // Auto-approve: the spec and plan decide what they'd have asked (the tool is gone: the runner drops it).
-    session: (r) => (r.ticket.autoApprove && (r.phase.name === "spec" || r.phase.name === "plan") ? { instructions: AUTO_NOTE } : undefined),
+    // Otherwise you approve its calls: it says why first, and the request card shows that next to the diff.
+    session: (r) => (r.ticket.autoApprove ? (r.phase.name === "spec" || r.phase.name === "plan" ? { instructions: AUTO_NOTE } : undefined) : { instructions: EXPLAIN_NOTE }),
     // Requirements first unless you untick it (small fixes): then the plan.
     begin: (_ticket, { prompt, body }) => (body.specFirst !== false ? { phase: "spec", prompt: specPrompt(prompt) } : { phase: "plan", prompt: planPrompt(prompt, core.planOutputs()) }),
     routes: approvalRoutes(core, decide),
