@@ -1,53 +1,53 @@
 # Report: Override settings
 
-As of 2026-12-20 16:13:35 UTC (in progress)
+As of 2026-12-20 17:30:35 UTC (in progress)
 
 ## Time in each status
 
 | Status | Time | Entries |
 |---|---|---|
-| Queued | 3s | 19 |
-| Running | 12m | 16 |
-| Answer needed | 5m | 7 |
+| Queued | 3s | 24 |
+| Running | 37m | 22 |
+| Answer needed | 49m | 11 |
 | Approve spec | 1m | 1 |
 | Checking the plan | 57s | 1 |
 | Approve plan | 4m | 1 |
-| Running checks | 9m | 7 |
-| Reviewing | 6m | 6 |
+| Running checks | 11m | 9 |
+| Reviewing | 8m | 8 |
 | Interrupted | not counted (finished) | 1 |
-| Security review | 2m | 3 |
-| Ready to merge | 0s | 3 |
-| Shipping | 7s | 2 |
-| PR open | 2m | 2 |
+| Security review | 3m | 4 |
+| Ready to merge | 1s | 4 |
+| Shipping | 9s | 3 |
+| PR open | 3m | 3 |
 
 ## Where the time went
 
 |  | Time | Share |
 |---|---|---|
-| Agent working | 21m | 51% |
-| Lab working | 9m | 21% |
-| Waiting for you | 10m | 24% |
-| Waiting for CI | 2m | 4% |
+| Agent working | 50m | 42% |
+| Lab working | 11m | 9% |
+| Waiting for you | 55m | 46% |
+| Waiting for CI | 3m | 3% |
 | Queued | 3s | 0% |
-| Total | 42m | 100% |
+| Total | 1h 59m | 100% |
 
 ## Asks
 
-Needed you 27 times: 22 tool asks, 5 gates.
+Needed you 34 times: 28 tool asks, 6 gates.
 
 ### Tool asks
 
 | Reason | Count |
 |---|---|
-| Sandboxed Bash the SDK flagged | 15 |
-| asked you (test change) | 6 |
+| Sandboxed Bash the SDK flagged | 17 |
+| asked you (test change) | 10 |
 | The agent asked a question | 1 |
 
 ### Gates
 
 | Reason | Count |
 |---|---|
-| Ready to merge | 3 |
+| Ready to merge | 4 |
 | Approve spec | 1 |
 | Approve plan | 1 |
 
@@ -58,8 +58,8 @@ Needed you 27 times: 22 tool asks, 5 gates.
 | spec | 1 | 0 | strong (high), opus | $0.36 |
 | plan | 1 | 0 | strong (high), opus | $0.65 |
 | plancheck | 1 | 0 | strong (high), opus | $0.32 |
-| build | 7 | 0 | balanced (medium), sonnet | $1.85 |
-| review | 6 | 0 | strong (high), opus | $2.86 |
-| security | 3 | 0 | strong (high), opus | $1.30 |
+| build | 9 | 0 | balanced (medium), sonnet | $2.46 |
+| review | 8 | 0 | strong (high), opus | $4.19 |
+| security | 4 | 0 | strong (high), opus | $1.89 |
 
-Total: 19 runs, $7.34
+Total: 24 runs, $9.87
