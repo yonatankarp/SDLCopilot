@@ -20,7 +20,7 @@ test("listIssues: one GraphQL query; open GitHub links and body references, with
     }] } } } });
   };
   assert.deepEqual(await listIssues(gh, "o/r", "/r"), [{
-    number: 7, title: "T", author: "ana", labels: ["bug"], createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-02T00:00:00Z", body: "Blocked by #2 and #7", blockedBy: ["o/r#2", "x/y#9"],
+    number: 7, title: "T", author: "ana", labels: ["bug"], association: "NONE", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-02T00:00:00Z", body: "Blocked by #2 and #7", blockedBy: ["o/r#2", "x/y#9"],
   }]);
 });
 
