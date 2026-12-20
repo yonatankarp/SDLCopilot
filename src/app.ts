@@ -22,6 +22,7 @@ import { TEST_PATTERNS } from "./features/checks/tests.ts";
 import { debug } from "./features/debug/index.ts";
 import { context } from "./features/context/index.ts";
 import { gates } from "./features/gates/index.ts";
+import { autoStartSettings } from "./features/issues/auto.ts";
 import { issues } from "./features/issues/index.ts";
 import { report } from "./features/report/index.ts";
 import { readInstructions } from "./features/retro/instructions.ts";
@@ -34,7 +35,7 @@ import { parsePatterns } from "./features/security/patterns.ts";
 import { tasks } from "./features/tasks/index.ts";
 import { shipping } from "./features/ship/index.ts";
 import { ticketForms } from "./features/tickets/feature.ts";
-import { openTicket, tickets } from "./features/tickets/index.ts";
+import { openTicket, startTicket, tickets } from "./features/tickets/index.ts";
 import { repoPicker } from "./features/tickets/repo-routes.ts";
 import { baseRef, listRepos, repoRoots, resolveRepo, ticketBaseRef, type RepoSettings } from "./features/tickets/repos.ts";
 import { hasApiToken, isAllowedRequest, loadOrCreateTokenHash, openInBrowser, tokenLink } from "./core/web/guard.ts";
@@ -135,6 +136,8 @@ export async function startServer({ env: given, query, gh, runCheck }: AppDeps) 
   let open: (x: Parameters<typeof openTicket>[1]) => Ticket = () => { throw new Error("The lab is not ready"); };
   // The features, in order: hooks and the after-build steps run in this order (checks before review; the audit
   // commit before ship), and the first permission rule that answers wins.
+  const autoStart = autoStartSettings(env); // a bad AUTO_START or ISSUE_POLL_MIN stops the server here
+  let begin: (body: Record<string, unknown>) => Promise<Ticket> = async () => { throw new Error("The lab is not ready"); };
   const budgets = budgetSettings(env); // a bad MAX_TICKET_USD or MAX_BUILD_BUDGET_USD stops the server here
   const lab = createLab({
     store,
@@ -188,12 +191,13 @@ export async function startServer({ env: given, query, gh, runCheck }: AppDeps) 
       // The intent forms, for other features (issues fills one in from an issue form).
       ticketForms(repos),
       // Tickets from GitHub issues you pick; only for the repos the lab offers.
-      issues({ gh, query, allowed: (repo) => { try { return !!resolveRepo(repo, repos); } catch { return false; } } }),
+      issues({ gh, query, autoStart: { ...autoStart, maxParallel, offered: () => listRepos(repos).map((r) => r.path), start: (b) => begin(b) }, allowed: (repo) => { try { return !!resolveRepo(repo, repos); } catch { return false; } } }),
       debug(),
       report(),
     ],
   });
   open = (x) => openTicket({ lab, repos, worktreeRoot }, x).ticket;
+  begin = (b) => startTicket({ lab, repos, worktreeRoot }, b);
   const interrupted = store.markInterrupted(lab.statuses);
   lab.restarted(interrupted);
 
