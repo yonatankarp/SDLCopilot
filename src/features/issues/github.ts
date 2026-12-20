@@ -23,11 +23,13 @@ export interface BacklogIssue extends IssueSummary {
   updatedAt: string;
   body: string;
   blockedBy: string[];
+  /** The author's association with the repo (OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, NONE…). */
+  association: string;
 }
 
 const BACKLOG_QUERY = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {
   issues(states: OPEN, first: 100, orderBy: { field: CREATED_AT, direction: DESC }) { nodes {
-    number title body createdAt updatedAt author { login } labels(first: 20) { nodes { name } }
+    number title body createdAt updatedAt author { login } authorAssociation labels(first: 20) { nodes { name } }
     blockedBy(first: 50) { nodes { number state repository { nameWithOwner } } }
   } } } }`;
 
@@ -40,7 +42,7 @@ export async function listIssues(gh: Gh, repo: string, cwd: string): Promise<Bac
     const self = `${repo}#${i.number}`;
     return {
       number: i.number, title: i.title, author: i.author?.login ?? "", labels: (i.labels?.nodes ?? []).map((l: any) => l.name),
-      createdAt: i.createdAt, updatedAt: i.updatedAt, body: i.body ?? "",
+      association: i.authorAssociation ?? "NONE", createdAt: i.createdAt, updatedAt: i.updatedAt, body: i.body ?? "",
       blockedBy: [...new Set([...linked, ...bodyBlockers(repo, i.body ?? "")])].filter((b) => b !== self),
     };
   });

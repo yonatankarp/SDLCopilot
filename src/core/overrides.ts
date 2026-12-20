@@ -25,6 +25,8 @@ export const SETTINGS: { name: string; meaning: string }[] = [
   { name: "RISKY_PATHS", meaning: "Comma-separated globs: a PR changing one waits for you before merge (empty: off)" },
   { name: "PR_POLL_MIN", meaning: "Minutes between looks at open pull requests (default 3)" },
   { name: "MAX_PR_RUNS", meaning: "Agent runs for one open PR since your last message (default 3)" },
+  { name: "AUTO_START", meaning: "on or off: start open issues labelled \"agent: ready\" by owners, members and collaborators, in the GitHub repos you can pick (default off)" },
+  { name: "ISSUE_POLL_MIN", meaning: "Minutes between looks for issues labelled \"agent: ready\" (default 5)" },
   { name: "MAIN_CI_WATCH_MIN", meaning: "Minutes to watch CI on a merge commit (default 120)" },
   { name: "RETRO", meaning: "on or off: the retro after a merge (default on)" },
   { name: "MODEL_STRONG", meaning: "Model of the strong tier (default opus)" },

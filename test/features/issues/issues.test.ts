@@ -1,11 +1,16 @@
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import type { Gh } from "../../../src/core/git.ts";
 import { openStore, type Store } from "../../../src/core/store.ts";
 import { shipping } from "../../../src/features/ship/index.ts";
 import type { FeatureFactory } from "../../../src/core/feature.ts";
 import { getIssue, renderIssue, type Issue } from "../../../src/features/issues/github.ts";
+import { autoInFlight, autoStartSettings } from "../../../src/features/issues/auto.ts";
 import { issues, labelFor } from "../../../src/features/issues/index.ts";
 import { CORE_STATUSES, status } from "../../../src/core/statuses.ts";
 import { createTicket, makeLab, MODELS } from "../../lab.ts";
@@ -200,4 +205,285 @@ test("a restart tells no other feature: no status hook, no milestone", async () 
   await flush();
   assert.deepEqual(seen, []);
   assert.equal(edits(40).length, 1);
+});
+
+// Auto-start: polls for "agent: ready" issues in the offered GitHub repos.
+const gitDir = (origin: string | null) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "issues-ready-"));
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  if (origin) execFileSync("git", ["config", "remote.origin.url", origin], { cwd: dir });
+  return dir;
+};
+const DIRS = { "octo/demo": gitDir("https://github.com/octo/demo.git"), "octo/other": gitDir("https://github.com/octo/other.git"), none: gitDir(null) };
+const node = (n: number, o: Record<string, unknown> = {}) => ({
+  number: n, title: `Issue ${n}`, body: `Body ${n}`, createdAt: `2026-01-${String(n).padStart(2, "0")}T00:00:00Z`, updatedAt: "2026-01-30T00:00:00Z",
+  author: { login: "ana" }, authorAssociation: "MEMBER", labels: { nodes: [{ name: "agent: ready" }] }, blockedBy: { nodes: [] }, ...o,
+});
+const noQuery = () => { throw new Error("a poll must make no model call"); };
+
+function readyLab(o: { maxParallel?: number; enabled?: boolean; pollMin?: number; store?: Store; offered?: string[] } = {}) {
+  const store = o.store ?? openStore(":memory:");
+  const backlog: Record<string, any[] | Error> = { "octo/demo": [], "octo/other": [] };
+  const states: Record<string, string> = {};
+  const calls: string[][] = [];
+  const failEdit = { on: false };
+  const failStart = { on: false };
+  const bodies: Record<string, unknown>[] = [];
+  const gh: Gh = async (args) => {
+    calls.push(args);
+    if (args[0] === "api") {
+      const name = `${args.find((a) => a.startsWith("owner="))!.slice(6)}/${args.find((a) => a.startsWith("name="))!.slice(5)}`;
+      const b = backlog[name];
+      if (b instanceof Error) throw b;
+      return JSON.stringify({ data: { repository: { issues: { nodes: b } } } });
+    }
+    if (args[0] === "issue" && args[1] === "view") {
+      if (args.includes("state")) return JSON.stringify({ state: states[`${args[4]}#${args[2]}`] ?? "OPEN" });
+      return JSON.stringify({ number: Number(args[2]), title: `Issue ${args[2]}`, url: `https://github.com/${args[4]}/issues/${args[2]}`, body: `Body ${args[2]}`, author: { login: "ana" }, labels: [], comments: [] });
+    }
+    if (args[0] === "issue" && args[1] === "edit" && failEdit.on && args.includes("--remove-label") && args[args.indexOf("--remove-label") + 1] === "agent: ready") throw Object.assign(new Error("no"), { stderr: "HTTP 403" });
+    return "";
+  };
+  let n = 0;
+  const start = mock.fn(async (body: Record<string, unknown>) => {
+    if (failStart.on) throw new Error("Could not fetch from GitHub");
+    bodies.push(body);
+    const id = `auto-${++n}-${store.listTickets().length}`;
+    createTicket(store, { id, repo: String(body.repo), title: String(body.title), prompt: String(body.prompt ?? "form"), models: MODELS, status: "queued", phase: "build", branch: `agent/${id}`, worktree: `/tmp/wt-${id}`, sessionId: null, costUsd: 0, priorCostUsd: 0, createdAt: 0, autoApprove: false } as any);
+    const t = store.getTicket(id)!;
+    lab.created(t, { baseBranch: null, body });
+    return t;
+  });
+  const autoStart = { enabled: o.enabled ?? true, pollMin: o.pollMin ?? 5, maxParallel: o.maxParallel ?? 3, offered: () => o.offered ?? [DIRS["octo/demo"], DIRS["octo/other"], DIRS.none], start };
+  const lab = makeLab({ store, more: [issues({ gh, allowed: () => true, query: noQuery as never, autoStart })] });
+  const api = lab.feature<{ pollReady: () => Promise<{ started: string[] }>; prOpened: (t: any, url: string) => void }>("issues")!;
+  const poll = async () => { const r = await api.pollReady(); await flush(); return r; };
+  const graphql = (name?: string) => calls.filter((c) => c[0] === "api" && (!name || c.includes(`name=${name.split("/")[1]}`))).length;
+  const row = (id: string) => store.db.prepare("SELECT * FROM ticket_issues WHERE ticket_id = ?").get(id) as any;
+  return { store, lab, api, backlog, states, calls, failEdit, failStart, bodies, start, poll, graphql, row, autoStart };
+}
+const startedIssues = (r: ReturnType<typeof readyLab>) => r.bodies.map((b) => `${String(b.repo) === DIRS["octo/demo"] ? "demo" : "other"}#${b.issue}`);
+const hand = (store: Store, id: string, status: string, repo: string, n: number, auto: number) => {
+  createTicket(store, { id, repo, title: "t", prompt: "p", models: MODELS, status, phase: "build", branch: `agent/${id}`, worktree: `/tmp/wt-${id}`, sessionId: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 } as any);
+  store.db.prepare("INSERT INTO ticket_issues (ticket_id, repo, number, url, label, auto) VALUES (?, 'octo/demo', ?, 'u', NULL, ?)").run(id, n, auto);
+};
+
+test("auto-start settings: off and 5 minutes by default; bad values stop the server", () => {
+  assert.deepEqual(autoStartSettings({}), { enabled: false, pollMin: 5 });
+  assert.deepEqual(autoStartSettings({ AUTO_START: "on" }), { enabled: true, pollMin: 5 });
+  assert.deepEqual(autoStartSettings({ AUTO_START: "on", ISSUE_POLL_MIN: "10" }), { enabled: true, pollMin: 10 });
+  for (const v of ["0", "-1", "abc"]) assert.throws(() => autoStartSettings({ AUTO_START: "on", ISSUE_POLL_MIN: v }), /ISSUE_POLL_MIN/);
+  assert.throws(() => autoStartSettings({ AUTO_START: "maybe" }), /AUTO_START/);
+});
+
+test("auto-start in flight: until the PR opens, it ends, or it stops; Needs you still counts", () => {
+  const s = CORE_STATUSES;
+  assert.equal(autoInFlight("running", s.running, false), true);
+  assert.equal(autoInFlight("needs_input", s.needs_input, false), true);
+  assert.equal(autoInFlight("running", s.running, true), false);
+  for (const x of ["merged", "cancelled", "failed", "interrupted"]) assert.equal(autoInFlight(x, s[x], false), false, x);
+});
+
+test("auto-start off: no issues are read on a timer", async () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    const r = readyLab({ enabled: false });
+    r.backlog["octo/demo"] = [node(1)];
+    r.lab.start();
+    mock.timers.tick(30 * 60_000);
+    await flush();
+    assert.equal(r.graphql(), 0);
+    assert.equal(r.store.listTickets().length, 0);
+    assert.equal(r.start.mock.callCount(), 0);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("auto-start on: polls at start and every ISSUE_POLL_MIN minutes", async () => {
+  mock.timers.enable({ apis: ["setInterval"] });
+  try {
+    const r = readyLab({ pollMin: 5 });
+    r.lab.start();
+    await flush();
+    assert.equal(r.graphql(), 2, "one per GitHub repo");
+    mock.timers.tick(5 * 60_000);
+    await flush();
+    assert.equal(r.graphql(), 4);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("a ready issue by a member starts like a dialog pick", async () => {
+  const r = readyLab();
+  r.backlog["octo/demo"] = [node(12)];
+  const { started } = await r.poll();
+  assert.equal(started.length, 1);
+  assert.deepEqual(Object.keys(r.bodies[0]).sort(), ["issue", "prompt", "repo", "title"]);
+  assert.equal(r.bodies[0].repo, DIRS["octo/demo"]);
+  assert.equal(r.bodies[0].issue, 12);
+  assert.equal(r.bodies[0].title, "Issue 12");
+  assert.match(String(r.bodies[0].prompt), /Resolve GitHub issue octo\/demo#12/);
+  assert.equal(r.row(started[0]).auto, 1);
+  assert.ok(r.calls.some((c) => c[0] === "issue" && c[1] === "comment" && c[2] === "12"));
+  assert.ok(r.calls.some((c) => c[0] === "issue" && c[1] === "edit" && c[2] === "12" && c.join(" ").includes("--remove-label agent: ready")));
+  assert.ok(r.calls.some((c) => c[0] === "issue" && c[1] === "edit" && c.join(" ").includes("--add-label agent: building")));
+  assert.ok(r.store.listItems(started[0]).some((i) => /Started automatically: octo\/demo#12 has the "agent: ready" label/.test(i.text)));
+});
+
+test("only owners, members and collaborators", async () => {
+  const r = readyLab();
+  r.backlog["octo/demo"] = [node(1, { authorAssociation: "NONE" }), node(2, { authorAssociation: "CONTRIBUTOR" })];
+  assert.deepEqual((await r.poll()).started, []);
+  assert.equal(r.calls.filter((c) => c[0] === "issue" && c[1] !== "view").length, 0, "no comment and no label change");
+  r.backlog["octo/demo"] = [node(3, { authorAssociation: "OWNER" }), node(4, { authorAssociation: "COLLABORATOR" })];
+  assert.equal((await r.poll()).started.length, 2);
+});
+
+test("closed, unlabelled or blocked issues wait", async () => {
+  const r = readyLab();
+  r.backlog["octo/demo"] = [node(1, { labels: { nodes: [{ name: "bug" }] } })];
+  assert.deepEqual((await r.poll()).started, [], "no label");
+  r.backlog["octo/demo"] = [];
+  assert.deepEqual((await r.poll()).started, [], "closed: not in the open list");
+  // a GitHub link
+  r.backlog["octo/demo"] = [node(5, { blockedBy: { nodes: [{ number: 3, state: "OPEN", repository: { nameWithOwner: "octo/demo" } }] } })];
+  assert.deepEqual((await r.poll()).started, [], "GitHub link");
+  r.backlog["octo/demo"] = [node(5)];
+  // a body phrase
+  r.backlog["octo/demo"] = [node(5, { body: "depends on #3" }), node(3, { labels: { nodes: [] } })];
+  assert.deepEqual((await r.poll()).started, [], "body phrase");
+  // an accepted lab suggestion
+  r.backlog["octo/demo"] = [node(5), node(3, { labels: { nodes: [] } })];
+  r.store.db.prepare("INSERT INTO issue_links (issue_key, blocker_key, reason, state) VALUES ('octo/demo#5', 'octo/demo#3', 'r', 'accepted')").run();
+  assert.deepEqual((await r.poll()).started, [], "accepted suggestion");
+  // the blocker closes
+  r.backlog["octo/demo"] = [node(5)];
+  r.states["octo/demo#3"] = "CLOSED";
+  assert.equal((await r.poll()).started.length, 1);
+  assert.equal(r.start.mock.callCount(), 1);
+});
+
+test("one ticket per issue unless it was cancelled", async () => {
+  for (const status of ["queued", "running", "needs_input", "failed", "interrupted", "pr_open", "merged"]) {
+    const x = readyLab(); // a fresh lab: one linked ticket, in this status only
+    x.backlog["octo/demo"] = [node(1)];
+    hand(x.store, "h", status, DIRS["octo/demo"], 1, 0);
+    assert.deepEqual((await x.poll()).started, [], status);
+    assert.equal(x.start.mock.callCount(), 0, status);
+  }
+  const r = readyLab();
+  r.backlog["octo/demo"] = [node(1)];
+  hand(r.store, "c", "cancelled", DIRS["octo/demo"], 1, 0);
+  assert.equal((await r.poll()).started.length, 1);
+  assert.equal(r.start.mock.callCount(), 1);
+});
+
+test("at most MAX_PARALLEL auto tickets in flight", async () => {
+  const r = readyLab({ maxParallel: 2 });
+  hand(r.store, "a", "running", DIRS["octo/demo"], 90, 1);
+  hand(r.store, "b", "needs_input", DIRS["octo/demo"], 91, 1);
+  r.backlog["octo/demo"] = [node(1), node(2), node(3)];
+  assert.deepEqual((await r.poll()).started, []);
+  assert.equal(r.graphql(), 0, "no issues are read when there is no slot");
+  r.api.prOpened(r.store.getTicket("a")!, "https://github.com/octo/demo/pull/1");
+  assert.equal((await r.poll()).started.length, 1);
+  assert.deepEqual(startedIssues(r), ["demo#1"], "the oldest");
+  assert.equal((await r.poll()).started.length, 0, "the slot is taken again");
+  r.store.db.prepare("UPDATE tickets SET status = 'cancelled' WHERE id = 'b'").run();
+  assert.equal((await r.poll()).started.length, 1);
+  assert.deepEqual(startedIssues(r), ["demo#1", "demo#2"]);
+});
+
+test("hand-started tickets don't count", async () => {
+  const r = readyLab({ maxParallel: 2 });
+  hand(r.store, "h1", "running", DIRS["octo/demo"], 90, 0);
+  hand(r.store, "h2", "running", DIRS["octo/demo"], 91, 0);
+  r.backlog["octo/demo"] = [node(1), node(2), node(3)];
+  assert.equal((await r.poll()).started.length, 2);
+});
+
+test("oldest first across repos", async () => {
+  const r = readyLab({ maxParallel: 4 });
+  r.backlog["octo/demo"] = [node(3), node(1)];
+  r.backlog["octo/other"] = [node(2), node(4)];
+  await r.poll();
+  assert.deepEqual(startedIssues(r), ["demo#1", "other#2", "demo#3", "other#4"]);
+  const one = readyLab({ maxParallel: 1 });
+  one.backlog["octo/demo"] = [node(3), node(1)];
+  one.backlog["octo/other"] = [node(2)];
+  await one.poll();
+  assert.deepEqual(startedIssues(one), ["demo#1"]);
+});
+
+test("a repo not on GitHub is skipped", async () => {
+  const r = readyLab({ offered: [DIRS.none] });
+  assert.deepEqual((await r.poll()).started, []);
+  assert.equal(r.graphql(), 0);
+});
+
+test("a repo whose issues can't be read is retried", async () => {
+  const r = readyLab();
+  r.backlog["octo/demo"] = new Error("rate limit");
+  r.backlog["octo/other"] = [node(2)];
+  const err = mock.method(console, "error", () => {});
+  try {
+    assert.equal((await r.poll()).started.length, 1);
+    assert.deepEqual(startedIssues(r), ["other#2"]);
+    assert.match(String(err.mock.calls[0].arguments[0]), /octo\/demo/);
+    const before = r.graphql("octo/demo");
+    await r.poll();
+    assert.equal(r.graphql("octo/demo"), before + 1);
+  } finally {
+    err.mock.restore();
+  }
+});
+
+test("a failed start leaves nothing and is retried", async () => {
+  const r = readyLab();
+  r.backlog["octo/demo"] = [node(12)];
+  r.failStart.on = true;
+  const err = mock.method(console, "error", () => {});
+  try {
+    assert.deepEqual((await r.poll()).started, []);
+    assert.equal(r.store.db.prepare("SELECT count(*) AS n FROM ticket_issues").get()!.n, 0);
+    assert.equal(r.calls.filter((c) => c[0] === "issue" && c[1] !== "view").length, 0, "no comment, no label change");
+    assert.match(String(err.mock.calls[0].arguments[0]), /octo\/demo#12/);
+    r.failStart.on = false;
+    assert.equal((await r.poll()).started.length, 1);
+    assert.equal(r.start.mock.callCount(), 2, "tried again");
+  } finally {
+    err.mock.restore();
+  }
+});
+
+test("a label that can't be removed is logged and doesn't restart the issue", async () => {
+  const r = readyLab();
+  r.backlog["octo/demo"] = [node(12)];
+  r.failEdit.on = true;
+  const { started } = await r.poll();
+  assert.equal(started.length, 1);
+  assert.ok(r.store.listItems(started[0]).some((i) => i.kind === "error" && /octo\/demo#12/.test(i.text)));
+  await r.poll();
+  assert.equal(r.start.mock.callCount(), 1);
+});
+
+test("after a restart no issue starts twice", async () => {
+  const first = readyLab();
+  first.backlog["octo/demo"] = [node(12)];
+  assert.equal((await first.poll()).started.length, 1);
+  const second = readyLab({ store: first.store });
+  second.backlog["octo/demo"] = [node(12)];
+  assert.deepEqual((await second.poll()).started, []);
+  assert.equal(second.start.mock.callCount(), 0);
+});
+
+test("polls spend nothing", async () => {
+  const r = readyLab();
+  r.backlog["octo/demo"] = [node(1, { labels: { nodes: [] } })];
+  const before = r.store.spentSince(0);
+  await r.poll();
+  await r.poll();
+  assert.equal(r.store.spentSince(0), before);
 });

@@ -16,7 +16,7 @@ import { orderBacklog } from "../../../public/js/features/issues/deps.js";
 import { makeLab } from "../../lab.ts";
 
 const issue = (n: number, extra: Partial<SuggestIssue> = {}): SuggestIssue => ({
-  key: `o/r#${n}`, number: n, title: `Issue ${n}`, author: "ana", labels: [], createdAt: "2026-01-01", updatedAt: "2026-01-01", body: `Body ${n}`, blockedBy: [], ...extra,
+  key: `o/r#${n}`, number: n, title: `Issue ${n}`, author: "ana", labels: [], createdAt: "2026-01-01", updatedAt: "2026-01-01", body: `Body ${n}`, blockedBy: [], association: "NONE", ...extra,
 });
 
 test("suggested links are kept only between issues it was sent, once each, and never one already there or decided", () => {
