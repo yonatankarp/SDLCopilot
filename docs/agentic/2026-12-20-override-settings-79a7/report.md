@@ -1,39 +1,39 @@
 # Report: Override settings
 
-As of 2026-12-20 16:08:47 UTC (in progress)
+As of 2026-12-20 16:13:35 UTC (in progress)
 
 ## Time in each status
 
 | Status | Time | Entries |
 |---|---|---|
-| Queued | 3s | 16 |
-| Running | 11m | 15 |
+| Queued | 3s | 19 |
+| Running | 12m | 16 |
 | Answer needed | 5m | 7 |
 | Approve spec | 1m | 1 |
 | Checking the plan | 57s | 1 |
 | Approve plan | 4m | 1 |
-| Running checks | 8m | 6 |
-| Reviewing | 5m | 5 |
+| Running checks | 9m | 7 |
+| Reviewing | 6m | 6 |
 | Interrupted | not counted (finished) | 1 |
-| Security review | 1m | 2 |
-| Ready to merge | 0s | 2 |
-| Shipping | 4s | 1 |
-| PR open | 1m | 1 |
+| Security review | 2m | 3 |
+| Ready to merge | 0s | 3 |
+| Shipping | 7s | 2 |
+| PR open | 2m | 2 |
 
 ## Where the time went
 
 |  | Time | Share |
 |---|---|---|
-| Agent working | 18m | 48% |
-| Lab working | 8m | 21% |
-| Waiting for you | 10m | 27% |
-| Waiting for CI | 1m | 3% |
+| Agent working | 21m | 51% |
+| Lab working | 9m | 21% |
+| Waiting for you | 10m | 24% |
+| Waiting for CI | 2m | 4% |
 | Queued | 3s | 0% |
-| Total | 37m | 100% |
+| Total | 42m | 100% |
 
 ## Asks
 
-Needed you 26 times: 22 tool asks, 4 gates.
+Needed you 27 times: 22 tool asks, 5 gates.
 
 ### Tool asks
 
@@ -47,7 +47,7 @@ Needed you 26 times: 22 tool asks, 4 gates.
 
 | Reason | Count |
 |---|---|
-| Ready to merge | 2 |
+| Ready to merge | 3 |
 | Approve spec | 1 |
 | Approve plan | 1 |
 
@@ -58,8 +58,8 @@ Needed you 26 times: 22 tool asks, 4 gates.
 | spec | 1 | 0 | strong (high), opus | $0.36 |
 | plan | 1 | 0 | strong (high), opus | $0.65 |
 | plancheck | 1 | 0 | strong (high), opus | $0.32 |
-| build | 6 | 0 | balanced (medium), sonnet | $1.67 |
-| review | 5 | 0 | strong (high), opus | $2.18 |
-| security | 2 | 0 | strong (high), opus | $0.86 |
+| build | 7 | 0 | balanced (medium), sonnet | $1.85 |
+| review | 6 | 0 | strong (high), opus | $2.86 |
+| security | 3 | 0 | strong (high), opus | $1.30 |
 
-Total: 16 runs, $6.04
+Total: 19 runs, $7.34

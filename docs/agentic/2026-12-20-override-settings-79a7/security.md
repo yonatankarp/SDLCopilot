@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxw07k06-79a7` |
-| Rounds | 2 |
+| Rounds | 3 |
 
 ## Round 1: passed
 
@@ -52,3 +52,27 @@ This looks safe to ship from a security standpoint. Only someone holding the tok
 ### Suggestions
 
 - **A check can start while the shared SandboxManager is being reset for a new VERIFY_ALLOWED_DOMAINS** (`src/features/checks/sandbox.ts:155`): Before this change, a check's sandbox key on macOS and Linux never changed after start (`filesystem` is undefined and the allowed domains were fixed), so `SandboxManager.reset()` never ran there while the server was up. Now a saved `VERIFY_ALLOWED_DOMAINS` changes the key. Check B, which uses the new domains, waits until `busy` reaches 0 and then runs `await SandboxManager.reset()`. During that await, and during the `initialize()` that follows, `started` still holds the old key. So check C, which still has the old domain list, gets `started === key` at line 150 and returns immediately. It then increments `busy` and calls `runSandboxed`, which wraps its command with `wrapWithSandboxArgv` while the runtime is being reset or re-initialised. Two things can go wrong: C may run against a half-built network setup (proxies down, or the new allow-list instead of the one it expected), and B's reset can tear down the proxies under C, which is the cut-off the `busy` counter was added to prevent. I could not confirm that this ever produces a command with no sandbox at all, so this is not marked blocking. — Fix: Set `started = null` (or an "in transition" marker) before awaiting `reset()`, and make every caller of `startSandbox` wait on one shared promise for the restart in progress. Then no check can pass the `started === key` fast path, or increment `busy`, until `initialize` has finished and `started` is set to the new key.
+
+## Round 1: passed
+
+2026-12-20 16:13:35 UTC · strong (high), opus
+
+I found nothing that blocks shipping. Only the user can change settings at run time, through the token-protected /api/settings route, and every save is checked before it is written. Neither the agent's sandbox nor a check's sandbox can write settings.json or reach the server. I have one suggestion: with this change the allowed hosts can change while the server runs, and the new code that restarts the shared check sandbox has a race. In a narrow case, a check could run with a different host list than the one the server believes is active.
+
+### Trigger
+
+- path src/features/checks/sandbox.ts
+- src/app.ts: +    const dir = fs.realpathSync(env.TARGET_REPO);
+- src/app.ts: -      targetRepo = fs.realpathSync(env.TARGET_REPO);
+- src/app.ts: -  const repos: RepoSettings = { roots: repoRoots(env.REPO_ROOTS), clones: path.join(dataDir, "repos"), extra: targetRep
+- src/app.ts: +    clones: path.join(dataDir, "repos"),
+- src/app.ts: -  const allowedDomains = (env.VERIFY_ALLOWED_DOMAINS ?? "").split(",").map((d) => d.trim()).filter(Boolean);
+- src/app.ts: +  const allowedDomains = () => (env.VERIFY_ALLOWED_DOMAINS ?? "").split(",").map((d) => d.trim()).filter(Boolean);
+- src/app.ts: -        allowedDomains,
+- src/app.ts: +        get allowedDomains() { return allowedDomains(); },
+- src/app.ts: -          allowedDomains,
+- reviewer: It parses command-line flags into settings, makes VERIFY_ALLOWED_DOMAINS (the sandbox's network allowlist) and TARGET_REPO/REPO_ROOTS change live through an authenticated API, and changes when the shared sandbox restarts.
+
+### Suggestions
+
+- **Concurrent sandbox restarts can leave `started` out of step with the host allowlist actually in force** (`src/features/checks/sandbox.ts:153`): While a check is running, the user saves VERIFY_ALLOWED_DOMAINS twice: first narrowing it (K2), then changing it again (K3). Each save is followed by a new check, and each of those calls startSandbox and waits in the `while (busy > 0)` loop. When the running check ends, `idle.splice(0).forEach(r => r())` wakes both waiters together. Both see `started !== key`, both call SandboxManager.reset(), and both call initialize() with their own allowedDomains at the same time. Whichever sets `started` last does not have to be the one whose initialize() set up the network proxy last. Later checks can then match `started` and skip the restart while the runtime still enforces the other list. That list may still include a host the user just removed. A second gap: a check whose startSandbox has returned but which has not yet run `busy++` (there is an await in between) is not counted as busy. Another key can reset the sandbox under it in that gap. Only the user can trigger either case, and it needs two saves while a check runs, so this is a robustness issue, not something an attacker can drive. — Fix: Run sandbox restarts one at a time through a single promise chain (a mutex): wait for any restart already in progress, re-check `started === key`, then reset and initialize. Count a check as busy before it awaits startSandbox, or take the mutex for both the key check and `busy++`, so a reset can't happen between the two.
