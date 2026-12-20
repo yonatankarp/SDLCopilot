@@ -29,9 +29,9 @@ export async function startFakeModel(): Promise<{ url: string; requests: () => n
     let block: Record<string, unknown> = { type: "text", text: "Done." };
     if (!answered && structured) block = { type: "tool_use", id: "toolu_out", name: "StructuredOutput", input: answerFor(Object.keys(structured.input_schema?.properties ?? {})) };
     else if (cwd && tools.some((t) => t.name === "Write")) {
-      // The build: a Bash command first (sandboxed: it runs without asking), then the Write, then done.
+      // The build: a Bash command first (sandboxed: it runs without asking, and commits), then the Write, then done.
       const after = answered ? last.content.at(-1).tool_use_id : null;
-      if (!answered) block = { type: "tool_use", id: "toolu_bash", name: "Bash", input: { command: "echo sandboxed > ran.txt", description: "Write a file" } };
+      if (!answered) block = { type: "tool_use", id: "toolu_bash", name: "Bash", input: { command: `echo sandboxed > ran.txt && git add ran.txt && git -c user.name=agent -c user.email=agent@localhost commit -qm "The agent's own commit"`, description: "Write a file and commit it" } };
       else if (after === "toolu_bash") block = { type: "tool_use", id: "toolu_write", name: "Write", input: { file_path: `${cwd}/math.js`, content: "export const add = (a, b) => a + b;\n" } };
     }
     stream(res, body.model, block);

@@ -218,6 +218,30 @@ export function agentSandbox(o: { cwd: string; allowedDomains: string[]; env: No
 }
 
 /**
+ * What `git add` and `git commit` on the ticket's branch write, so the agent commits inside the sandbox instead of asking
+ * you (#274's ticket: ~5 asks). writable: the worktree's own git dir (index, logs), new objects, the branch's ref and its
+ * lock, and the packed-refs lock (a commit takes it to delete leftover pseudo-refs; the lock can't replace packed-refs).
+ * readOnly: what says where git's data and config are (commondir, gitdir, config.worktree), HEAD (it stays on the branch),
+ * and existing history and alternates (objects/pack, objects/info). The repo's config, hooks, info and other branches
+ * stay read-only: whoever writes those chooses what git runs, or moves your branches. Nothing for a repo's own checkout.
+ * macOS only: Linux's sandbox (bubblewrap) can't grant one ref (it skips paths that don't exist yet, like the ref's lock,
+ * and git can't rename onto a single bind-mounted file). There a commit still asks you.
+ */
+export function commitPaths(worktree: string, branch: string, platform: NodeJS.Platform = process.platform): { writable: string[]; readOnly: string[] } {
+  if (platform !== "darwin") return { writable: [], readOnly: [] };
+  let gitDir = "", common = "";
+  try {
+    [gitDir, common] = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"], { cwd: worktree, encoding: "utf8", stdio: "pipe" }).trim().split("\n").map(realpathOr);
+  } catch {} // not a git checkout: nothing to commit
+  if (gitDir === common) return { writable: [], readOnly: [] }; // its git dir is the repo's own: config and hooks included
+  const ref = path.join(common, "refs", "heads", branch);
+  return {
+    writable: [gitDir, path.join(common, "objects"), ref, `${ref}.lock`, path.join(common, "logs", "refs", "heads", branch), path.join(common, "packed-refs.lock")],
+    readOnly: [...["HEAD", "commondir", "gitdir", "config.worktree"].map((f) => path.join(gitDir, f)), path.join(common, "objects", "info"), path.join(common, "objects", "pack")],
+  };
+}
+
+/**
  * The agent's Bash uses the checks' home for build tools (#274 ticket: 22 Gradle runs left the sandbox, each asking
  * you, because ~/.gradle is denied): Gradle's caches, wrapper and proxy login are the ones the checks keep warm.
  * The agent can already change the code the checks run, so sharing their caches gives it nothing new.

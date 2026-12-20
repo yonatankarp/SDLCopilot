@@ -36,5 +36,9 @@ test("a ticket runs on the real SDK: its sandboxed Bash runs unasked, its Write 
   expect(pushed).toBe("export const add = (a, b) => a + b;\n"); // the SDK's Write tool, committed and pushed
   // Its Bash ran in the sandbox without asking you: the file it wrote is pushed, and no request came up.
   expect(execFileSync("git", ["show", `${branch}:ran.txt`], { cwd: path.join(dir, "github.git"), encoding: "utf8" })).toBe("sandboxed\n");
+  // On macOS it committed in the sandbox too (#274's ticket: ~5 asks), on its own branch. Linux grants no commit paths
+  // (see commitPaths), and there this repo, in the temp folder the CLI's sandbox leaves writable, can't tell either way.
+  if (process.platform === "darwin")
+    expect(execFileSync("git", ["log", "--format=%s", branch], { cwd: path.join(dir, "github.git"), encoding: "utf8" })).toContain("The agent's own commit\n");
   await expect(page.locator(".item.request")).toHaveCount(0);
 });

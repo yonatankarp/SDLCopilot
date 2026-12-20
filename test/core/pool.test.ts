@@ -5,6 +5,7 @@ import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import type { QueryFn } from "../../src/core/runner.ts";
 import { openStore, type Ticket } from "../../src/core/store.ts";
 import { createTicket, makeLab, MODELS, msg, result } from "../lab.ts";
+import { commitPaths } from "../../src/features/checks/sandbox.ts";
 
 /** A lab whose runs each wait until the test lets them finish (or ask you something). */
 function pool(maxParallel: number, n: number) {
@@ -88,13 +89,17 @@ test("the agent's Bash: sandboxed in the build, test files read-only in a fix ru
   const fs = await import("node:fs");
   const os = await import("node:os");
   const path = await import("node:path");
-  const wt = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lab-sandbox-")));
-  fs.mkdirSync(path.join(wt, "test"));
-  fs.writeFileSync(path.join(wt, "math.js"), "");
-  fs.writeFileSync(path.join(wt, "test", "math.test.js"), "");
-  execFileSync("git", ["init", "-q"], { cwd: wt });
-  execFileSync("git", ["add", "."], { cwd: wt });
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lab-sandbox-")));
+  const [repo, wt] = [path.join(tmp, "repo"), path.join(tmp, "wt")];
+  fs.mkdirSync(path.join(repo, "test"), { recursive: true });
+  fs.writeFileSync(path.join(repo, "math.js"), "");
+  fs.writeFileSync(path.join(repo, "test", "math.test.js"), "");
+  execFileSync("git", ["init", "-q"], { cwd: repo });
+  execFileSync("git", ["add", "."], { cwd: repo });
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"], { cwd: repo });
+  execFileSync("git", ["worktree", "add", "-q", "-b", "agent/t-1", wt], { cwd: repo }); // a ticket's worktree, as the lab makes it
   fs.writeFileSync(path.join(wt, "test", "new.test.js"), ""); // the build's new test, not committed yet
+  const [git, gitDir] = [path.join(repo, ".git"), path.join(repo, ".git", "worktrees", "wt")];
 
   const store = openStore(":memory:");
   const events = new EventEmitter();
@@ -102,7 +107,7 @@ test("the agent's Bash: sandboxed in the build, test files read-only in a fix ru
   const query: QueryFn = ({ options }) => (calls.push(options), (async function* () { yield result(0); })());
   const checkHome = "/data/check-home";
   const lab = makeLab({ store, events, query, agentSandbox: { allowedDomains: ["registry.npmjs.org"], env: { PATH: "" }, home: "/Users/me", checkHome } });
-  createTicket(store, { id: "t-1", repo: wt, baseBranch: "main", prUrl: null, title: "t", prompt: "p", models: MODELS, status: "queued", phase: "build", branch: "agent/t-1", worktree: wt, sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  createTicket(store, { id: "t-1", repo, baseBranch: "main", prUrl: null, title: "t", prompt: "p", models: MODELS, status: "queued", phase: "build", branch: "agent/t-1", worktree: wt, sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
   const settled = () => new Promise<void>((resolve) => events.on("ticket", (t: Ticket) => ["done", "failed", "plan_review"].includes(t.status) && resolve()));
 
   let s = settled();
@@ -113,10 +118,19 @@ test("the agent's Bash: sandboxed in the build, test files read-only in a fix ru
   assert.equal(build.allowUnsandboxedCommands, true, "a command that leaves the sandbox asks you");
   assert.deepEqual(build.network?.allowedDomains, ["registry.npmjs.org"]);
   assert.deepEqual(build.filesystem?.denyRead, ["/Users/me"]);
-  assert.ok(build.filesystem?.allowRead?.includes(wt) && build.filesystem.allowRead.includes(path.join(wt, ".git")));
-  assert.deepEqual(build.filesystem?.denyWrite, [path.join(wt, ".git")], "the worktree's .git file says where git runs: never writable");
+  assert.ok(build.filesystem?.allowRead?.includes(wt) && build.filesystem.allowRead.includes(git));
+  // The agent commits in the sandbox (ticket #274: ~5 asks): its git dir, new objects and its own branch's ref.
+  const mac = process.platform === "darwin"; // elsewhere a commit still asks: see commitPaths
+  const commit = !mac ? [] : [gitDir, `${git}/objects`, `${git}/refs/heads/agent/t-1`, `${git}/refs/heads/agent/t-1.lock`, `${git}/logs/refs/heads/agent/t-1`, `${git}/packed-refs.lock`];
   // Gradle runs in the sandbox on the checks' caches, instead of leaving it for ~/.gradle (ticket #274: 22 asks).
-  assert.deepEqual(build.filesystem?.allowWrite, [checkHome]);
+  assert.deepEqual(build.filesystem?.allowWrite, [checkHome, ...commit]);
+  // Never what decides what git runs or where its data is, HEAD, other branches, or existing history.
+  const gitReadOnly = !mac ? [] : [`${gitDir}/HEAD`, `${gitDir}/commondir`, `${gitDir}/gitdir`, `${gitDir}/config.worktree`, `${git}/objects/info`, `${git}/objects/pack`];
+  assert.deepEqual(build.filesystem?.denyWrite, [path.join(wt, ".git"), ...gitReadOnly], "the worktree's .git file says where git runs: never writable");
+  assert.deepEqual(commitPaths(wt, "agent/t-1", "linux"), { writable: [], readOnly: [] }, "bubblewrap can't grant one ref");
+  for (const p of build.filesystem!.allowWrite!)
+    for (const never of [`${git}/config`, `${git}/hooks`, `${git}/info`, `${git}/refs/heads/main`, `${git}/refs/heads/agent/t-2`, `${git}/packed-refs`])
+      assert.ok(!isWithinPath(never, p), `${never} is writable through ${p}`);
   assert.ok(build.filesystem?.allowRead?.includes(checkHome));
   assert.equal(calls[0].env?.GRADLE_USER_HOME, path.join(checkHome, ".gradle"));
   assert.equal(calls[0].env?.JDK_JAVA_OPTIONS, `-Duser.home=${checkHome} -Djava.io.tmpdir=${path.join(checkHome, "tmp")}`);
@@ -125,14 +139,14 @@ test("the agent's Bash: sandboxed in the build, test files read-only in a fix ru
   s = settled();
   lab.enqueue("t-1", "fix", { resume: true, fix: true });
   await s;
-  assert.deepEqual(calls[1].sandbox!.filesystem?.denyWrite?.toSorted(), [".git", "test/math.test.js", "test/new.test.js"].map((f) => path.join(wt, f)));
+  assert.deepEqual(calls[1].sandbox!.filesystem?.denyWrite?.toSorted(), [...[".git", "test/math.test.js", "test/new.test.js"].map((f) => path.join(wt, f)), ...gitReadOnly].toSorted());
 
   s = settled();
   lab.enqueue("t-1", "plan", { phase: "plan" });
   await s;
   assert.equal(calls[2].sandbox, undefined, "the plan has no Bash");
   assert.equal(calls[2].env, undefined, "nor the build tools' env");
-  fs.rmSync(wt, { recursive: true, force: true });
+  fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 test("a sandboxed command the SDK's own check flagged (a sed with `\\]`) runs without asking; one that leaves the sandbox asks", { skip: process.platform === "win32" && "the SDK doesn't auto-allow sandboxed Bash on Windows" }, async () => {
@@ -163,3 +177,5 @@ test("a sandboxed command the SDK's own check flagged (a sed with `\\]`) runs wi
   assert.equal(store.listItems("t-1").filter((i) => i.kind === "request").length, 1);
   fs.rmSync(wt, { recursive: true, force: true });
 });
+
+const isWithinPath = (p: string, root: string) => p === root || p.startsWith(root + "/");

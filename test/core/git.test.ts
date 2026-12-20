@@ -22,3 +22,15 @@ test("labGit returns output over 1 MB: a merge of a long-lived branch diffs that
   git("add", "-A");
   assert.ok(git("diff", "--cached").length > 1024 * 1024);
 });
+
+test("labGit refuses a worktree whose branch says `ref: refs/heads/main`: its commits would move main", () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "labgit-"));
+  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+  execFileSync("git", ["commit", "-q", "--allow-empty", "-m", "i"], { cwd: repo, env: { ...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" } });
+  const wt = path.join(repo, "wt");
+  execFileSync("git", ["worktree", "add", "-q", "-b", "agent/t-1", wt], { cwd: repo });
+  labGit(wt)("status"); // a plain branch: fine
+  fs.writeFileSync(path.join(repo, ".git", "refs", "heads", "agent", "t-1"), "ref: refs/heads/main\n"); // the agent may write its ref
+  assert.throws(() => labGit(wt), /refs\/heads\/agent\/t-1 points at another branch \(refs\/heads\/main\)/);
+  labGit(repo)("status"); // your checkout, on main: fine
+});
