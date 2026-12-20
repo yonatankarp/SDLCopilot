@@ -14,6 +14,7 @@ import { requests } from "./core/web/requests.ts";
 import { envSettings, settings } from "./core/web/settings.ts";
 import { overridesFile, readOverrides, SETTINGS } from "./core/overrides.ts";
 import { createConfig, parseFlags } from "./core/config.ts";
+import { userRegExp } from "./core/pattern.ts";
 import { modelSettings } from "./core/models.ts";
 import { staticFiles } from "./core/web/static.ts";
 import { ARTIFACTS_ROOT } from "./features/artifacts/artifacts.ts";
@@ -85,6 +86,11 @@ export function targetRepoOf(env: NodeJS.ProcessEnv): string | null {
   }
 }
 
+/** TEST_PATTERNS as regular expressions; unset: the built-in list. */
+function testPatternsOf(env: NodeJS.ProcessEnv): RegExp[] {
+  return env.TEST_PATTERNS ? env.TEST_PATTERNS.split(",").map((p) => userRegExp(p.trim(), "TEST_PATTERNS")) : TEST_PATTERNS;
+}
+
 /** Every setting's value, checked: throws the first problem, naming the setting. Used at start and before a save. */
 export function checkSettings(env: NodeJS.ProcessEnv, phases: { name: string; model: { tier: string; effort: string } }[]): void {
   const whole = (name: string, fallback: number, min: number) => {
@@ -115,13 +121,8 @@ export function checkSettings(env: NodeJS.ProcessEnv, phases: { name: string; mo
   budgetSettings(env);
   parsePatterns(env.SECURITY_PATTERNS);
   parseRiskyPaths(env.RISKY_PATHS);
-  for (const p of env.TEST_PATTERNS ? env.TEST_PATTERNS.split(",") : []) {
-    try {
-      new RegExp(p.trim());
-    } catch (e) {
-      throw new Error(`TEST_PATTERNS: ${(e as Error).message}`);
-    }
-  }
+  testPatternsOf(env);
+  autoStartSettings(env); // AUTO_START, ISSUE_POLL_MIN
   targetRepoOf(env);
   modelSettings(env, phases);
 }
@@ -196,7 +197,6 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
   let open: (x: Parameters<typeof openTicket>[1]) => Ticket = () => { throw new Error("The lab is not ready"); };
   // The features, in order: hooks and the after-build steps run in this order (checks before review; the audit
   // commit before ship), and the first permission rule that answers wins.
-  const autoStart = autoStartSettings(env); // a bad AUTO_START or ISSUE_POLL_MIN stops the server here
   let begin: (body: Record<string, unknown>) => Promise<Ticket> = async () => { throw new Error("The lab is not ready"); };
   const lab = createLab({
     store,
@@ -224,7 +224,7 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
         }),
         get maxFixRounds() { return Number(env.MAX_FIX_ROUNDS ?? 3); },
         lastRoundModel: "plan", // the last fix round runs on the model that wrote the plan
-        get testPatterns() { return env.TEST_PATTERNS ? env.TEST_PATTERNS.split(",").map((p) => new RegExp(p.trim())) : TEST_PATTERNS; },
+        get testPatterns() { return testPatternsOf(env); },
         // checkHome: the checks' build-tool caches (createCheckRunner makes it), so Gradle runs in the agent's sandbox too.
         agentSandbox: { get allowedDomains() { return allowedDomains(); }, env, home: os.homedir(), checkHome: path.join(fs.realpathSync.native(dataDir), "check-home") },
       }),
@@ -253,7 +253,7 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
       // The intent forms, for other features (issues fills one in from an issue form).
       ticketForms(repos),
       // Tickets from GitHub issues you pick; only for the repos the lab offers.
-      issues({ gh, query, autoStart: { ...autoStart, get maxParallel() { return Number(env.MAX_PARALLEL ?? 3); }, offered: () => listRepos(repos).map((r) => r.path), start: (b) => begin(b) }, allowed: (repo) => { try { return !!resolveRepo(repo, repos); } catch { return false; } } }),
+      issues({ gh, query, autoStart: { get enabled() { return autoStartSettings(env).enabled; }, get pollMin() { return autoStartSettings(env).pollMin; }, get maxParallel() { return Number(env.MAX_PARALLEL ?? 3); }, offered: () => listRepos(repos).map((r) => r.path), start: (b) => begin(b) }, allowed: (repo) => { try { return !!resolveRepo(repo, repos); } catch { return false; } } }),
       debug(),
       report(),
     ],

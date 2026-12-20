@@ -213,7 +213,7 @@ test("invalid values are refused, on save and at start", async () => {
       await a.post("MAX_TURNS", "7");
       const before = fs.readFileSync(file, "utf8");
       const snapshot = { ...lab.config.env };
-      const cases: [string, string, RegExp][] = [["MAX_PARALLEL", "abc", /MAX_PARALLEL must be a whole number of 1 or more/], ["RETRO", "maybe", /RETRO must be on or off/], ["TIER_BUILD", "huge:high", /TIER_BUILD/], ["TARGET_REPO", "/no/such/folder", /TARGET_REPO/]];
+      const cases: [string, string, RegExp][] = [["MAX_PARALLEL", "abc", /MAX_PARALLEL must be a whole number of 1 or more/], ["RETRO", "maybe", /RETRO must be on or off/], ["TIER_BUILD", "huge:high", /TIER_BUILD/], ["TARGET_REPO", "/no/such/folder", /TARGET_REPO/], ["AUTO_START", "maybe", /AUTO_START must be on or off/], ["ISSUE_POLL_MIN", "abc", /ISSUE_POLL_MIN must be a positive number of minutes/]];
       for (const [name, value, msg] of cases) {
         const res = await a.post(name, value);
         assert.equal(res.status, 400, name);
@@ -237,6 +237,11 @@ test("invalid values are refused, on save and at start", async () => {
   const msg = await quietly(() => startServer(b.deps).then(() => "", (err: Error) => err.message));
   assert.match(msg, /MAX_PARALLEL/);
   assert.match(msg, /Settings screen/);
+  // AUTO_START's saved value gets the same note at start.
+  fs.writeFileSync(b.file, JSON.stringify({ AUTO_START: "maybe" }));
+  const auto = await quietly(() => startServer(b.deps).then(() => "", (err: Error) => err.message));
+  assert.match(auto, /AUTO_START/);
+  assert.match(auto, /Settings screen/);
 });
 
 test("PORT and OPEN_BROWSER need a restart; every other setting applies live", async () => {

@@ -1,3 +1,4 @@
+import { userRegExp } from "../../core/pattern.ts";
 /** Built-in security patterns: permissions and tool access, shell and processes, file paths, auth and secrets, network. */
 export const SECURITY_PATTERNS: RegExp[] = [
   /permission|sandbox|allowedTools|canUseTool|allowedDomains|disallowedTools/i,
@@ -74,5 +75,5 @@ export function securityMatches(diff: string, patterns: RegExp[]): PatternMatch[
 /** The pattern list from configuration: unset gives the built-in list, a set value (even empty) replaces it. */
 export function parsePatterns(env: string | undefined): RegExp[] {
   if (env === undefined) return SECURITY_PATTERNS;
-  return env.split(",").map((p) => p.trim()).filter(Boolean).map((p) => new RegExp(p));
+  return env.split(",").map((p) => p.trim()).filter(Boolean).map((p) => userRegExp(p, "SECURITY_PATTERNS"));
 }

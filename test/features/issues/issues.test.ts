@@ -301,14 +301,16 @@ test("auto-start off: no issues are read on a timer", async () => {
 });
 
 test("auto-start on: polls at start and every ISSUE_POLL_MIN minutes", async () => {
-  mock.timers.enable({ apis: ["setInterval"] });
+  mock.timers.enable({ apis: ["setTimeout"] }); // each look schedules the next with the current ISSUE_POLL_MIN
+  // flush() waits on setTimeout, which is mocked here: let the pending promises settle on setImmediate instead.
+  const settle = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
   try {
     const r = readyLab({ pollMin: 5 });
     r.lab.start();
-    await flush();
+    await settle();
     assert.equal(r.graphql(), 2, "one per GitHub repo");
     mock.timers.tick(5 * 60_000);
-    await flush();
+    await settle();
     assert.equal(r.graphql(), 4);
   } finally {
     mock.timers.reset();

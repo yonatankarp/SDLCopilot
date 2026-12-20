@@ -294,10 +294,12 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
     ],
     routes,
     start: () => {
-      if (!autoStart?.enabled) return;
-      const poll = () => pollReady().catch((e) => console.error(`Auto-start: ${e.message}`));
-      void poll();
-      setInterval(poll, autoStart.pollMin * 60_000).unref();
+      if (!autoStart) return;
+      // AUTO_START and ISSUE_POLL_MIN are read at each look (the Settings screen changes them while the lab runs):
+      // the loop always runs, and a look does nothing while it is off. The next look waits the current ISSUE_POLL_MIN.
+      const poll = () => (autoStart.enabled ? pollReady() : Promise.resolve()).catch((e) => console.error(`Auto-start: ${e.message}`));
+      const again = () => setTimeout(() => { void poll().finally(again); }, autoStart.pollMin * 60_000).unref();
+      void poll().finally(again);
     },
     fields: (t) => ({ issue: linkOf(t.id) ?? null }),
     on: {
