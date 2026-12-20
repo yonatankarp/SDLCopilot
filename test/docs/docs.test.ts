@@ -276,3 +276,13 @@ test("demo segments: idle sped up to fit, too much normal time is an error", asy
   assert.ok(typeof merged !== "string");
   assert.equal(merged.length, 3);
 });
+
+test("the configuration guide states the priority order, the flag syntax and the restart-only settings", () => {
+  const t = read("docs/guide/configuration.md");
+  assert.ok(t.includes("npm start -- --"));
+  assert.ok(/PORT/.test(t) && /OPEN_BROWSER/.test(t) && /restart-only/.test(t));
+  const at = (s: string) => t.indexOf(s);
+  const order = ["A ticket's own choice", "The Settings screen", "An `npm start` flag", "The environment variable", "The default"].map(at);
+  assert.ok(order.every((i) => i >= 0) && order.every((i, k) => k === 0 || i > order[k - 1]), "ticket, Settings, flags, environment, default");
+  assert.ok(t.includes("tier and effort"));
+});

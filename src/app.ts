@@ -12,7 +12,9 @@ import { openStore, type Ticket } from "./core/store.ts";
 import { eventStream } from "./core/web/events.ts";
 import { requests } from "./core/web/requests.ts";
 import { envSettings, settings } from "./core/web/settings.ts";
-import { overridesFile, readOverrides } from "./core/overrides.ts";
+import { overridesFile, readOverrides, SETTINGS } from "./core/overrides.ts";
+import { createConfig, parseFlags } from "./core/config.ts";
+import { modelSettings } from "./core/models.ts";
 import { staticFiles } from "./core/web/static.ts";
 import { ARTIFACTS_ROOT } from "./features/artifacts/artifacts.ts";
 import { artifacts } from "./features/artifacts/index.ts";
@@ -66,18 +68,87 @@ export interface AppDeps {
   gh: Gh;
   /** The checks' runner; none: the sandbox (fails closed). */
   runCheck?: RunCheck;
+  /** The arguments after `npm start --` (src/server.ts passes process.argv.slice(2)): `--name=value` settings. */
+  flags?: string[];
+}
+
+/** TARGET_REPO as a real git repo's path; null when not set. Throws a message naming it. */
+export function targetRepoOf(env: NodeJS.ProcessEnv): string | null {
+  if (!env.TARGET_REPO) return null;
+  try {
+    const dir = fs.realpathSync(env.TARGET_REPO);
+    assertGitRepo(dir);
+    return dir;
+  } catch (e) {
+    throw new Error(`TARGET_REPO: ${(e as NodeJS.ErrnoException).code === "ENOENT" ? `there is no folder ${env.TARGET_REPO}` : (e as Error).message}`);
+  }
+}
+
+/** Every setting's value, checked: throws the first problem, naming the setting. Used at start and before a save. */
+export function checkSettings(env: NodeJS.ProcessEnv, phases: { name: string; model: { tier: string; effort: string } }[]): void {
+  const whole = (name: string, fallback: number, min: number) => {
+    const v = env[name];
+    const n = Number(v ?? fallback);
+    if (!Number.isInteger(n) || n < min) throw new Error(`${name} must be a whole number of ${min} or more, not "${v}"`);
+  };
+  const minutes = (name: string, fallback: number) => {
+    const v = env[name];
+    const n = Number(v ?? fallback);
+    if (!Number.isFinite(n) || n <= 0) throw new Error(`${name} must be a positive number of minutes, not "${v}"`);
+  };
+  const maxParallel = Number(env.MAX_PARALLEL ?? 3);
+  if (!Number.isInteger(maxParallel) || maxParallel < 1) throw new Error(`MAX_PARALLEL must be a whole number of 1 or more, not "${env.MAX_PARALLEL}"`);
+  whole("PORT", DEFAULT_PORT, 0);
+  whole("MAX_TURNS", 80, 1);
+  whole("MAX_FIX_ROUNDS", 3, 0);
+  whole("MAX_PR_RUNS", 3, 0);
+  whole("MAX_REVIEW_ROUNDS", 2, 0);
+  whole("MAX_SECURITY_ROUNDS", 2, 0);
+  minutes("CHECK_TIMEOUT_MIN", 15);
+  minutes("PR_POLL_MIN", 3);
+  const ciWatchMin = Number(env.MAIN_CI_WATCH_MIN ?? 120);
+  if (!Number.isFinite(ciWatchMin) || ciWatchMin <= 0) throw new Error("MAIN_CI_WATCH_MIN must be a positive number of minutes");
+  if ((env.RETRO ?? "on") !== "on" && env.RETRO !== "off") throw new Error("RETRO must be on or off");
+  const maxBudget = Number(env.MAX_BUDGET_USD ?? 1);
+  if (!Number.isFinite(maxBudget) || maxBudget <= 0) throw new Error(`MAX_BUDGET_USD must be a positive number of dollars, not "${env.MAX_BUDGET_USD}"`);
+  budgetSettings(env);
+  parsePatterns(env.SECURITY_PATTERNS);
+  parseRiskyPaths(env.RISKY_PATHS);
+  for (const p of env.TEST_PATTERNS ? env.TEST_PATTERNS.split(",") : []) {
+    try {
+      new RegExp(p.trim());
+    } catch (e) {
+      throw new Error(`TEST_PATTERNS: ${(e as Error).message}`);
+    }
+  }
+  targetRepoOf(env);
+  modelSettings(env, phases);
 }
 
 /**
  * The composition root: settings from the environment, the parts wired together, the features' routes, listen.
  * src/server.ts starts it with the real agent and gh; the end-to-end tests with fakes. Resolves once listening.
  */
-export async function startServer({ env: given, query, gh, runCheck }: AppDeps) {
+export async function startServer({ env: given, query, gh, runCheck, flags: argv }: AppDeps) {
   const dataDir = given.DATA_DIR ?? defaultDataDir();
-  // Settings saved in the app override the environment's (DATA_DIR excepted: it says where they are).
-  const saved = readOverrides(overridesFile(dataDir));
-  const env: NodeJS.ProcessEnv = { ...given, ...saved, DATA_DIR: given.DATA_DIR };
-  const PORT = Number(env.PORT ?? DEFAULT_PORT);
+  const file = overridesFile(dataDir);
+  // Priority: saved in the app > flags (npm start -- --name=value) > environment > default (DATA_DIR: the environment's only).
+  const flags = parseFlags(argv ?? [], (n) => SETTINGS.some((x) => x.name === n) || /^TIER_[A-Z0-9_]+$/.test(n));
+  const config = createConfig({ given, flags, file });
+  const env = config.env; // one object, updated in place when a setting is saved: read it where used
+  /** A bad value that was saved in the app says so: it may be what keeps the server from starting. */
+  const checked = (phases: Parameters<typeof checkSettings>[1]) => {
+    try {
+      checkSettings(env, phases);
+    } catch (e) {
+      const msg = (e as Error).message;
+      const name = Object.keys(readOverrides(file)).find((k) => new RegExp(`\\b${k}\\b`).test(msg));
+      throw name ? new Error(`${msg} (${name}'s value was saved on the Settings screen, in ${file})`) : e;
+    }
+  };
+  checked([]);
+  const started = { ...env }; // what this run started with: PORT and OPEN_BROWSER only change at a restart
+  const PORT = Number(started.PORT ?? DEFAULT_PORT);
   // The port first, before the database: a second start must not mark the running lab's tickets interrupted.
   let handle: http.RequestListener = (_req, res) => send(res, 503, { error: "Starting" });
   const server = http.createServer((req, res) => handle(req, res));
@@ -87,17 +158,13 @@ export async function startServer({ env: given, query, gh, runCheck }: AppDeps) 
     server.listen(PORT, "127.0.0.1", resolve);
   });
 
-  // TARGET_REPO is optional: it's added to the repos you can pick, and the form starts on it.
-  let targetRepo: string | null = null;
-  if (env.TARGET_REPO) {
-    try {
-      targetRepo = fs.realpathSync(env.TARGET_REPO);
-      assertGitRepo(targetRepo);
-    } catch (e) {
-      throw new Error(`TARGET_REPO: ${(e as NodeJS.ErrnoException).code === "ENOENT" ? `there is no folder ${env.TARGET_REPO}` : (e as Error).message}`);
-    }
-  }
-  const repos: RepoSettings = { roots: repoRoots(env.REPO_ROOTS), clones: path.join(dataDir, "repos"), extra: targetRepo ? [targetRepo] : [] };
+  // TARGET_REPO is optional: it's added to the repos you can pick, and the form starts on it. Read each time: a saved change applies at once.
+  const targetRepo = () => targetRepoOf(env);
+  const repos: RepoSettings = {
+    get roots() { return repoRoots(env.REPO_ROOTS); },
+    clones: path.join(dataDir, "repos"),
+    get extra() { const t = targetRepo(); return t ? [t] : []; },
+  };
   const worktreeRoot = path.join(dataDir, "worktrees");
   fs.mkdirSync(worktreeRoot, { recursive: true });
   assertNotInWorktree(path.dirname(import.meta.dirname), worktreeRoot);
@@ -113,37 +180,32 @@ export async function startServer({ env: given, query, gh, runCheck }: AppDeps) 
     try {
       return path.dirname(path.resolve(worktree, execFileSync("git", ["rev-parse", "--git-common-dir"], { cwd: worktree, encoding: "utf8", stdio: "pipe" }).trim()));
     } catch {
-      return targetRepo; // the worktree is gone: before this step every ticket was TARGET_REPO's
+      return targetRepo(); // the worktree is gone: before this step every ticket was TARGET_REPO's
     }
   });
   const events = new EventEmitter();
   // Hosts a check, and the agent's sandboxed Bash, may reach: none unless you list them.
-  const allowedDomains = (env.VERIFY_ALLOWED_DOMAINS ?? "").split(",").map((d) => d.trim()).filter(Boolean);
-  const maxParallel = Number(env.MAX_PARALLEL ?? 3);
-  if (!Number.isInteger(maxParallel) || maxParallel < 1) throw new Error(`MAX_PARALLEL must be a whole number of 1 or more, not "${env.MAX_PARALLEL}"`);
+  const allowedDomains = () => (env.VERIFY_ALLOWED_DOMAINS ?? "").split(",").map((d) => d.trim()).filter(Boolean);
   /** A ticket's change since it started, without the audit trail: what the reviewer reads, ships and the diff view shows. */
   // The branch it started from is ship's column, read through the lab (set below, before any ticket runs).
   const baseOf = (t: Ticket) => ticketBaseRef(t.repo, repos, (lab.view(t).baseBranch as string | null | undefined) ?? null);
   const changeOf = (t: Ticket) => reviewDiff(t.repo, t.worktree, baseOf(t), undefined, [ARTIFACTS_ROOT]);
 
-  const ciWatchMin = Number(env.MAIN_CI_WATCH_MIN ?? 120);
-  if (!Number.isFinite(ciWatchMin) || ciWatchMin <= 0) throw new Error("MAIN_CI_WATCH_MIN must be a positive number of minutes");
-
-  const retroSetting = env.RETRO ?? "on";
-  if (retroSetting !== "on" && retroSetting !== "off") throw new Error("RETRO must be on or off");
   // The retro opens its proposal tickets through the lab it is part of: set once the lab exists.
   let open: (x: Parameters<typeof openTicket>[1]) => Ticket = () => { throw new Error("The lab is not ready"); };
   // The features, in order: hooks and the after-build steps run in this order (checks before review; the audit
   // commit before ship), and the first permission rule that answers wins.
-  const budgets = budgetSettings(env); // a bad MAX_TICKET_USD or MAX_BUILD_BUDGET_USD stops the server here
   const lab = createLab({
     store,
     gh,
     events,
     query,
-    maxTurns: Number(env.MAX_TURNS ?? 80),
-    ...budgets,
-    maxParallel,
+    // Getters: read for each run, so a saved change applies to the next one.
+    get maxTurns() { return Number(env.MAX_TURNS ?? 80); },
+    get maxBudgetUsd() { return budgetSettings(env).maxBudgetUsd; },
+    get maxBuildBudgetUsd() { return budgetSettings(env).maxBuildBudgetUsd; },
+    get maxTicketUsd() { return budgetSettings(env).maxTicketUsd; },
+    get maxParallel() { return Number(env.MAX_PARALLEL ?? 3); },
     env, // TIER_<PHASE>, MODEL_STRONG/BALANCED/FAST; a typo stops the server here
     features: [
       // The repo's CLAUDE.md and skills, read at the commit the ticket started from.
@@ -153,18 +215,18 @@ export async function startServer({ env: given, query, gh, runCheck }: AppDeps) 
         // Fails closed: no sandbox for this OS (or its dependencies missing) and the server doesn't start.
         runCheck: runCheck ?? await createCheckRunner({
           dataDir,
-          allowedDomains,
-          timeoutMs: Number(env.CHECK_TIMEOUT_MIN ?? 15) * 60_000,
+          get allowedDomains() { return allowedDomains(); },
+          get timeoutMs() { return Number(env.CHECK_TIMEOUT_MIN ?? 15) * 60_000; },
         }),
-        maxFixRounds: Number(env.MAX_FIX_ROUNDS ?? 3),
+        get maxFixRounds() { return Number(env.MAX_FIX_ROUNDS ?? 3); },
         lastRoundModel: "plan", // the last fix round runs on the model that wrote the plan
-        testPatterns: env.TEST_PATTERNS ? env.TEST_PATTERNS.split(",").map((p) => new RegExp(p.trim())) : TEST_PATTERNS,
+        get testPatterns() { return env.TEST_PATTERNS ? env.TEST_PATTERNS.split(",").map((p) => new RegExp(p.trim())) : TEST_PATTERNS; },
         // checkHome: the checks' build-tool caches (createCheckRunner makes it), so Gradle runs in the agent's sandbox too.
-        agentSandbox: { allowedDomains, env, home: os.homedir(), checkHome: path.join(fs.realpathSync.native(dataDir), "check-home") },
+        agentSandbox: { get allowedDomains() { return allowedDomains(); }, env, home: os.homedir(), checkHome: path.join(fs.realpathSync.native(dataDir), "check-home") },
       }),
       // The UI before and after the change, for the reviewer and the PR: after the checks, before the review.
       visual({
-        runCapture: createCaptureRunner({ dataDir, allowedDomains, timeoutMs: Number(env.CHECK_TIMEOUT_MIN ?? 15) * 60_000 }, {
+        runCapture: createCaptureRunner({ dataDir, get allowedDomains() { return allowedDomains(); }, get timeoutMs() { return Number(env.CHECK_TIMEOUT_MIN ?? 15) * 60_000; } }, {
           // The checks' sandbox, handed over here: a feature never imports another.
           envKeep: ENV_KEEP,
           toolchainDirs,
@@ -178,12 +240,12 @@ export async function startServer({ env: given, query, gh, runCheck }: AppDeps) 
         changedFiles: (t) => changedFiles(t.repo, t.worktree, baseOf(t), [ARTIFACTS_ROOT]),
         dataDir,
       }),
-      review({ maxRounds: Number(env.MAX_REVIEW_ROUNDS ?? 2), diff: changeOf }),
-      security({ maxRounds: Number(env.MAX_SECURITY_ROUNDS ?? 2), diff: changeOf, patterns: parsePatterns(env.SECURITY_PATTERNS) }),
+      review({ get maxRounds() { return Number(env.MAX_REVIEW_ROUNDS ?? 2); }, diff: changeOf }),
+      security({ get maxRounds() { return Number(env.MAX_SECURITY_ROUNDS ?? 2); }, diff: changeOf, get patterns() { return parsePatterns(env.SECURITY_PATTERNS); } }),
       artifacts(),
-      shipping({ gh, diff: changeOf, pollMin: Number(env.PR_POLL_MIN ?? 3), maxPrRuns: Number(env.MAX_PR_RUNS ?? 3), ciWatchMin, riskyPaths: parseRiskyPaths(env.RISKY_PATHS), open: (x) => open(x) }),
+      shipping({ gh, diff: changeOf, get pollMin() { return Number(env.PR_POLL_MIN ?? 3); }, get maxPrRuns() { return Number(env.MAX_PR_RUNS ?? 3); }, get ciWatchMin() { return Number(env.MAIN_CI_WATCH_MIN ?? 120); }, get riskyPaths() { return parseRiskyPaths(env.RISKY_PATHS); }, open: (x) => open(x) }),
       // After a merge: propose changes to the repo's own instructions from the ticket's record (you approve them).
-      retro({ enabled: retroSetting === "on", query, open: (x) => open(x), readInstructions, baseRef: (repo) => baseRef(repo, repos) }),
+      retro({ get enabled() { return (env.RETRO ?? "on") === "on"; }, query, open: (x) => open(x), readInstructions, baseRef: (repo) => baseRef(repo, repos) }),
       // The intent forms, for other features (issues fills one in from an issue form).
       ticketForms(repos),
       // Tickets from GitHub issues you pick; only for the repos the lab offers.
@@ -192,12 +254,18 @@ export async function startServer({ env: given, query, gh, runCheck }: AppDeps) 
       report(),
     ],
   });
+  // TIER_<PHASE> needs the phases, which exist once the lab does: a flag for a phase that isn't there, and every tier, are checked now.
+  const phaseDefs = lab.phases;
+  for (const k of Object.keys(flags)) {
+    if (k.startsWith("TIER_") && !phaseDefs.some((p) => `TIER_${p.name.toUpperCase()}` === k)) throw new Error(`Unknown flag --${k.toLowerCase().replace(/_/g, "-")}: there is no setting ${k}`);
+  }
+  checked(phaseDefs);
   open = (x) => openTicket({ lab, repos, worktreeRoot }, x).ticket;
   const interrupted = store.markInterrupted(lab.statuses);
   lab.restarted(interrupted);
 
   // The routes: the core's, the lab's front door (tickets, repos), then the features'. The first match wins.
-  const groups = [staticFiles(), eventStream(events), settings(lab.core.models, lab.statuses, lab.core.store, lab.weekly), envSettings(given, env, overridesFile(dataDir), Object.keys(lab.core.models.defaults)), repoPicker(repos, targetRepo), tickets({ lab, repos, worktreeRoot }), requests(lab)];
+  const groups = [staticFiles(), eventStream(events), settings(() => lab.core.models, lab.statuses, lab.core.store, lab.weekly), envSettings({ config, started, validate: (cand) => checkSettings(cand, phaseDefs), phases: phaseDefs.map((p) => p.name), onChange: () => lab.settingsChanged() }), repoPicker(repos, targetRepo), tickets({ lab, repos, worktreeRoot }), requests(lab)];
   const route = router([...groups.flatMap((g) => g.routes), ...lab.routes()]);
 
   handle = async (req, res) => {
@@ -218,12 +286,12 @@ export async function startServer({ env: given, query, gh, runCheck }: AppDeps) 
     const link = tokenLink(PORT, newToken); // printed once: only its hash is on disk
     console.log(`${PRODUCT_NAME}: open this link once, your browser keeps the token:`);
     console.log(`  ${link}`);
-    if (env.OPEN_BROWSER === "1") openInBrowser(link, (err) => err && console.error(`Could not open the browser: ${err.message}`));
+    if (started.OPEN_BROWSER === "1") openInBrowser(link, (err) => err && console.error(`Could not open the browser: ${err.message}`));
   } else {
     console.log(`${PRODUCT_NAME} on http://localhost:${PORT} (a new browser, or one that lost its key: npm run link)`);
   }
   console.log(`Repos: ${listRepos(repos).length} to choose from (in ${repos.roots.join(", ") || "no REPO_ROOTS folder"}, and GitHub clones)`);
   console.log(`Data: ${dataDir}${interrupted.length ? ` (${interrupted.length} unfinished ticket(s) marked interrupted)` : ""}`);
-  return { server, lab, port: (server.address() as { port: number }).port, token: newToken };
+  return { server, lab, config, allowedDomains, port: (server.address() as { port: number }).port, token: newToken };
 }
 

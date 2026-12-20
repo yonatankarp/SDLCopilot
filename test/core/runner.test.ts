@@ -4,6 +4,7 @@ import { openStore, type Ticket } from "../../src/core/store.ts";
 import { status } from "../../src/core/statuses.ts";
 import { createTicket, FAIL, makeLab, MODELS, setup, msg, result } from "../lab.ts";
 import { leftForYou } from "../../src/core/runner.ts";
+import { ticketModels } from "../../src/core/models.ts";
 
 test("Bash waits for approval, then the run completes and is stored", async () => {
   let bashDecision: unknown;
@@ -372,4 +373,95 @@ test("the plan's weekly window: the last run's 7-day rate_limit_event; other win
   await done;
   const w = runner.weekly()!;
   assert.deepEqual({ used: w.used, resetsAt: w.resetsAt }, { used: 0.19, resetsAt: 1798131600_000 });
+});
+
+// Settings read while the lab runs (the Settings screen changes them).
+const mk = (store: ReturnType<typeof openStore>, id: string, models = MODELS) =>
+  createTicket(store, { id, repo: "/r", title: "t", prompt: "p", models, status: "queued", phase: "build", branch: id, worktree: `/tmp/wt-${id}`, sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+
+test("maxTurns and budgets are read per run", async () => {
+  const store = openStore(":memory:");
+  const turns: unknown[] = [];
+  let n = 5;
+  const lab = makeLab({ store, over: { get maxTurns() { return n; } }, query: ({ options }) => { turns.push(options.maxTurns); return (async function* () { yield result(0.01); })(); } });
+  mk(store, "t-1");
+  lab.enqueue("t-1", "p");
+  await rest();
+  n = 9;
+  lab.enqueue("t-1", "p");
+  await rest();
+  assert.deepEqual(turns, [5, 9]);
+});
+
+test("lowering maxParallel stops no running ticket and starts none until under the limit", async () => {
+  const store = openStore(":memory:");
+  let limit = 3;
+  let started = 0;
+  let aborted = 0;
+  const release: (() => void)[] = [];
+  const lab = makeLab({
+    store,
+    over: { get maxParallel() { return limit; } },
+    query: ({ options }) => {
+      started++;
+      options.abortController?.signal.addEventListener("abort", () => aborted++);
+      return (async function* () { await new Promise<void>((r) => release.push(r)); yield result(0.01); })();
+    },
+  });
+  for (const id of ["t-1", "t-2", "t-3", "t-4"]) { mk(store, id); lab.enqueue(id, "p"); }
+  await rest();
+  assert.equal(started, 3);
+  limit = 1;
+  lab.settingsChanged();
+  await rest();
+  assert.equal(started, 3, "none started, none aborted");
+  release.shift()!(); // 2 still running: under the old limit, over the new
+  await rest();
+  assert.equal(started, 3);
+  release.shift()!();
+  await rest();
+  assert.equal(started, 3, "1 still running");
+  release.shift()!();
+  await rest();
+  assert.equal(started, 4, "the 4th starts once none runs");
+  assert.equal(aborted, 0);
+  release.forEach((r) => r());
+});
+
+test("models follow the env for new tickets only", async () => {
+  const store = openStore(":memory:");
+  const env: Record<string, string> = {};
+  const seen: Record<string, { model?: unknown; effort?: unknown }> = {};
+  let current = "";
+  const lab = makeLab({
+    store,
+    over: { env },
+    query: ({ options }) => { seen[current] = { model: options.model, effort: options.effort }; return (async function* () { yield result(0.01); })(); },
+  });
+  const newTicket = (id: string, requested?: unknown) => mk(store, id, ticketModels(requested, lab.core.models));
+  const run = async (id: string) => { current = id; lab.enqueue(id, "p"); await rest(); };
+
+  // Created before the change, with build on strong:high (AC13).
+  newTicket("old", { build: { tier: "strong", effort: "high" } });
+  assert.deepEqual(store.getTicket("old")!.models.build, { tier: "strong", effort: "high", model: "opus" });
+
+  env.TIER_BUILD = "fast:low";
+  env.MODEL_STRONG = "some-other-model";
+  const m = lab.core.models;
+  assert.deepEqual([m.defaults.build.tier, m.defaults.build.effort], ["fast", "low"], "the new default");
+  assert.equal(m.tiers.strong, "some-other-model");
+
+  await run("old");
+  assert.deepEqual(seen.old, { model: "opus", effort: "high" }, "an existing ticket keeps its tier, effort and model");
+
+  // Created after: the form's defaults give fast:low; a choice of strong:high is kept (AC12) and uses the new model.
+  newTicket("dflt");
+  assert.deepEqual([store.getTicket("dflt")!.models.build.tier, store.getTicket("dflt")!.models.build.effort], ["fast", "low"]);
+  await run("dflt");
+  assert.equal(seen.dflt.effort, "low");
+  assert.notEqual(seen.dflt.model, "opus");
+
+  newTicket("strong", { build: { tier: "strong", effort: "high" } });
+  await run("strong");
+  assert.deepEqual(seen.strong, { model: "some-other-model", effort: "high" });
 });

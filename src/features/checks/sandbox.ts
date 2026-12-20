@@ -109,6 +109,10 @@ let windowsQueue: Promise<unknown> = Promise.resolve();
  * Runs one check under p. On Windows one check at a time: each one restarts the sandbox with its own grants,
  * so a check can write only its own worktree. Elsewhere checks run side by side, each with its own policy.
  */
+// Checks running now: the sandbox is restarted (new allowed hosts) only when none is, so a running check is never cut off.
+let busy = 0;
+let idle: (() => void)[] = [];
+
 export function runInSandbox(
   p: SandboxPaths,
   allowedDomains: string[],
@@ -123,7 +127,12 @@ export function runInSandbox(
     await startSandbox(allowedDomains, session);
     // Cancelled while waiting its turn (Windows) or while the sandbox restarted: don't start it at all.
     if (signal.aborted) return { exitCode: null, output: "Cancelled before the check started.", timedOut: false, durationMs: 0 };
-    return runSandboxed(policy, command, p.worktree, env, timeoutMs, signal);
+    busy++;
+    try {
+      return await runSandboxed(policy, command, p.worktree, env, timeoutMs, signal);
+    } finally {
+      if (--busy === 0) idle.splice(0).forEach((r) => r());
+    }
   };
   if (process.platform !== "win32") return run();
   const result = windowsQueue.then(run);
@@ -140,7 +149,11 @@ export async function startSandbox(allowedDomains: string[], filesystem?: Filesy
   const key = JSON.stringify({ allowedDomains, filesystem });
   if (started === key) return;
   if (!SandboxManager.isSupportedPlatform()) throw new Error(`Checks need a sandbox, and ${process.platform} isn't supported by it.`);
-  if (started !== null) await SandboxManager.reset();
+  if (started !== null) {
+    while (busy > 0) await new Promise<void>((r) => idle.push(r)); // a check is running: wait for it
+    if (started === key) return;
+    await SandboxManager.reset();
+  }
   started = null;
   // The dependency check reads the started config (on Windows, to find the helper), so it runs after initialize.
   const init = () => SandboxManager.initialize(

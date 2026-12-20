@@ -1,8 +1,20 @@
 # Configuration
 
-Settings are environment variables, read when the server starts. Set them in front of the command: `REPO_ROOTS=~/code npm start`. Where a setting matters to a feature, that feature's page says so.
+Every setting takes its value from the first of these that has one:
 
-You can also set them on the **Settings** screen in the app. A value saved there overrides the environment variable of the same name, and **Reset** goes back to the environment's. They are kept in `DATA_DIR/settings.json` and, like the environment, read when the server starts: a changed setting shows **Restart to apply** until you restart it. `DATA_DIR` can only be set in the environment, since it says where that file is.
+1. **A ticket's own choice**: only a phase's tier and effort (chosen in the new-ticket form). No other setting can be set per ticket.
+2. **The Settings screen**: a value saved in the app, kept in `DATA_DIR/settings.json` between runs. **Reset** removes it.
+3. **An `npm start` flag**: `npm start -- --max-turns=5` (or `npm run dev -- --max-turns=5`).
+4. **The environment variable**: `REPO_ROOTS=~/code npm start`.
+5. **The default**.
+
+The Settings screen shows each setting's environment value, flag value, saved value, the effective value and which of these it comes from. Where a setting matters to a feature, that feature's page says so.
+
+**Flags** are given after `--`, as `--name=value`. The name is the setting's name in any case, and `-` and `_` count the same: `--max-turns=5`, `--MAX_TURNS=5` and `--max_turns=5` all set `MAX_TURNS`. `--name=` sets an empty value; if a setting is given twice, the last wins. The server refuses to start on an unknown setting, a flag without `=value`, or `--data-dir`. Without the `--` (`npm start --max-turns=5`) npm keeps the flag for itself and the lab doesn't read it.
+
+**Changes apply while the server runs**: a value saved or reset on the Settings screen is used by the next agent run, check, review round, pull-request look, ticket started or new-ticket form. Work already running keeps the values it started with (lowering `MAX_PARALLEL` stops no running ticket). Only `PORT` and `OPEN_BROWSER` are restart-only: the Settings screen shows **Restart to apply** for them until you restart. Changes to `TIER_<PHASE>` and `MODEL_*` apply to tickets created afterwards; existing tickets keep what they recorded.
+
+An invalid value is refused: on the Settings screen the save fails with the setting's message and nothing changes; in a flag, the environment or a hand-edited `settings.json` the server doesn't start. `DATA_DIR` can only be set in the environment, since it says where `settings.json` is.
 
 | Env var | Default | Meaning |
 |---|---|---|

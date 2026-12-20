@@ -31,8 +31,15 @@ export interface ShipSettings {
  * ticket's base branch and PR (fields), the ship statuses, the diff view, and the PR polling.
  * done → shipping → pr_open → merged | pr_closed (GitHub), or done → merged (a local merge).
  */
-export const shipping = ({ gh, diff, pollMin, maxPrRuns, abortMerge, open, ciWatchMin, now, riskyPaths }: ShipSettings): FeatureFactory => (core) => {
-  const shipper = createShipper({ core, gh, diff, maxPrRuns, abortMerge, open, ciWatchMin, now, riskyPaths });
+export const shipping = (s: ShipSettings): FeatureFactory => (core) => {
+  const { gh, diff, abortMerge, open, now } = s;
+  // Getters: the limits are read where used, so a changed setting applies to the next PR look.
+  const shipper = createShipper({
+    core, gh, diff, abortMerge, open, now,
+    get maxPrRuns() { return s.maxPrRuns; },
+    get ciWatchMin() { return s.ciWatchMin; },
+    get riskyPaths() { return s.riskyPaths; },
+  });
   const ticketOf = (id: string) => found(core.store.getTicket(id), "No such ticket");
   /** "Review passed · CI 3 of 4 · merges when green": what is known of the PR; unknown parts are left out. */
   const REVIEWS: Record<string, string> = { APPROVED: "Review passed", CHANGES_REQUESTED: "Changes requested", REVIEW_REQUIRED: "Review pending" };
@@ -142,11 +149,12 @@ export const shipping = ({ gh, diff, pollMin, maxPrRuns, abortMerge, open, ciWat
       },
     ],
     start() {
-      if (!pollMin) return;
+      if (!s.pollMin) return;
       // Open PRs: CI, conflicts, comments, merge (09c). Now, then every few minutes.
       const poll = () => shipper.poll().catch((e) => console.error(`Checking pull requests: ${e.message}`));
-      void poll();
-      setInterval(poll, pollMin * 60_000).unref();
+      // Each look schedules the next with the current PR_POLL_MIN.
+      const again = () => setTimeout(() => { void poll().finally(again); }, (s.pollMin || 1) * 60_000).unref();
+      void poll().finally(again);
     },
     api: { ship: shipper.ship, hold: shipper.hold, mergeHeld: shipper.mergeHeld, heldOf: shipper.heldOf, ciOf: shipper.ciOf, afterDone: shipper.afterDone, poll: shipper.poll },
   };

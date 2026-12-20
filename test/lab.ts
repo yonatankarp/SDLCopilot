@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 import type { FeatureFactory } from "../src/core/feature.ts";
 import { ticketModels } from "../src/core/models.ts";
-import { createLab, type QueryFn } from "../src/core/runner.ts";
+import { createLab, type LabDeps, type QueryFn } from "../src/core/runner.ts";
 import { openStore, type Item, type Phase, type Status, type Store, type Ticket } from "../src/core/store.ts";
 import { artifacts } from "../src/features/artifacts/index.ts";
 import { checks } from "../src/features/checks/index.ts";
@@ -16,6 +16,8 @@ import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 /** What the tests build a lab from: the features the server has, with fakes where they'd reach outside. */
 export interface TestLab {
   store: Store;
+  /** Overrides for the lab's deps, getters kept (a setting that changes while it runs). */
+  over?: Partial<LabDeps>;
   events?: EventEmitter;
   query?: QueryFn;
   runCheck?: RunCheck;
@@ -38,7 +40,7 @@ export interface TestLab {
 const noQuery: QueryFn = () => (async function* () {})();
 
 export function makeLab(t: TestLab) {
-  const lab = createLab({
+  const deps: LabDeps = {
     store: t.store,
     events: t.events ?? new EventEmitter(),
     query: t.query ?? noQuery,
@@ -57,7 +59,10 @@ export function makeLab(t: TestLab) {
       ...(t.more ?? []),
       debug(),
     ],
-  });
+  };
+  // Getters pass through as getters: a test changes a setting between runs.
+  if (t.over) Object.defineProperties(deps, Object.getOwnPropertyDescriptors(t.over));
+  const lab = createLab(deps);
   const g = lab.feature<{ reviewSpec: (id: string, approve: boolean, feedback: string) => boolean; reviewPlan: (id: string, approve: boolean, feedback: string, edited?: string) => boolean }>("gates")!;
   return Object.assign(lab, { reviewSpec: g.reviewSpec, reviewPlan: g.reviewPlan });
 }

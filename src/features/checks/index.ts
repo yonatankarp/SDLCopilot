@@ -28,7 +28,11 @@ export interface CheckSettings {
  * agent gets the output and another run to fix it, until maxFixRounds; then the ticket waits for you. The command
  * is the ticket's `checkCommand` field (the plan's, as you approved it). None: nothing to run.
  */
-export const checks = ({ runCheck, maxFixRounds, testPatterns = TEST_PATTERNS, lastRoundModel, agentSandbox: box }: CheckSettings): FeatureFactory => (core) => {
+export const checks = (s: CheckSettings): FeatureFactory => (core) => {
+  // Options are read where used (never copied here): the caller may pass getters, so a changed setting applies next time.
+  const { runCheck, lastRoundModel, agentSandbox: box } = s;
+  const maxFixRounds = () => s.maxFixRounds;
+  const testPatterns = () => s.testPatterns ?? TEST_PATTERNS;
   const { addItem, setStatus, enqueue } = core;
 
   async function verify({ ticket, job, signal, next }: StepContext): Promise<void> {
@@ -53,7 +57,7 @@ export const checks = ({ runCheck, maxFixRounds, testPatterns = TEST_PATTERNS, l
       addItem(ticket.id, { kind: "error", text: `The check failed because the sandbox blocked ${which} in VERIFY_ALLOWED_DOMAINS. This is the lab's setup, not the code, so no fix run started. Add the host${hosts.length === 1 ? "" : "s"} to VERIFY_ALLOWED_DOMAINS, restart the server, then retry the checks.`, meta: { hosts } });
       return void setStatus(ticket.id, "checks_failed");
     }
-    if (fixRound >= maxFixRounds) return void setStatus(ticket.id, "checks_failed");
+    if (fixRound >= maxFixRounds()) return void setStatus(ticket.id, "checks_failed");
     // The same files failed before, in this chain of fix rounds: another would run the same code (#26 ran 12). Not
     // after your message (round 0): you may have fixed the environment, and the agent should see the new output.
     if (fixRound > 0 && tree && last && !last.meta.passed && last.meta.tree === tree) {
@@ -62,7 +66,7 @@ export const checks = ({ runCheck, maxFixRounds, testPatterns = TEST_PATTERNS, l
     }
     const round = fixRound + 1;
     enqueue(ticket.id, fixPrompt(command, r), {
-      resume: true, fix: true, label: `fix after checks, round ${round}`, counters: { ...job.counters, fixRound: round }, ...(round === maxFixRounds && lastRoundModel && { modelOf: lastRoundModel }),
+      resume: true, fix: true, label: `fix after checks, round ${round}`, counters: { ...job.counters, fixRound: round }, ...(round === maxFixRounds() && lastRoundModel && { modelOf: lastRoundModel }),
     });
   }
 
@@ -80,7 +84,7 @@ export const checks = ({ runCheck, maxFixRounds, testPatterns = TEST_PATTERNS, l
         const ac = new AbortController();
         retries.set(id, ac);
         // At the last fix round a failure goes straight back to checks_failed: no agent run.
-        const ctx = { ticket, job: { ticketId: id, prompt: "", counters: { fixRound: maxFixRounds } }, signal: ac.signal };
+        const ctx = { ticket, job: { ticketId: id, prompt: "", counters: { fixRound: maxFixRounds() } }, signal: ac.signal };
         void verify({ ...ctx, next: () => core.continueAfter("checks", ctx) })
           .catch((e) => {
             if (ac.signal.aborted) return; // cancelled: the cancel already ended the ticket
@@ -114,6 +118,7 @@ export const checks = ({ runCheck, maxFixRounds, testPatterns = TEST_PATTERNS, l
       ...(box.checkHome && { env: buildToolEnv(box.checkHome, box.env) }),
       sandbox: agentSandbox({
         ...box,
+        allowedDomains: box.allowedDomains, // read now, for this run
         // Gradle's caches and wrapper (see buildToolEnv), and what a commit on the ticket's branch writes.
         writable: [...(box.checkHome ? [box.checkHome] : []), ...git.writable],
         cwd: ticket.worktree,
@@ -124,14 +129,14 @@ export const checks = ({ runCheck, maxFixRounds, testPatterns = TEST_PATTERNS, l
           path.join(ticket.worktree, ".git"),
           ...git.readOnly,
           // A fix can't weaken a test from Bash either: the tests are read-only (leaving the sandbox asks you).
-          ...(job.fix ? testFiles(ticket.worktree, testPatterns) : []),
+          ...(job.fix ? testFiles(ticket.worktree, testPatterns()) : []),
         ],
         unsandboxed: true,
       }),
     }))(commitPaths(ticket.worktree, ticket.branch)) : undefined,
     // A fix can't make a check pass by weakening it: changing a test asks you.
     decide: ({ tool, input, ticket, job }) =>
-      job.fix && changesTest(tool, input, ticket.worktree, testPatterns) ? { ask: "A fix run wants to change a test", how: "asked you (test change)" } : undefined,
+      job.fix && changesTest(tool, input, ticket.worktree, testPatterns()) ? { ask: "A fix run wants to change a test", how: "asked you (test change)" } : undefined,
     artifacts: (t, items) => ({ "verification.md": renderVerification(t, items) }),
   };
 };
