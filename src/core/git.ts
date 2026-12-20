@@ -22,6 +22,11 @@ export function labGit(cwd: string): (...args: string[]) => string {
   // Node's default 1 MB output cap fails a merge of a long-lived branch: finishing it diffs everything it brought in (ENOBUFS).
   const run = (args: string[]) => execFileSync("git", [...GIT, ...args], { cwd, encoding: "utf8", stdio: "pipe", maxBuffer: 64 * 1024 * 1024 });
   const noHooks = path.resolve(cwd, run(["rev-parse", "--git-common-dir"]).trim(), "lab-no-hooks");
+  // The agent may write its branch's ref (it commits in its sandbox): one that says `ref: refs/heads/main` would have
+  // the server's commits move main. HEAD must name its branch directly. Detached or unborn: nothing to check.
+  const head = (...a: string[]) => { try { return run(["symbolic-ref", "-q", ...a, "HEAD"]).trim(); } catch { return ""; } };
+  const branch = head("--no-recurse");
+  if (branch !== head()) throw new Error(`${branch} points at another branch (${head()}), so git won't run in ${cwd}`);
   return (...args) => run(["-c", `core.hooksPath=${noHooks}`, ...args]);
 }
 

@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { agentSandbox, blockedHosts, buildToolEnv, type RunCheck } from "./sandbox.ts";
+import { agentSandbox, blockedHosts, buildToolEnv, commitPaths, type RunCheck } from "./sandbox.ts";
 import { changesTest, TEST_PATTERNS } from "./tests.ts";
 
 export interface CheckSettings {
@@ -110,23 +110,25 @@ export const checks = ({ runCheck, maxFixRounds, testPatterns = TEST_PATTERNS, l
     },
     afterBuild: verify,
     // Bash in the sandbox the checks use, for phases that have it (the build and its fixes; plan and review don't).
-    session: ({ ticket, job, phase }) => box && phase.tools.includes("Bash") ? {
+    session: ({ ticket, job, phase }) => box && phase.tools.includes("Bash") ? ((git) => ({
       ...(box.checkHome && { env: buildToolEnv(box.checkHome, box.env) }),
       sandbox: agentSandbox({
         ...box,
-        writable: box.checkHome ? [box.checkHome] : [], // Gradle's caches and wrapper: see buildToolEnv
+        // Gradle's caches and wrapper (see buildToolEnv), and what a commit on the ticket's branch writes.
+        writable: [...(box.checkHome ? [box.checkHome] : []), ...git.writable],
         cwd: ticket.worktree,
         readable: [path.join(fs.realpathSync(ticket.repo), ".git")], // a worktree's git data lives in the repo's: git status works
         readOnly: [
           // The worktree's `.git` file says where its git data is, and the lab runs git there unsandboxed (the audit
           // commit, ship): pointed at a config of the agent's making, that would run anything (core.fsmonitor).
           path.join(ticket.worktree, ".git"),
+          ...git.readOnly,
           // A fix can't weaken a test from Bash either: the tests are read-only (leaving the sandbox asks you).
           ...(job.fix ? testFiles(ticket.worktree, testPatterns) : []),
         ],
         unsandboxed: true,
       }),
-    } : undefined,
+    }))(commitPaths(ticket.worktree, ticket.branch)) : undefined,
     // A fix can't make a check pass by weakening it: changing a test asks you.
     decide: ({ tool, input, ticket, job }) =>
       job.fix && changesTest(tool, input, ticket.worktree, testPatterns) ? { ask: "A fix run wants to change a test", how: "asked you (test change)" } : undefined,
