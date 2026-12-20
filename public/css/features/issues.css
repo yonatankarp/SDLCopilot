@@ -41,8 +41,13 @@
 .dep-card { position: absolute; box-sizing: border-box; width: 240px; height: 64px; display: flex; flex-direction: column; justify-content: center; gap: 6px;
   padding: 0 var(--space-3); border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow); color: var(--label); text-decoration: none;
   transition: box-shadow .15s, transform .15s, opacity .15s; }
-.dep-card:hover, .dep-card:focus-visible { box-shadow: var(--shadow-hover); transform: translateY(-1px); text-decoration: none; }
-.dep-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dep-card:hover, .dep-card:focus-within { box-shadow: var(--shadow-hover); transform: translateY(-1px); }
+.dep-card:has(.dep-title:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dep-title { display: block; color: inherit; text-decoration: none; outline: none; }
+.dep-title:hover { text-decoration: none; }
+.dep-title::after { content: ""; position: absolute; inset: 0; border-radius: inherit; } /* the whole card opens the issue */
+.dep-foot { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.dep-start { position: relative; margin-left: auto; flex: none; padding: 1px 10px; font-size: var(--text-xs); }
 .dep-card.cycle { background: color-mix(in srgb, var(--tone-danger) 7%, var(--surface)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--tone-danger) 35%, transparent); }
 .dep-card.taken { opacity: .65; }
 .dep-title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

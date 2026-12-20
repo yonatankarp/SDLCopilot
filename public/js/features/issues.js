@@ -291,7 +291,7 @@ onRender(({ only }) => {
   // The graph keeps an issue a ticket came from: what waits on it still waits.
   const multi = new Set(backlog.issues.map((i) => i.github)).size > 1;
   const label = (i) => (multi ? `${i.github.split("/")[1]}#${i.number}` : `#${i.number}`);
-  const graph = dependencyGraph(backlog.issues.filter((i) => !only || i.repo === only), { label, taken: (i) => taken.has(`${i.github}#${i.number}`) });
+  const graph = dependencyGraph(backlog.issues.filter((i) => !only || i.repo === only), { label, taken: (i) => taken.has(`${i.github}#${i.number}`), start: startFrom });
   if (graph) {
     const view = (asGraph, text) => {
       const b = el("button", { type: "button", ariaPressed: String(showGraph === asGraph) }, text);

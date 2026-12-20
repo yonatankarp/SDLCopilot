@@ -2,7 +2,7 @@ import { graphLayout } from "./deps.js";
 
 // The backlog as a graph: a card per issue that waits or is waited on, in columns by how deep it waits, with an
 // arrow from each blocker to what it blocks. Cards are HTML (the board's own look), arrows an SVG under them.
-// Pointing at a card lights its arrows and dims the rest.
+// Pointing at a card lights its arrows and dims the rest. A card without a ticket has Start, as in the list.
 
 const W = 240, H = 64, GAP_X = 72, GAP_Y = 16, HEAD = 28, LOOP = 44; // LOOP: room on the right for a cycle's arrows
 const NS = "http://www.w3.org/2000/svg";
@@ -23,8 +23,11 @@ function div(className, ...children) {
 
 const caption = (col, last) => (col === last ? "Stuck on a cycle" : col === 0 ? "Start here" : col === 1 ? "Next" : `Step ${col + 1}`);
 
-/** list: issues from orderBacklog. label(i): its short name, like #12. taken(i): a ticket came from it. Null if no links. */
-export function dependencyGraph(list, { label, taken }) {
+/**
+ * list: issues from orderBacklog. label(i): its short name, like #12. taken(i): a ticket came from it. start(i): opens
+ * the new-ticket dialog on it. Null if no links.
+ */
+export function dependencyGraph(list, { label, taken, start }) {
   const { nodes, edges, cols, rows } = graphLayout(list);
   if (!nodes.length) return null;
   const hasCycle = nodes.some((n) => n.cycle);
@@ -69,21 +72,31 @@ export function dependencyGraph(list, { label, taken }) {
     const [repo, num] = n.key.split("#");
     const [tone, status] = n.cycle ? ["cycle", "In a cycle"] : taken(n) ? ["taken", "Ticket started"] : n.ready ? ["ready", "Ready"]
       : ["waits", `Waits on ${n.blockers.map(name).join(", ")}`];
-    const card = document.createElement("a");
-    Object.assign(card, { href: `https://github.com/${repo}/issues/${num}`, target: "_blank", rel: "noopener noreferrer", className: `dep-card ${tone}`, title: `${label(n)} ${n.title}` });
-    card.setAttribute("aria-label", `${label(n)} ${n.title}: ${status}`);
-    card.style.left = `${x}px`;
-    card.style.top = `${y}px`;
-    const title = div("dep-title");
+    // The link covers the card (CSS), so the whole card opens the issue; Start sits above it. A link can't hold a button.
+    const link = document.createElement("a");
+    Object.assign(link, { href: `https://github.com/${repo}/issues/${num}`, target: "_blank", rel: "noopener noreferrer", className: "dep-title", title: `${label(n)} ${n.title}` });
+    link.setAttribute("aria-label", `${label(n)} ${n.title}: ${status}`);
     const ref = document.createElement("span");
     ref.className = "dep-ref";
     ref.textContent = label(n);
-    title.append(ref, ` ${n.title}`);
+    link.append(ref, ` ${n.title}`);
     const badge = div(`dep-status ${tone}`, status);
     badge.title = status; // a long "Waits on" list is cut short on the card
-    card.append(title, badge);
-    card.onmouseenter = card.onfocus = () => light(n.key);
-    card.onmouseleave = card.onblur = () => light(null);
+    const foot = div("dep-foot", badge);
+    if (tone !== "taken") {
+      const go = document.createElement("button");
+      Object.assign(go, { type: "button", className: "dep-start", textContent: "Start" });
+      go.setAttribute("aria-label", `Start ${label(n)}`);
+      go.onclick = () => start(n);
+      foot.append(go);
+    }
+    const card = div(`dep-card ${tone}`, link, foot);
+    card.style.left = `${x}px`;
+    card.style.top = `${y}px`;
+    card.onmouseenter = () => light(n.key);
+    card.onmouseleave = () => light(null);
+    card.addEventListener("focusin", () => light(n.key));
+    card.addEventListener("focusout", () => light(null));
     graph.append(card);
   }
   return div("dep-graph", graph);

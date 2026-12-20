@@ -406,16 +406,23 @@ test("the backlog: open issues without a ticket, and Start fills the dialog with
   // #5 has a ticket, so it has no row; it's still open, so #6 still waits on it.
   await expect(backlog.getByRole("link", { name: /^#5 / })).toHaveCount(0);
   await expect(backlog.getByRole("link", { name: "Blocked by #5" })).toHaveAttribute("href", "https://github.com/octo/demo/issues/5");
-  // The graph: #6 waits on #5, which a ticket came from; each box links to its issue. Graph again: back to the list.
+  // The graph: #6 waits on #5, which a ticket came from; each box links to its issue. Only #6, without a ticket, has
+  // Start, and it fills the dialog as the list's does. List: back to the list.
+  const comments = ghCalls().filter((c) => c[1] === "comment").length;
   await backlog.getByRole("button", { name: "Graph" }).click();
   const graph = backlog.getByRole("group", { name: "Dependency graph" });
   await expect(graph.getByRole("link", { name: /^#5 .*: Ticket started$/ })).toHaveAttribute("href", "https://github.com/octo/demo/issues/5");
   await expect(graph.getByRole("link", { name: "#6 Docs: explain mul(): Waits on #5" })).toHaveAttribute("href", "https://github.com/octo/demo/issues/6");
-  await expect(backlog.getByRole("button", { name: "Start" })).toHaveCount(0);
+  await expect(graph.getByRole("button", { name: "Start #5" })).toHaveCount(0);
+  await graph.getByRole("button", { name: "Start #6" }).click();
+  const fromGraph = page.getByRole("dialog", { name: "New ticket" });
+  await expect(fromGraph.getByText("From #6 Docs: explain mul()")).toBeVisible();
+  await expect(fromGraph.locator("input[name=issue]")).toHaveValue("6");
+  await fromGraph.getByRole("button", { name: "Close" }).click();
+  await expect(fromGraph).toBeHidden();
   await backlog.getByRole("button", { name: "List" }).click();
   await expect(graph).toBeHidden();
 
-  const comments = ghCalls().filter((c) => c[1] === "comment").length;
   await backlog.getByRole("button", { name: "Start" }).click();
   const dialog = page.getByRole("dialog", { name: "New ticket" });
   await expect(dialog.getByText("From #6 Docs: explain mul()")).toBeVisible();
