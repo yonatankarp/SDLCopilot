@@ -5,6 +5,7 @@ import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import type { QueryFn } from "../../src/core/runner.ts";
 import { openStore, type Ticket } from "../../src/core/store.ts";
 import { createTicket, makeLab, MODELS, msg, result } from "../lab.ts";
+import { commitPaths } from "../../src/features/checks/sandbox.ts";
 
 /** A lab whose runs each wait until the test lets them finish (or ask you something). */
 function pool(maxParallel: number, n: number) {
@@ -119,12 +120,14 @@ test("the agent's Bash: sandboxed in the build, test files read-only in a fix ru
   assert.deepEqual(build.filesystem?.denyRead, ["/Users/me"]);
   assert.ok(build.filesystem?.allowRead?.includes(wt) && build.filesystem.allowRead.includes(git));
   // The agent commits in the sandbox (ticket #274: ~5 asks): its git dir, new objects and its own branch's ref.
-  const commit = [gitDir, `${git}/objects`, `${git}/refs/heads/agent/t-1`, `${git}/refs/heads/agent/t-1.lock`, `${git}/logs/refs/heads/agent/t-1`, `${git}/packed-refs.lock`];
+  const mac = process.platform === "darwin"; // elsewhere a commit still asks: see commitPaths
+  const commit = !mac ? [] : [gitDir, `${git}/objects`, `${git}/refs/heads/agent/t-1`, `${git}/refs/heads/agent/t-1.lock`, `${git}/logs/refs/heads/agent/t-1`, `${git}/packed-refs.lock`];
   // Gradle runs in the sandbox on the checks' caches, instead of leaving it for ~/.gradle (ticket #274: 22 asks).
   assert.deepEqual(build.filesystem?.allowWrite, [checkHome, ...commit]);
   // Never what decides what git runs or where its data is, HEAD, other branches, or existing history.
-  const gitReadOnly = [`${gitDir}/HEAD`, `${gitDir}/commondir`, `${gitDir}/gitdir`, `${gitDir}/config.worktree`, `${git}/objects/info`, `${git}/objects/pack`];
+  const gitReadOnly = !mac ? [] : [`${gitDir}/HEAD`, `${gitDir}/commondir`, `${gitDir}/gitdir`, `${gitDir}/config.worktree`, `${git}/objects/info`, `${git}/objects/pack`];
   assert.deepEqual(build.filesystem?.denyWrite, [path.join(wt, ".git"), ...gitReadOnly], "the worktree's .git file says where git runs: never writable");
+  assert.deepEqual(commitPaths(wt, "agent/t-1", "linux"), { writable: [], readOnly: [] }, "bubblewrap can't grant one ref");
   for (const p of build.filesystem!.allowWrite!)
     for (const never of [`${git}/config`, `${git}/hooks`, `${git}/info`, `${git}/refs/heads/main`, `${git}/refs/heads/agent/t-2`, `${git}/packed-refs`])
       assert.ok(!isWithinPath(never, p), `${never} is writable through ${p}`);

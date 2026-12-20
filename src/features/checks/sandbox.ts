@@ -224,8 +224,11 @@ export function agentSandbox(o: { cwd: string; allowedDomains: string[]; env: No
  * readOnly: what says where git's data and config are (commondir, gitdir, config.worktree), HEAD (it stays on the branch),
  * and existing history and alternates (objects/pack, objects/info). The repo's config, hooks, info and other branches
  * stay read-only: whoever writes those chooses what git runs, or moves your branches. Nothing for a repo's own checkout.
+ * macOS only: Linux's sandbox (bubblewrap) can't grant one ref (it skips paths that don't exist yet, like the ref's lock,
+ * and git can't rename onto a single bind-mounted file). There a commit still asks you.
  */
-export function commitPaths(worktree: string, branch: string): { writable: string[]; readOnly: string[] } {
+export function commitPaths(worktree: string, branch: string, platform: NodeJS.Platform = process.platform): { writable: string[]; readOnly: string[] } {
+  if (platform !== "darwin") return { writable: [], readOnly: [] };
   let gitDir = "", common = "";
   try {
     [gitDir, common] = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"], { cwd: worktree, encoding: "utf8", stdio: "pipe" }).trim().split("\n").map(realpathOr);

@@ -36,7 +36,10 @@ test("a ticket runs on the real SDK: its sandboxed Bash runs unasked, its Write 
   expect(pushed).toBe("export const add = (a, b) => a + b;\n"); // the SDK's Write tool, committed and pushed
   // Its Bash ran in the sandbox without asking you: the file it wrote is pushed, and no request came up.
   expect(execFileSync("git", ["show", `${branch}:ran.txt`], { cwd: path.join(dir, "github.git"), encoding: "utf8" })).toBe("sandboxed\n");
-  // It committed in the sandbox too (#274's ticket: ~5 asks), on its own branch.
-  expect(execFileSync("git", ["log", "--format=%s", branch], { cwd: path.join(dir, "github.git"), encoding: "utf8" })).toContain("The agent's own commit\n");
+  // On macOS it committed in the sandbox too (#274's ticket: ~5 asks), on its own branch. On Linux the sandbox can't
+  // grant one branch's ref, so the commit fails there (and a real agent would ask): see commitPaths.
+  const log = execFileSync("git", ["log", "--format=%s", branch], { cwd: path.join(dir, "github.git"), encoding: "utf8" });
+  if (process.platform === "darwin") expect(log).toContain("The agent's own commit\n");
+  else expect(log).not.toContain("The agent's own commit");
   await expect(page.locator(".item.request")).toHaveCount(0);
 });
