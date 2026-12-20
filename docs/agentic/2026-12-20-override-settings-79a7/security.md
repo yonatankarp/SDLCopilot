@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxw07k06-79a7` |
-| Rounds | 4 |
+| Rounds | 5 |
 
 ## Round 1: passed
 
@@ -100,3 +100,25 @@ I found nothing blocking, and the change looks safe to ship. Settings can still 
 ### Suggestions
 
 - **startSandbox restarts can overlap, so `started` can name a different host list than the sandbox actually has** (`src/features/checks/sandbox.ts:152`): VERIFY_ALLOWED_DOMAINS can now change while the server runs, so checks and captures can call startSandbox with different keys. Restarts aren't serialised. Each caller waiting for busy===0 is woken in turn, calls SandboxManager.reset(), sets `started = null`, then calls initialize(). The runtime's initialize() returns early if another initialize is already running (`if (initializationPromise) { await initializationPromise; return; }`). So one caller's host list gets installed, and the other caller then sets `started` to its own key. Example: a check is running. The operator widens the hosts to W, and check A (W) starts waiting. The operator then narrows them to N, and check C (N) starts waiting. When the running check ends, A and C reset and initialize at the same time. The sandbox can end up with W installed while `started` says N. From then on every check with N skips the restart (`started === key`) and runs with the wider host list the operator just removed, until something else restarts the sandbox. A check command in a repo the lab works on could reach hosts the operator thought were blocked. This needs the operator to change the setting twice while a check runs, and the extra hosts are ones the operator once allowed. That is why it is a suggestion. — Fix: Run sandbox restarts one at a time behind a single promise chain or mutex. Under that lock: wait for busy===0, re-check `started === key`, reset, initialize, and only then set `started`. Callers that find `started === key` should also wait on that lock while a restart is in progress.
+
+## Round 1: passed
+
+2026-12-20 17:43:15 UTC · strong (high), opus
+
+I found nothing blocking, and the change looks safe to ship from a security standpoint. The new ways to change settings (command-line flags and live saves on the Settings screen) can only be used by whoever runs the lab, and the token check on the Settings API is unchanged. Restarting the sandbox when the allowed network hosts change still fails closed: it waits until no check is running, takes one restart at a time, and if the sandbox can't start again it refuses to run any check rather than running it unprotected.
+
+### Trigger
+
+- path src/features/checks/sandbox.ts
+- src/app.ts: +    const dir = fs.realpathSync(env.TARGET_REPO);
+- src/app.ts: -      targetRepo = fs.realpathSync(env.TARGET_REPO);
+- src/app.ts: -  const repos: RepoSettings = { roots: repoRoots(env.REPO_ROOTS), clones: path.join(dataDir, "repos"), extra: targetRep
+- src/app.ts: +    clones: path.join(dataDir, "repos"),
+- src/app.ts: -  const allowedDomains = (env.VERIFY_ALLOWED_DOMAINS ?? "").split(",").map((d) => d.trim()).filter(Boolean);
+- src/app.ts: +  const allowedDomains = () => (env.VERIFY_ALLOWED_DOMAINS ?? "").split(",").map((d) => d.trim()).filter(Boolean);
+- src/app.ts: -        allowedDomains,
+- src/app.ts: +        get allowedDomains() { return allowedDomains(); },
+- src/app.ts: -          allowedDomains,
+- reviewer: Allowed network domains for the sandbox can now change at runtime and the sandbox restarts under them. The change also adds command-line flag parsing and regexes compiled from settings values.
+
+No findings.

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxw07k06-79a7` |
-| Rounds | 7 |
+| Rounds | 9 |
 
 ## Round 1: 2 blocking, sent back to the build
 
@@ -373,3 +373,114 @@ The change now does what the spec and plan ask. Every source resolves in the pla
 - **The plan prompt's list of reachable hosts is built once, at start** (`src/features/checks/index.ts`): `planOutput: ciPlanOutput(platform, s.allowedDomains ?? [])` runs once, when the feature is created. After VERIFY_ALLOWED_DOMAINS is saved, the plan and check instructions still tell the agent the old hosts ("Checks have no network" or the old list), while the sandbox uses the new ones. Build it per run if planOutput can be a function, or note the limitation.
 - **The blocked-host message still says to restart the server** (`src/features/checks/index.ts`): The checks_failed message for a host the sandbox blocked says "Add the host to VERIFY_ALLOWED_DOMAINS, restart the server, then retry the checks." That setting now applies live, so the restart step is wrong. The header comment in src/core/overrides.ts ("like the environment, it is read when the server starts") is out of date too.
 - **The sandbox restart can still overlap a check, and the new-domain check can wait indefinitely** (`src/features/checks/sandbox.ts`): `startSandbox` waits only while `busy > 0`. Checks that still use the old key pass `started === key` at once and increment `busy`, so a check waiting for the new domains can be starved for as long as old-key checks keep starting. Also, once `busy` reaches 0, all waiters wake together. Two waiters with different keys can both call `SandboxManager.reset()`. An old-key check that arrives during the reset (when `started` still holds the old key) runs while the sandbox is being reset. A single mutex around the reset, plus making new checks queue behind a pending restart, would close this.
+
+## Round 1: 2 blocking, sent back to the build
+
+2026-12-20 17:40:28 UTC · strong (high), opus
+
+The change mostly does what the spec and plan ask. Settings resolve in the order saved > flag > env > default, flags are parsed and checked, invalid saves are refused, and most features now read their options each time they use them. Every named test is present. Two problems block it. The checks feature builds the plan agent's network instructions (`ciPlanOutput`) once, when the feature is created, so a changed `VERIFY_ALLOWED_DOMAINS` doesn't reach the next agent run. And the new live sandbox restart can run twice at once when several checks start after a domain change, which can cut off a check.
+
+### Acceptance criteria
+
+- ✓ **AC1**: `createConfig.resolve` in src/core/config.ts; app.test "a flag beats the environment…" checks env 10, flag 20, effective 20, source flag and `config.env.MAX_TURNS` 20. `createLab` reads `deps.maxTurns` (a getter) per run.
+- ✓ **AC2**: envSettings POST runs `saveOverride`, `config.refresh()` and `onChange()`. The app.test flag test checks 30/saved/restart false, then reset to 10 (env) after a restart with no flags. runner.test "maxTurns and budgets are read per run" checks [5, 9].
+- ✓ **AC3**: resolve returns source "default". The app.test flag test asserts `MAX_REVIEW_ROUNDS` is [null, "default"], and checkSettings uses the default of 2.
+- ✓ **AC4**: `parseFlags`/`flagName` in config.ts; config.test "flags match a setting in any case…".
+- ✓ **AC5**: `parseFlags` throws an Unknown flag, needs-a-value or DATA_DIR error. config.test, plus app.test "invalid values…" via `reject()`.
+- ✓ **AC6**: `checkSettings` gives the same MAX_PARALLEL message whether the value comes from a flag or the env. app.test asserts the two messages are equal.
+- ✓ **AC7**: envSettings POST runs `validate(config.merged(next))` before `saveOverride`. app.test loops over MAX_PARALLEL=abc, RETRO=maybe and TIER_BUILD=huge:high, checking a 400, settings.json byte-equal and config.env unchanged.
+- ✓ **AC8**: PORT and OPEN_BROWSER are read from the `started` snapshot. restart = RESTART_ONLY && effective !== started. app.test "PORT and OPEN_BROWSER need a restart…" checks that the port is unchanged and restart is true.
+- ✓ **AC9**: `pump` uses `maxParallelNow()`, and `settingsChanged: pump`. runner.test "lowering maxParallel…" checks that none is aborted and the 4th starts only when 0 are running.
+- ✓ **AC10**: `allowedDomains` is a function, `createCheckRunner` and `createCaptureRunner` read `opts.allowedDomains` per call, and `startSandbox` waits on `busy`. app.test asserts `lab.allowedDomains()` equals ["registry.npmjs.org"]. The concurrent-restart race and the stale planOutput are listed as findings.
+- ✓ **AC11**: `repos.roots`/`extra` are getters, and `repoPicker` takes `targetRepo()`. app.test "a saved REPO_ROOTS changes the repos offered without a restart".
+- ✓ **AC12**: `core.models` is a getter in runner.ts, and tickets/index.ts calls `ticketModels(…, lab.core.models)` at creation. `/api/models` calls `models()`. runner.test "models follow the env for new tickets only".
+- ✓ **AC13**: Same runner.test: the old ticket keeps opus/high, and a new strong ticket uses some-other-model.
+- ✓ **AC14**: The `checked()` wrapper in startServer appends the Settings-screen note. app.test writes {"MAX_PARALLEL":"abc"} and matches /MAX_PARALLEL/ and /Settings screen/.
+- ✓ **AC15**: The app.test flag test restarts the server and asserts settings.json and `config.env.MAX_TURNS` are still 30.
+- ✓ **AC16**: GET /api/settings rows include env, flag, saved, effective, source and restart. public/js/core/settings.js shows Environment, Flag and From columns plus the pill. app.test checks every row's keys and that restart is true only for PORT and OPEN_BROWSER.
+- ✓ **AC17**: docs/guide/configuration.md: numbered order, flag syntax, restart-only, ticket covers tier and effort only. docs.test checks them.
+
+### Planned tests
+
+- ✓ **config.test: flags match a setting in any case, with - or _, and the last wins**: test/core/config.test.ts
+- ✓ **config.test: flags refuse an unknown setting, a missing value, DATA_DIR and a bare argument**: test/core/config.test.ts, which checks each message
+- ✓ **config.test: resolve: saved beats flag beats env, else default**: test/core/config.test.ts: the same env object after refresh, DATA_DIR from the environment
+- ✓ **runner.test: maxTurns and budgets are read per run**: test/core/runner.test.ts: getter changes 5 to 9 and the query sees [5, 9]
+- ✓ **runner.test: lowering maxParallel stops no running ticket and starts none until under the limit**: test/core/runner.test.ts
+- ✓ **runner.test: models follow the env for new tickets only**: test/core/runner.test.ts covers the default fast:low, strong:high kept, the old ticket keeping opus, and new strong tickets using some-other-model
+- ✓ **app.test: update existing settings test (effective/source/restart; allowedDomains() live)**: test/core/app.test.ts, the existing settings test, updated
+- ✓ **app.test: a flag beats the environment, a saved value beats the flag at once, and reset falls back**: test/core/app.test.ts, including the restart step (AC15) and MAX_REVIEW_ROUNDS default
+- ✓ **app.test: invalid values are refused, on save and at start**: test/core/app.test.ts covers the AC7 cases (plus TARGET_REPO, AUTO_START and ISSUE_POLL_MIN), the AC6 equal message, the AC5 flags and the AC14 hand-edited file
+- ✓ **app.test: PORT and OPEN_BROWSER need a restart; every other setting applies live**: test/core/app.test.ts
+- ✓ **app.test: a saved REPO_ROOTS changes the repos offered without a restart**: test/core/app.test.ts
+- ✓ **docs.test: the configuration guide states the priority order, the flag syntax and the restart-only settings**: test/docs/docs.test.ts: order, `npm start -- --`, PORT/OPEN_BROWSER/restart-only (loose; see suggestion)
+
+### Blocking
+
+- **planOutput copies allowedDomains when the feature is created, so plan and CI-check agents keep the old host list** (`src/features/checks/index.ts`): `planOutput: ciPlanOutput(platform, s.allowedDomains ?? [])` runs once, when the feature is created. Its `instructions` and `checkInstructions` tell the plan agent and the CI-check agent "Checks may reach: …" or "Checks have no network." After `VERIFY_ALLOWED_DOMAINS` is saved, the checks sandbox uses the new hosts, but the next plan run is still told the old list. It may then move steps to "CI only" by mistake. This goes against R8 ("applies to the next … agent run") and plan §3 ("None may copy an option into a local value when the feature is created"). Fix: make `planOutput` a getter on the returned feature object, or have core call a function, so `ciPlanOutput` is built from the current `s.allowedDomains` each time it is read.
+- **Sandbox restarts after a domain change are not serialized: concurrent checks can reset or initialize twice and cut a check off** (`src/features/checks/sandbox.ts`): With domains now live, several checks (up to MAX_PARALLEL) can call `startSandbox` with the same new key at the same time. They all wait on `busy`, and when it reaches 0 they all wake. Each sees `started !== key`, and each calls `SandboxManager.reset()` and then `initialize()`. A check that arrives while another is in `init()` (`started === null`) skips both the `busy` wait and the reset and goes straight into a second `init()`. If one init fails or reinitializes after another check has passed `startSandbox` and done `busy++`, that check runs under a sandbox being reset. That is exactly what the plan's risk note says the builder must prevent ("make sure a running check is not cut off"). Before this change the key never changed at runtime off Windows, so this race could not happen. Fix: serialize `startSandbox` behind one in-flight promise (for example, chain every call on a module-level promise and re-check `started === key` after acquiring it). Optionally count a check as busy from the moment it passes `startSandbox`.
+
+### Suggestions
+
+- **Blocked-host message still says to restart the server** (`src/features/checks/index.ts`): The checks_failed message says "Add the host to VERIFY_ALLOWED_DOMAINS, restart the server, then retry the checks." A saved value now applies without a restart (R8), so this tells the user to do an unneeded step. Change it to say: save it on the Settings screen, then retry the checks.
+- **New 500-character cap on TEST_PATTERNS/SECURITY_PATTERNS is outside the plan** (`src/core/pattern.ts`): `userRegExp` rejects any pattern longer than 500 characters. Neither the spec nor the plan asks for this, and the non-goals rule out changing a setting's meaning. A long pattern that worked before will now stop the server at start. Either drop the cap or note it in the configuration guide and the handoff.
+- **Saved-key note builds a regex from unescaped settings.json keys** (`src/app.ts`): `new RegExp(`\\b${k}\\b`)` uses each key in a hand-edited settings.json. A key containing regex metacharacters (for example `(`) throws a SyntaxError, which replaces the real validation message at start. Escape the key, or match on word boundaries without a regex.
+- **Docs test checks PORT, OPEN_BROWSER and 'restart-only' only separately** (`test/docs/docs.test.ts`): The assertion `/PORT/ && /OPEN_BROWSER/ && /restart-only/` would pass even if the guide named other settings as restart-only, because both names already appear in the settings table. Asserting the sentence that ties them together (for example `/Only `PORT` and `OPEN_BROWSER` are restart-only/`) would check what the plan describes.
+
+## Round 2: passed
+
+2026-12-20 17:42:45 UTC · strong (high), opus
+
+The change meets the spec and the plan. Settings now resolve in the order saved, then flag, then environment, then default, and a saved value applies live. Invalid values are refused on save and at start. The Settings screen and the configuration guide match the plan. Both blocking findings from the last round are fixed: the CI plan output is now a getter that core reads on every call, and sandbox starts and restarts run one at a time, waiting until no check is running. The four suggestions from last round are still open, and there is one new small suggestion.
+
+### Acceptance criteria
+
+- ✓ **AC1**: src/core/config.ts resolve/createConfig; test/core/app.test.ts 'a flag beats the environment…' checks [env, flag, saved, effective, source] = [10, 20, null, 20, flag] and config.env.MAX_TURNS is 20; config.test resolve
+- ✓ **AC2**: app.test: a POST of 30 gives effective 30, source saved, restart false; a reset after restart falls back to env 10. runner.test 'maxTurns and budgets are read per run' gives [5, 9]. createLab reads deps.maxTurns for each run
+- ✓ **AC3**: app.test: MAX_REVIEW_ROUNDS has effective null and source default; config.test default case
+- ✓ **AC4**: parseFlags/flagName in src/core/config.ts; config.test covers all three spellings and the last-wins case
+- ✓ **AC5**: parseFlags error messages; config.test and app.test 'invalid values' check --no-such-setting, --max-turns, and --data-dir with its environment hint
+- ✓ **AC6**: checkSettings uses the same MAX_PARALLEL message; app.test asserts the flag's message equals the environment's message
+- ✓ **AC7**: envSettings POST runs validate(config.merged(next)) before saveOverride; app.test checks MAX_PARALLEL=abc, RETRO=maybe and TIER_BUILD=huge:high: each gets a 400, settings.json is byte-equal, and config.env is unchanged
+- ✓ **AC8**: PORT and OPEN_BROWSER are read from the `started` snapshot; restart = RESTART_ONLY && effective !== started; app.test 'PORT and OPEN_BROWSER need a restart'
+- ✓ **AC9**: pump reads maxParallelNow() each time and settingsChanged = pump; runner.test 'lowering maxParallel…' checks that none is aborted and the 4th starts only after all 3 finish
+- ✓ **AC10**: allowedDomains() is a getter passed to createCheckRunner, the capture runner, agentSandbox and planOutput. The sandbox serializes restarts (inTurn) and waits while busy > 0, so a running check is not cut off. app.test asserts lab.allowedDomains() is live
+- ✓ **AC11**: repos.roots and repos.extra are getters, and repoPicker takes a function; app.test 'a saved REPO_ROOTS…'
+- ✓ **AC12**: core.models is a getter over deps.env; runner.test 'models follow the env…' covers the dflt ticket on fast:low and the strong ticket on strong:high
+- ✓ **AC13**: runner.test: the old ticket keeps opus with effort high, and the new strong ticket uses some-other-model
+- ✓ **AC14**: The `checked` wrapper in startServer adds the Settings-screen note; app.test checks a hand-edited {MAX_PARALLEL:'abc'} against /MAX_PARALLEL/ and /Settings screen/
+- ✓ **AC15**: app.test restart step: after a restart with no flags, config.env.MAX_TURNS is still 30
+- ✓ **AC16**: GET /api/settings returns env, flag, saved, effective, source and restart; public/js/core/settings.js shows the Environment, Flag and From columns; app.test checks every row's keys and that restart is true only for PORT and OPEN_BROWSER
+- ✓ **AC17**: docs/guide/configuration.md has the numbered order, the flag syntax and the restart-only settings; the docs.test ordering assertion
+
+### Planned tests
+
+- ✓ **config.test: flags match a setting in any case, with - or _, and the last wins**: test/core/config.test.ts
+- ✓ **config.test: flags refuse an unknown setting, a missing value, DATA_DIR and a bare argument**: test/core/config.test.ts, which checks each message
+- ✓ **config.test: resolve: saved beats flag beats env, else default**: test/core/config.test.ts: env is the same object after refresh, and DATA_DIR comes from the environment
+- ✓ **runner.test: maxTurns and budgets are read per run**: test/core/runner.test.ts: the getter changes from 5 to 9 and the query sees [5, 9]
+- ✓ **runner.test: lowering maxParallel stops no running ticket and starts none until under the limit**: test/core/runner.test.ts
+- ✓ **runner.test: models follow the env for new tickets only**: test/core/runner.test.ts covers the fast:low default, the kept strong:high choice, the old ticket keeping opus, and new strong tickets using some-other-model
+- ✓ **app.test: update existing settings test (effective/source/restart; allowedDomains() live)**: test/core/app.test.ts, the existing settings test, updated
+- ✓ **app.test: a flag beats the environment, a saved value beats the flag at once, and reset falls back**: test/core/app.test.ts, including the restart step (AC15) and the MAX_REVIEW_ROUNDS default
+- ✓ **app.test: invalid values are refused, on save and at start**: test/core/app.test.ts covers the AC7 cases (plus TARGET_REPO, AUTO_START and ISSUE_POLL_MIN), the AC6 equal-message check, the AC5 flags and the AC14 hand-edited file
+- ✓ **app.test: PORT and OPEN_BROWSER need a restart; every other setting applies live**: test/core/app.test.ts
+- ✓ **app.test: a saved REPO_ROOTS changes the repos offered without a restart**: test/core/app.test.ts
+- ✓ **docs.test: the configuration guide states the priority order, the flag syntax and the restart-only settings**: test/docs/docs.test.ts checks the order, `npm start -- --` and PORT/OPEN_BROWSER/restart-only (loosely; see the earlier suggestion)
+
+### Previous round
+
+- ✓ fixed: **planOutput copies allowedDomains when the feature is created, so plan and CI-check agents keep the old host list**: checks/index.ts now has `get planOutput() { return ciPlanOutput(platform, s.allowedDomains ?? []); }`, and core.planOutputs() reads f.planOutput on each call (runner.ts:199). This is tested in test/features/checks/plan-output.test.ts.
+- ✓ fixed: **Sandbox restarts after a domain change are not serialized: concurrent checks can reset or initialize twice and cut a check off**: startSandbox and startSandboxBusy now chain on one module-level `turn` promise. startNow waits for busy to reach 0 and re-checks `started === key` before reset. busy++ happens inside the same turn, before the check runs, so no restart can come between start and run.
+- ● still open (suggestion): **Blocked-host message still says to restart the server**
+- ● still open (suggestion): **New 500-character cap on TEST_PATTERNS/SECURITY_PATTERNS is outside the plan**
+- ● still open (suggestion): **Saved-key note builds a regex from unescaped settings.json keys**
+- ● still open (suggestion): **Docs test checks PORT, OPEN_BROWSER and 'restart-only' only separately**
+
+### Suggestions
+
+- **New planOutput test is in its own file instead of the checks feature's test file** (`test/features/checks/plan-output.test.ts`): CLAUDE.md says to add new tests to the feature's existing test file (here test/features/checks/checks.test.ts), not a new file. The test is small and needs no shared setup, so it can move into checks.test.ts as it is.
+- **Blocked-host message still says to restart the server** (`src/features/checks/index.ts`): The checks_failed message says "Add the host to VERIFY_ALLOWED_DOMAINS, restart the server, then retry the checks." A saved value now applies without a restart (R8), so this tells the user to do an unneeded step. Change it to say: save it on the Settings screen, then retry the checks.
+- **New 500-character cap on TEST_PATTERNS/SECURITY_PATTERNS is outside the plan** (`src/core/pattern.ts`): `userRegExp` rejects any pattern longer than 500 characters. Neither the spec nor the plan asks for this, and the non-goals rule out changing a setting's meaning. A long pattern that worked before will now stop the server at start. Either drop the cap or note it in the configuration guide and the handoff.
+- **Saved-key note builds a regex from unescaped settings.json keys** (`src/app.ts`): `new RegExp(`\\b${k}\\b`)` uses each key in a hand-edited settings.json. A key containing regex metacharacters (for example `(`) throws a SyntaxError, which replaces the real validation message at start. Escape the key, or match on word boundaries without a regex.
+- **Docs test checks PORT, OPEN_BROWSER and 'restart-only' only separately** (`test/docs/docs.test.ts`): The assertion `/PORT/ && /OPEN_BROWSER/ && /restart-only/` would pass even if the guide named other settings as restart-only, because both names already appear in the settings table. Asserting the sentence that ties them together (for example `/Only `PORT` and `OPEN_BROWSER` are restart-only/`) would check what the plan describes.
