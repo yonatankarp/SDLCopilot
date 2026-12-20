@@ -18,7 +18,8 @@ export interface ReviewSettings {
  * Step 04: after the checks pass, a reviewer in a session of its own reads the change. Blocking findings go back to
  * the build's session, at most maxRounds times; then the ticket waits for you. Not installed: a passing build is done.
  */
-export const review = ({ maxRounds, diff }: ReviewSettings): FeatureFactory => (core) => {
+export const review = (s: ReviewSettings): FeatureFactory => (core) => {
+  const { diff } = s;
   const { addItem, setStatus, enqueue, store } = core;
 
   /** Keep the security round count across the review's own counters. */
@@ -69,7 +70,7 @@ export const review = ({ maxRounds, diff }: ReviewSettings): FeatureFactory => (
     const visual = core.feature<{ forReview: (id: string) => string }>("visual")?.forReview(ticket.id) ?? "";
     addItem(ticket.id, { kind: "review", text: renderReview(result), meta: { ...meta, security, visual, round: round + 1, findings: result.findings, tests: result.tests, previous: result.previous, blocking: blocking.length, criteria: result.criteria } });
     if (!blocking.length) return core.continueAfter("review", { ticket: store.getTicket(ticket.id)!, job, signal: run.signal });
-    if (round >= maxRounds) return void setStatus(ticket.id, "review_failed");
+    if (round >= s.maxRounds) return void setStatus(ticket.id, "review_failed");
     enqueue(ticket.id, reviewFixPrompt(blocking), { resume: true, fix: true, label: `fix after review ${round + 1}`, counters: { ...keep(job.counters), reviewRound: round + 1 } });
   }
 

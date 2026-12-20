@@ -3,10 +3,10 @@ import { loadForms } from "./intent.ts";
 import { cloneGitHub, listRepos, resolveRepo, type RepoSettings } from "./repos.ts";
 
 /** The repos you can pick, adding one from GitHub, and each repo's intent forms (a repo can bring its own). */
-export function repoPicker(repos: RepoSettings, targetRepo: string | null): Routes {
+export function repoPicker(repos: RepoSettings, targetRepo: () => string | null): Routes {
   return {
     routes: [
-      { method: "GET", path: "/api/repos", handle: () => ({ repos: listRepos(repos), selected: targetRepo, roots: repos.roots }) },
+      { method: "GET", path: "/api/repos", handle: () => ({ repos: listRepos(repos), selected: targetRepo(), roots: repos.roots }) },
       {
         method: "POST",
         path: "/api/repos",

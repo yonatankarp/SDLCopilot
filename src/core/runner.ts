@@ -65,8 +65,9 @@ export type Lab = ReturnType<typeof createLab>;
  * Emits "ticket" (the ticket as the API shows it), "item" (Item) and "delta" ({ticketId, kind, text}) on `events`.
  */
 export function createLab(deps: LabDeps) {
-  const { store, events, query, maxTurns, maxBudgetUsd, maxParallel = 1, maxTicketUsd } = deps;
-  const maxBuildBudgetUsd = deps.maxBuildBudgetUsd ?? maxBudgetUsd;
+  const { store, events, query } = deps;
+  // Read where used, not copied: the caller may pass getters, so a changed setting applies to the next run.
+  const maxParallelNow = () => deps.maxParallel ?? 1;
   const queue: Job[] = [];
   // The run the cost cap held back, per ticket (not kept across a restart).
   const held = new Map<string, Job>();
@@ -101,11 +102,11 @@ export function createLab(deps: LabDeps) {
   const labelOf = (job: Job, t: Ticket) => job.label ?? job.phase ?? t.phase;
   const view = (t: Ticket) =>
     Object.assign({ ...t }, ...features.map((f) => f.fields?.(t) ?? {}), {
-      capUsd: maxTicketUsd ?? null,
+      capUsd: deps.maxTicketUsd ?? null,
       held: held.has(t.id) ? labelOf(held.get(t.id)!, t) : null,
       summary: summaryOf(t),
     });
-  const capReached = (id: string) => maxTicketUsd != null && store.getTicket(id)!.costUsd >= maxTicketUsd;
+  const capReached = (id: string) => deps.maxTicketUsd != null && store.getTicket(id)!.costUsd >= deps.maxTicketUsd;
   const dollars = (n: number) => `$${n.toFixed(2)}`;
   function setStatus(id: string, status: string): void {
     if (!statuses[status]) throw new Error(`No feature registers the status "${status}"`);
@@ -129,8 +130,8 @@ export function createLab(deps: LabDeps) {
     held.set(id, job);
     addItem(id, {
       kind: "cap",
-      text: `The ticket has spent ${dollars(ticket.costUsd)} of its ${dollars(maxTicketUsd!)} cost cap, so the lab didn't start the ${label} run. Continue to run it once anyway, reply with what to do instead, or cancel.`,
-      meta: { costUsd: ticket.costUsd, capUsd: maxTicketUsd, held: label },
+      text: `The ticket has spent ${dollars(ticket.costUsd)} of its ${dollars(deps.maxTicketUsd!)} cost cap, so the lab didn't start the ${label} run. Continue to run it once anyway, reply with what to do instead, or cancel.`,
+      meta: { costUsd: ticket.costUsd, capUsd: deps.maxTicketUsd, held: label },
     });
     setStatus(id, "cost_cap");
     // No run is ending here, so its finally won't record the stop.
@@ -153,7 +154,7 @@ export function createLab(deps: LabDeps) {
   // shortcut: when it resumes, more than maxParallel may work for a while; pause the queue instead if that matters.
   const working = () => [...active.keys()].filter((id) => ![...pending.values()].some((p) => p.ticketId === id)).length;
   function pump(): void {
-    while (queue.length && working() < maxParallel) {
+    while (queue.length && working() < maxParallelNow()) {
       // One run per ticket: a follow-up queued while its ticket still runs waits for it.
       const i = queue.findIndex((j) => !active.has(j.ticketId));
       if (i < 0) return;
@@ -210,7 +211,8 @@ export function createLab(deps: LabDeps) {
   }
   const ordered = [...phases.values()].sort((a, b) => a.order - b.order);
   store.knowPhases(ordered);
-  core.models = modelSettings(deps.env ?? {}, ordered);
+  // Read each time: a changed TIER_<PHASE> or MODEL_* applies to tickets created after it.
+  Object.defineProperty(core, "models", { get: () => modelSettings(deps.env ?? {}, ordered), enumerable: true });
 
   /** The ticket's choice for the phase; a ticket from before the phase existed gets today's default. */
   function modelOf(ticket: Ticket, phase: string): ModelChoice {
@@ -266,8 +268,8 @@ export function createLab(deps: LabDeps) {
       const addedMcp = Object.assign({}, ...adds.map((a) => a.mcpServers ?? {}));
       const allowedTools = adds.flatMap((a) => a.allowedTools ?? []);
       const schema = typeof phase.schema === "function" ? phase.schema() : phase.schema;
-      const phaseBudget = phase.name === "build" ? maxBuildBudgetUsd : maxBudgetUsd;
-      const left = maxTicketUsd == null ? Infinity : maxTicketUsd - store.getTicket(ticket.id)!.costUsd;
+      const phaseBudget = phase.name === "build" ? (deps.maxBuildBudgetUsd ?? deps.maxBudgetUsd) : deps.maxBudgetUsd;
+      const left = deps.maxTicketUsd == null ? Infinity : deps.maxTicketUsd - store.getTicket(ticket.id)!.costUsd;
       capped = !job.byYou && left < phaseBudget;
       const messages = query({
         prompt: ticket.autoApprove && job.fix ? job.prompt + AUTO_FIX_NOTE : job.prompt,
@@ -315,7 +317,7 @@ export function createLab(deps: LabDeps) {
             );
           },
           includePartialMessages: true,
-          maxTurns,
+          maxTurns: deps.maxTurns,
           maxBudgetUsd: capped ? Math.max(left, 0.01) : phaseBudget,
           abortController: abort,
         },
@@ -350,8 +352,8 @@ export function createLab(deps: LabDeps) {
             const spent = store.getTicket(ticket.id)!.costUsd;
             addItem(ticket.id, {
               kind: "cap",
-              text: `The run used what was left of the ticket's ${dollars(maxTicketUsd!)} cost cap; it has spent ${dollars(spent)} so far. Reply to send it back to work, or cancel.`,
-              meta: { costUsd: spent, capUsd: maxTicketUsd },
+              text: `The run used what was left of the ticket's ${dollars(deps.maxTicketUsd!)} cost cap; it has spent ${dollars(spent)} so far. Reply to send it back to work, or cancel.`,
+              meta: { costUsd: spent, capUsd: deps.maxTicketUsd },
             });
             setStatus(ticket.id, "cost_cap");
           } else setStatus(ticket.id, phase.failed ?? "failed");
@@ -502,6 +504,10 @@ export function createLab(deps: LabDeps) {
     addItem,
     view,
     begin,
+    /** A setting changed: a raised MAX_PARALLEL starts waiting tickets at once. */
+    settingsChanged: pump,
+    /** The phases the features brought, in order. */
+    phases: ordered,
     /** After a restart's markInterrupted: tells the features which tickets it moved. */
     restarted: (ids: string[]) => { for (const id of ids) { const t = store.getTicket(id); if (t) hook("restarted", t, t.status); } },
     created: (ticket: Ticket, ctx: Created) => hook("created", ticket, ctx),
