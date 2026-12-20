@@ -79,7 +79,8 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
 
   return {
     name: "checks",
-    planOutput: ciPlanOutput(platform, s.allowedDomains ?? []),
+    // A getter: the planner is told the hosts as they are now (VERIFY_ALLOWED_DOMAINS can change while the lab runs).
+    get planOutput() { return ciPlanOutput(platform, s.allowedDomains ?? []); },
     on: { cancelling: (id: string) => retries.get(id)?.abort() },
     routes: [{
       method: "POST",

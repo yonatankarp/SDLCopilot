@@ -124,14 +124,13 @@ export function runInSandbox(
   const { session, command: policy } = checkPolicy(process.platform, p);
   const run = async (): Promise<CheckResult> => {
     if (session) grantParentAttributes([p.worktree, p.checkHome, p.gitDir, ...p.readable]);
-    await startSandbox(allowedDomains, session);
-    // Cancelled while waiting its turn (Windows) or while the sandbox restarted: don't start it at all.
-    if (signal.aborted) return { exitCode: null, output: "Cancelled before the check started.", timedOut: false, durationMs: 0 };
-    busy++;
+    const release = await startSandboxBusy(allowedDomains, session);
     try {
+      // Cancelled while waiting its turn (Windows) or while the sandbox restarted: don't start it at all.
+      if (signal.aborted) return { exitCode: null, output: "Cancelled before the check started.", timedOut: false, durationMs: 0 };
       return await runSandboxed(policy, command, p.worktree, env, timeoutMs, signal);
     } finally {
-      if (--busy === 0) idle.splice(0).forEach((r) => r());
+      release();
     }
   };
   if (process.platform !== "win32") return run();
@@ -145,7 +144,29 @@ export function runInSandbox(
  * doesn't support, or without its dependencies, this throws, and checks never run unsandboxed.
  * allowedDomains: hosts a check may reach (e.g. registry.npmjs.org); empty means no network at all.
  */
-export async function startSandbox(allowedDomains: string[], filesystem?: Filesystem): Promise<void> {
+export function startSandbox(allowedDomains: string[], filesystem?: Filesystem): Promise<void> {
+  return inTurn(() => startNow(allowedDomains, filesystem));
+}
+
+// Starts and restarts happen one at a time, in the order asked: with the hosts changeable while checks run, several
+// checks may ask for the same new setup at once, and only the first may reset and initialize the runtime.
+let turn: Promise<unknown> = Promise.resolve();
+function inTurn<T>(f: () => Promise<T>): Promise<T> {
+  const mine = turn.then(f);
+  turn = mine.catch(() => {});
+  return mine;
+}
+
+/** startSandbox, and the caller counts as running a check from that very moment (no restart can come between). Call the result when it ends. */
+function startSandboxBusy(allowedDomains: string[], filesystem?: Filesystem): Promise<() => void> {
+  return inTurn(async () => {
+    await startNow(allowedDomains, filesystem);
+    busy++;
+    return () => { if (--busy === 0) idle.splice(0).forEach((r) => r()); };
+  });
+}
+
+async function startNow(allowedDomains: string[], filesystem?: Filesystem): Promise<void> {
   const key = JSON.stringify({ allowedDomains, filesystem });
   if (started === key) return;
   if (!SandboxManager.isSupportedPlatform()) throw new Error(`Checks need a sandbox, and ${process.platform} isn't supported by it.`);
