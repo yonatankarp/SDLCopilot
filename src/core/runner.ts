@@ -256,6 +256,7 @@ export function createLab(deps: LabDeps) {
       const instructions = adds.map((a) => a.instructions).filter(Boolean).join("\n\n");
       const skills = adds.flatMap((a) => a.skills ?? []);
       const sandbox = adds.find((a) => a.sandbox)?.sandbox;
+      const addedEnv = Object.assign({}, ...adds.map((a) => a.env ?? {}));
       const addedMcp = Object.assign({}, ...adds.map((a) => a.mcpServers ?? {}));
       const allowedTools = adds.flatMap((a) => a.allowedTools ?? []);
       const schema = typeof phase.schema === "function" ? phase.schema() : phase.schema;
@@ -275,9 +276,13 @@ export function createLab(deps: LabDeps) {
           ...(skills.length && { skills, plugins: adds.flatMap((a) => a.plugins ?? []) }),
           // Bash in a sandbox: what it may do runs without asking; a command that leaves it still asks you.
           ...(sandbox && { sandbox }),
+          // The SDK's env replaces the process's whole environment, so ours goes on top of it.
+          ...(Object.keys(addedEnv).length && { env: { ...process.env, ...addedEnv } }),
           permissionMode: "default",
           // No user/project settings: their allow-rules would be checked before canUseTool and skip our gate.
           settingSources: [],
+          // No Co-Authored-By trailer or PR footer: many repos forbid them, and a review that catches one costs a history rewrite.
+          settings: { attribution: { commit: "", pr: "" } },
           // Only the MCP servers we pass (none). Without this the session also gets the account's claude.ai
           // connectors (mail, drive...): more tools to approve by mistake, and ~60k extra tokens of context.
           strictMcpConfig: true,

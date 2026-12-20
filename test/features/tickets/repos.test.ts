@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { baseRef, cloneGitHub, fetchClone, findRepos, listRepos, repoRoots, resolveRepo, ticketBaseRef, type RepoSettings } from "../../../src/features/tickets/repos.ts";
+import { baseRef, cloneGitHub, fetchClone, findRepos, listRepos, repoRoots, resolveRepo, startRef, ticketBaseRef, type RepoSettings } from "../../../src/features/tickets/repos.ts";
 import { createWorktree, reviewDiff } from "../../../src/core/worktree.ts";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
@@ -106,4 +106,26 @@ test("a local repo: the review diff is measured from the ticket's branch, whatev
   assert.doesNotMatch(diff, /other\.md/);
   assert.equal(ticketBaseRef(local, s, "gone"), "HEAD", "its branch deleted: HEAD, as before");
   assert.equal(ticketBaseRef(local, s, null), "HEAD");
+});
+
+test("startRef: a ticket starts from the branch you chose (local, or only on GitHub), else from your checkout's", () => {
+  const root = tmp();
+  const upstream = newRepo(path.join(root, "upstream")); // stands in for GitHub
+  git(upstream, "branch", "kotlin-rewrite");
+  const s: RepoSettings = { roots: [], clones: path.join(root, "clones"), extra: [] };
+  const local = path.join(root, "local");
+  git(root, "clone", "-q", upstream, local);
+  git(local, "checkout", "-q", "-b", "creation-look"); // your checkout, on a branch never pushed (#274's ticket)
+
+  assert.deepEqual(startRef(local, s), { ref: "HEAD", branch: "creation-look" }, "nothing chosen: as before");
+  assert.deepEqual(startRef(local, s, "main"), { ref: "refs/heads/main", branch: "main" });
+  assert.deepEqual(startRef(local, s, "kotlin-rewrite"), { ref: "refs/remotes/origin/kotlin-rewrite", branch: "kotlin-rewrite" }, "only on GitHub");
+  assert.throws(() => startRef(local, s, "nope"), /There is no branch "nope"/);
+  assert.throws(() => startRef(local, s, "a..b"), /not a branch name/);
+
+  // A ticket started from a branch only on GitHub measures its change from there.
+  const { worktree } = createWorktree(local, path.join(root, "wts"), "t-1", "Fix", startRef(local, s, "kotlin-rewrite").ref);
+  assert.equal(ticketBaseRef(local, s, "kotlin-rewrite"), "refs/remotes/origin/kotlin-rewrite");
+  fs.writeFileSync(path.join(worktree, "README.md"), "fixed\n");
+  assert.match(reviewDiff(local, worktree, ticketBaseRef(local, s, "kotlin-rewrite")), /\+fixed/);
 });

@@ -2,6 +2,8 @@
 
 Settings are environment variables, read when the server starts. Set them in front of the command: `REPO_ROOTS=~/code npm start`. Where a setting matters to a feature, that feature's page says so.
 
+You can also set them on the **Settings** screen in the app. A value saved there overrides the environment variable of the same name, and **Reset** goes back to the environment's. They are kept in `DATA_DIR/settings.json` and, like the environment, read when the server starts: a changed setting shows **Restart to apply** until you restart it. `DATA_DIR` can only be set in the environment, since it says where that file is.
+
 | Env var | Default | Meaning |
 |---|---|---|
 | `REPO_ROOTS` | `~/Projects` | Comma-separated folders searched (3 levels down) for git repos you can pick. Only these, GitHub clones and `TARGET_REPO` can be chosen. Each ticket gets its own branch and worktree; the repo's checkout is never touched. |

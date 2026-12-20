@@ -71,6 +71,8 @@ export interface SessionAdds {
   skills?: string[];
   /** The sandbox Bash runs in (the SDK's): commands it allows run without asking. The first feature's wins. */
   sandbox?: Options["sandbox"];
+  /** Variables added to the agent's environment (its Bash), on top of the lab's own. */
+  env?: Record<string, string>;
   /** Tools added to the phase's own (Skill). */
   tools?: string[];
   /** MCP servers for this session, by name (the session otherwise has none). */

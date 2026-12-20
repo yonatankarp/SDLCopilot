@@ -135,13 +135,38 @@ export function baseRef(repo: string, s: RepoSettings): string {
  */
 export function ticketBaseRef(repo: string, s: RepoSettings, baseBranch: string | null): string {
   const ref = baseRef(repo, s);
-  if (ref !== "HEAD" || !baseBranch) return ref;
+  if (!baseBranch) return ref;
+  // A local branch first, as a bare name: baseCommit asks for its @{upstream}, which a refs/heads/ path doesn't resolve.
+  // Then GitHub's copy: a clone has no local branches, and a branch you chose may only be on GitHub.
+  if (ref === "HEAD" && hasRef(repo, `refs/heads/${baseBranch}`)) return baseBranch;
+  const remote = `refs/remotes/origin/${baseBranch}`;
+  return hasRef(repo, remote) ? remote : ref;
+}
+
+const hasRef = (repo: string, ref: string) => {
   try {
-    execFileSync("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${baseBranch}`], { cwd: repo, stdio: "ignore" });
-    return baseBranch; // a bare name: baseCommit asks for its @{upstream}, which a refs/heads/ path doesn't resolve
+    execFileSync("git", ["rev-parse", "--verify", "--quiet", ref], { cwd: repo, stdio: "ignore" });
+    return true;
   } catch {
-    return ref;
+    return false;
   }
+};
+
+/**
+ * Where a new ticket starts: the branch you chose, or as before what baseRef says (your checkout's branch, a
+ * clone's default). A chosen branch must exist: locally or on GitHub for a local repo, on GitHub for a clone.
+ */
+export function startRef(repo: string, s: RepoSettings, branch?: string): { ref: string; branch: string | null } {
+  const ref = baseRef(repo, s);
+  if (!branch) return { ref, branch: branchOf(repo, ref) };
+  try {
+    execFileSync("git", ["check-ref-format", "--branch", branch], { cwd: repo, stdio: "ignore" });
+  } catch {
+    throw new Error(`"${branch}" is not a branch name`);
+  }
+  const found = [...(ref === "HEAD" ? [`refs/heads/${branch}`] : []), `refs/remotes/origin/${branch}`].find((r) => hasRef(repo, r));
+  if (!found) throw new Error(`There is no branch "${branch}" in ${repo}${ref === "HEAD" ? " or its origin" : " on GitHub"}`);
+  return { ref: found, branch };
 }
 
 /** Brings a clone up to date with GitHub before a ticket branches from it. Local repos are left alone. */

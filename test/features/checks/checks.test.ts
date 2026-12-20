@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
 import { treeOf } from "../../../src/features/checks/index.ts";
-import type { RunCheck } from "../../../src/features/checks/sandbox.ts";
+import { blockedHosts, type RunCheck } from "../../../src/features/checks/sandbox.ts";
 import { openStore } from "../../../src/core/store.ts";
 import { createTicket, makeLab, MODELS, PASS, FAIL, setup, result } from "../../lab.ts";
 
@@ -344,4 +344,39 @@ test("checks_failed summary counts consecutive failures and detects the same err
   assert.deepEqual(lab.view(store.getTicket("a")!).summary, { line: "checks failed 3 times on the same error", action: "See what failed" });
   check("4", "other", false);
   assert.equal((lab.view(store.getTicket("a")!).summary as { line: string }).line, "checks failed 4 times");
+});
+
+// Ticket #274 spent four fix rounds on these: each was the sandbox's proxy refusing a host, not the code.
+const GRADLE_403 = `      > Could not resolve org.jetbrains.kotlin:kotlin-stdlib:2.5.0.
+         > Could not get resource 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.5.0/kotlin-stdlib-2.5.0.pom'.
+            > Could not GET 'https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.5.0/kotlin-stdlib-2.5.0.pom'.
+               > Received status code 403 from server: host is not on the allow list
+BUILD FAILED in 4s
+<sandbox_violations>
+java(69814) deny(1) network-outbound
+</sandbox_violations>`;
+
+test("blockedHosts: the hosts a tool says the proxy refused; null when nothing was refused", () => {
+  assert.deepEqual(blockedHosts(GRADLE_403), ["repo.maven.apache.org"]);
+  assert.deepEqual(blockedHosts(`Downloading https://services.gradle.org/distributions/gradle-9.8.0-bin.zip\n\nAttempt 1/1 failed. Reason: Unable to tunnel through proxy. Proxy returns "HTTP/1.1 403 host is not on the allow list"`), ["services.gradle.org"]);
+  assert.deepEqual(blockedHosts("fatal: unable to access 'https://github.com/o/r.git/': CONNECT tunnel failed, response 403\n<sandbox_violations>\ndeny network-outbound github.com:443 (host is not on the allow list)\n</sandbox_violations>"), ["github.com"]);
+  assert.deepEqual(blockedHosts("Proxy returns 403 host is not on the allow list"), [], "refused, host unknown");
+  // A real failure whose only denial is in the sandbox's notes (npm's update check) is the code's to fix.
+  assert.equal(blockedHosts("AssertionError: expected 5, got -1\n<sandbox_violations>\ndeny network-outbound registry.npmjs.org:443 (host is not on the allow list)\n</sandbox_violations>"), null);
+  assert.equal(blockedHosts("BUILD FAILED"), null);
+});
+
+test("a check the sandbox's proxy refused stops for you: no fix run, and the error names the host", async () => {
+  const blocked = { exitCode: 1, output: GRADLE_403, timedOut: false, durationMs: 1 };
+  const { store, runner, calls, checkCalls, statusIs } = setup(async function* () {
+    yield result(0.01);
+  }, "build", { checkCommand: "./gradlew check", checks: [blocked], maxFixRounds: 3 });
+  const waiting = statusIs("checks_failed");
+  runner.enqueue("t-1", "build", { resume: true });
+  await waiting;
+  assert.equal(checkCalls.length, 1);
+  assert.equal(calls.length, 1, "the build only: no fix run");
+  const error = store.listItems("t-1").findLast((i) => i.kind === "error")!;
+  assert.match(error.text, /blocked repo\.maven\.apache\.org, which isn't in VERIFY_ALLOWED_DOMAINS/);
+  assert.deepEqual(error.meta.hosts, ["repo.maven.apache.org"]);
 });

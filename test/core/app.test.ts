@@ -84,3 +84,53 @@ test("the server refuses to run from a ticket's worktree, and runs from anywhere
   assert.doesNotThrow(() => assertNotInWorktree(data, worktrees));
   assert.doesNotThrow(() => assertNotInWorktree(path.dirname(import.meta.dirname), worktrees), "this checkout");
 });
+
+test("settings saved in the app override the environment's, DATA_DIR excepted, and apply on the next start", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sdlcopilot-app-"));
+  const env = { DATA_DIR: path.join(dir, "data"), REPO_ROOTS: dir, PORT: "0", PR_POLL_MIN: "60", MAX_PARALLEL: "2" };
+  const file = path.join(env.DATA_DIR, "settings.json");
+  fs.mkdirSync(env.DATA_DIR);
+  const deps = { env, query: (() => (async function* () {})()) as unknown as QueryFn, gh: async () => "", runCheck: async () => ({ exitCode: 0, output: "", timedOut: false, durationMs: 0 }) };
+  const log = console.log;
+  console.log = () => {};
+  try {
+    // A broken file stops the start before the port is taken, and says which file to fix.
+    fs.writeFileSync(file, "{ not json");
+    await assert.rejects(startServer(deps), (e: Error) => e.message.startsWith(`${file}: `) && /Fix or delete it/.test(e.message));
+
+    fs.writeFileSync(file, JSON.stringify({ MAX_PARALLEL: "5", DATA_DIR: "/elsewhere" }));
+    // A real port: the server only answers requests addressed to its own port.
+    const free = net.createServer().listen(0, "127.0.0.1");
+    await once(free, "listening");
+    env.PORT = String((free.address() as net.AddressInfo).port);
+    await new Promise((done) => free.close(done));
+    const lab = await startServer(deps);
+    try {
+      const base = `http://127.0.0.1:${lab.port}/api/settings`;
+      const headers = { "X-SDLCopilot-Token": lab.token!, "Content-Type": "application/json" };
+      const get = async () => (await (await fetch(base, { headers })).json().then((b) => (b.error ? assert.fail(b.error) : b))) as { file: string; settings: { name: string; env: string | null; saved: string | null; running: string | null }[] };
+      const one = (all: Awaited<ReturnType<typeof get>>, name: string) => all.settings.find((s) => s.name === name)!;
+      const first = await get();
+      assert.equal(first.file, file);
+      assert.deepEqual(one(first, "MAX_PARALLEL"), { ...one(first, "MAX_PARALLEL"), env: "2", saved: "5", running: "5" });
+      assert.equal(first.settings.some((s) => s.name === "DATA_DIR"), false);
+      assert.ok(one(first, "TIER_BUILD"), "each phase's TIER_ setting is offered");
+
+      const post = (body: unknown) => fetch(base, { method: "POST", headers, body: JSON.stringify(body) });
+      const saved = await (await post({ name: "VERIFY_ALLOWED_DOMAINS", value: " registry.npmjs.org " })).json();
+      assert.deepEqual(one(saved, "VERIFY_ALLOWED_DOMAINS"), { ...one(saved, "VERIFY_ALLOWED_DOMAINS"), saved: "registry.npmjs.org", running: null });
+      const reset = await (await post({ name: "MAX_PARALLEL", value: null })).json();
+      assert.deepEqual(one(reset, "MAX_PARALLEL"), { ...one(reset, "MAX_PARALLEL"), saved: null, running: "5" });
+      assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { DATA_DIR: "/elsewhere", VERIFY_ALLOWED_DOMAINS: "registry.npmjs.org" });
+
+      assert.equal((await post({ name: "DATA_DIR", value: "/x" })).status, 400);
+      assert.equal((await post({ name: "MAX_PARALLEL", value: 4 })).status, 400);
+      assert.equal((await fetch(base, { method: "POST", headers: { ...headers, "X-SDLCopilot-Token": "wrong" }, body: "{}" })).status, 401);
+    } finally {
+      lab.server.close();
+      lab.server.closeAllConnections();
+    }
+  } finally {
+    console.log = log;
+  }
+});

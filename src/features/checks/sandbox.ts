@@ -198,20 +198,36 @@ const INSTALL_HINT =
  * repo's git data) and your toolchains but nothing else in your home, and reaches only allowedDomains.
  * unsandboxed: a command that needs more may ask to leave it (and then asks you); false: it simply fails.
  */
-export function agentSandbox(o: { cwd: string; allowedDomains: string[]; env: NodeJS.ProcessEnv; home: string; readable?: string[]; readOnly?: string[]; unsandboxed: boolean }): Options["sandbox"] {
+export function agentSandbox(o: { cwd: string; allowedDomains: string[]; env: NodeJS.ProcessEnv; home: string; readable?: string[]; readOnly?: string[]; writable?: string[]; unsandboxed: boolean }): Options["sandbox"] {
   return {
     enabled: true,
     failIfUnavailable: true, // no sandbox on this machine: the run fails instead of running commands unsandboxed
     autoAllowBashIfSandboxed: true,
     allowUnsandboxedCommands: o.unsandboxed,
-    network: { strictAllowlist: true, allowedDomains: o.allowedDomains },
+    // allowLocalBinding, as the checks have it: Gradle's file locks and test servers listen on localhost.
+    network: { strictAllowlist: true, allowedDomains: o.allowedDomains, allowLocalBinding: true },
     filesystem: {
       denyRead: [o.home],
       // git stops at a config file it can't read: yours (name, ignores, aliases) is readable, never writable.
-      allowRead: [o.cwd, ...(o.readable ?? []), path.join(o.home, ".gitconfig"), path.join(o.home, ".config", "git"), ...toolchainDirs(o.env, o.home)],
+      allowRead: [o.cwd, ...(o.readable ?? []), ...(o.writable ?? []), path.join(o.home, ".gitconfig"), path.join(o.home, ".config", "git"), ...toolchainDirs(o.env, o.home)],
+      ...(o.writable?.length && { allowWrite: o.writable }),
       denyWrite: o.readOnly ?? [],
     },
     credentials: { preset: "standard" },
+  };
+}
+
+/**
+ * The agent's Bash uses the checks' home for build tools (#274 ticket: 22 Gradle runs left the sandbox, each asking
+ * you, because ~/.gradle is denied): Gradle's caches, wrapper and proxy login are the ones the checks keep warm.
+ * The agent can already change the code the checks run, so sharing their caches gives it nothing new.
+ */
+export function buildToolEnv(checkHome: string, env: NodeJS.ProcessEnv): Record<string, string> {
+  return {
+    GRADLE_USER_HOME: path.join(checkHome, ".gradle"),
+    // Java takes user.home from the user database, not $HOME, and on macOS its temp folder from the OS, not $TMPDIR:
+    // both in checkHome (the Kotlin compiler writes its .alive files to the temp folder).
+    JDK_JAVA_OPTIONS: `${env.JDK_JAVA_OPTIONS ?? ""} -Duser.home=${checkHome} -Djava.io.tmpdir=${path.join(checkHome, "tmp")}`.trim(),
   };
 }
 
@@ -234,14 +250,13 @@ export async function createCheckRunner(opts: { dataDir: string; allowedDomains:
   const home = realpathOr(os.homedir());
   const dataDir = realpathOr(opts.dataDir);
   const checkHome = path.join(dataDir, "check-home");
-  fs.mkdirSync(checkHome, { recursive: true });
+  fs.mkdirSync(path.join(checkHome, "tmp"), { recursive: true }); // java.io.tmpdir (buildToolEnv)
   const env: Record<string, string> = {
     HOME: checkHome,
     USERPROFILE: checkHome,
     // Java takes user.home from the system user database, not $HOME. The sandbox owns JAVA_TOOL_OPTIONS (its
     // proxy agent goes there), so this goes in JDK_JAVA_OPTIONS, which the java launcher also reads.
-    JDK_JAVA_OPTIONS: `-Duser.home=${checkHome}`,
-    GRADLE_USER_HOME: path.join(checkHome, ".gradle"),
+    ...buildToolEnv(checkHome, {}),
     // Node's fetch ignores HTTP(S)_PROXY unless told, and the proxy is the only way out of the sandbox.
     NODE_USE_ENV_PROXY: "1",
     TMPDIR: os.tmpdir(),
@@ -315,6 +330,27 @@ export async function runSandboxed(
     child.on("error", (err) => done(null, `\nCould not start the check: ${err.message}`));
     child.on("close", (code) => done(code));
   });
+}
+
+const BLOCKED = /not on the allow list|CONNECT tunnel failed, response 403/;
+
+/**
+ * A failed check that failed because the sandbox's proxy refused a host: the hosts it named (the URL in the refused
+ * line or the few before it, or the sandbox's own denial lines), [] when it can't tell which. null: nothing refused.
+ * Only a tool's own report of the refusal counts: a denial in the sandbox's notes alone is often harmless (npm's
+ * update check), and the check may have failed for a real reason.
+ */
+export function blockedHosts(output: string): string[] | null {
+  const lines = output.replace(/<sandbox_violations>[\s\S]*?<\/sandbox_violations>/g, "").split("\n");
+  const hit = lines.flatMap((l, i) => (BLOCKED.test(l) ? [i] : []));
+  if (!hit.length) return null;
+  const hosts = new Set<string>();
+  for (const i of hit) {
+    const url = lines.slice(Math.max(0, i - 3), i + 1).reverse().join("\n").match(/https?:\/\/([\w.-]+)/);
+    if (url) hosts.add(url[1]);
+  }
+  for (const m of output.matchAll(/deny network-outbound ([\w.-]+):\d+/g)) hosts.add(m[1]);
+  return [...hosts];
 }
 
 /**

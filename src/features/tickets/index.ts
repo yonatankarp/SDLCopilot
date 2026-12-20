@@ -8,7 +8,7 @@ import type { Ticket } from "../../core/store.ts";
 import { createWorktree } from "../../core/worktree.ts";
 import { installCommand, installDeps } from "./deps.ts";
 import { loadForms, renderAnswers } from "./intent.ts";
-import { baseRef, branchOf, fetchClone, resolveRepo, type RepoSettings } from "./repos.ts";
+import { fetchClone, resolveRepo, startRef, type RepoSettings } from "./repos.ts";
 
 export interface TicketDeps {
   lab: Lab;
@@ -42,8 +42,16 @@ export function openTicket({ lab, repos, worktreeRoot }: TicketDeps, input: Open
   } catch (e) {
     throw new HttpError(502, `Could not fetch ${repo} from GitHub: ${(e as Error).message}`);
   }
-  const base = baseRef(repo, repos);
-  const { branch, worktree } = createWorktree(repo, worktreeRoot, id, title, base);
+  // The branch you chose (body.base), else your checkout's or the clone's default.
+  const chosen = typeof body.base === "string" ? body.base.trim() : "";
+  const start = (() => {
+    try {
+      return startRef(repo, repos, chosen || undefined);
+    } catch (e) {
+      throw new HttpError(400, (e as Error).message);
+    }
+  })();
+  const { branch, worktree } = createWorktree(repo, worktreeRoot, id, title, start.ref);
   const now = Date.now();
   const draft: Ticket = {
     id, repo, title, prompt, models, status: input.status ?? "queued", phase: input.phase ?? "build", branch, worktree, sessionId: null, costUsd: 0, priorCostUsd: 0, createdAt: now, statusSince: now,
@@ -52,7 +60,7 @@ export function openTicket({ lab, repos, worktreeRoot }: TicketDeps, input: Open
   const first = input.status ? { phase: draft.phase, prompt } : lab.begin(draft, { prompt, body }); // a feature's first phase (the spec, the plan), or the build
   const ticket = { ...draft, phase: first.phase };
   store.createTicket(ticket);
-  lab.created(ticket, { baseBranch: branchOf(repo, base), body });
+  lab.created(ticket, { baseBranch: start.branch, body });
   lab.addItem(id, { kind: "user", text: prompt, meta: {} });
   lab.core.milestone(id, "ticket created");
   return { ticket, first };

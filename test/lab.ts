@@ -32,7 +32,7 @@ export interface TestLab {
   maxBuildBudgetUsd?: number;
   maxTicketUsd?: number;
   /** The checks feature's agent sandbox. */
-  agentSandbox?: { allowedDomains: string[]; env: NodeJS.ProcessEnv; home: string };
+  agentSandbox?: { allowedDomains: string[]; env: NodeJS.ProcessEnv; home: string; checkHome?: string };
 }
 
 const noQuery: QueryFn = () => (async function* () {})();
