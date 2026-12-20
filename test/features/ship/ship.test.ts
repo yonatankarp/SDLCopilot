@@ -1250,6 +1250,13 @@ test("risky: a held PR merged or closed on GitHub is cleaned up", async () => {
     await s.shipper.poll();
     assert.equal(status(s), end);
     assert.equal(merges(s).length, 0);
+    // Merge clicked before the poll saw it: no error, the ticket goes on the same way.
+    const m = await heldPr(undefined, ["src/core/permissions.ts"]);
+    await m.shipper.poll();
+    m.setPrState(state);
+    await m.shipper.mergeHeld("t-1");
+    assert.equal(status(m), end);
+    assert.equal(merges(m).length, 0);
   }
 });
 
