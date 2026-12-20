@@ -79,7 +79,7 @@ export const gates = (): FeatureFactory => (core) => {
         addItem(ticketId, { kind: "plan", text, meta: { ...extraMeta, state: check ? "checking" : "pending", checkCommand, tasks, costUsd: meta.costUsd, turns: meta.turns, ...run.model } });
         if (!check && !run.ticket.autoApprove) return void setStatus(ticketId, "plan_review");
         if (!check) return void decide("plan", ticketId, true, "", undefined, { kind: "auto", text: "Auto-approved the plan: this ticket runs without you, and with no approved spec there is nothing to check it against." });
-        enqueue(ticketId, planCheckPrompt(spec.text, spec.note, text, checkCommand, tasks), { phase: "plancheck", label: "plan check" });
+        enqueue(ticketId, planCheckPrompt(spec.text, spec.note, text, checkCommand, tasks, outputs), { phase: "plancheck", label: "plan check" });
       }
     };
   }

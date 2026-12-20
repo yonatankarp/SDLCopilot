@@ -253,7 +253,8 @@ export const PLAN_CHECK_SCHEMA = {
  * Step 09: the plan is checked by a fresh reader against the approved spec, instead of by you. It passes only if
  * every acceptance criterion is covered and nothing else is wrong; otherwise it waits for you, with the reasons.
  */
-export function planCheckPrompt(spec: string, note: string, plan: string, checkCommand: string, tasks: TaskItem[] = []): string {
+export function planCheckPrompt(spec: string, note: string, plan: string, checkCommand: string, tasks: TaskItem[] = [], extra: { checkInstructions?: string }[] = []): string {
+  const more = extra.map((e) => e.checkInstructions?.trim()).filter(Boolean).map((s) => `\n\n${s}`).join("");
   const list = tasks.length >= 3
     ? `\n\n<tasks>\n${renderTasks(tasks)}\n</tasks>\n\nThe build works through this list one item at a time. Report as a problem every acceptance criterion that no item lists, and every item whose check command is empty (name the item). Mark a criterion \`covered: false\` when no item lists it.`
     : "";
@@ -271,7 +272,7 @@ ${note ? `\nThe human approved the spec with this note, which binds the plan lik
 ${plan}
 </plan>
 
-The check command the plan proposes: ${checkCommand ? `\`${checkCommand}\`` : "none"}${list}`;
+The check command the plan proposes: ${checkCommand ? `\`${checkCommand}\`` : "none"}${more}${list}`;
 }
 
 /** The plan check as Markdown: the card's text. */

@@ -4,6 +4,7 @@ import { status } from "../../core/statuses.ts";
 import type { Item, Ticket } from "../../core/store.ts";
 import { fenced, when } from "../../core/markdown.ts";
 import { fixPrompt } from "./prompts.ts";
+import { ciPlanOutput, ciStepLines, parseCiOnly } from "./ci.ts";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -20,6 +21,10 @@ export interface CheckSettings {
   /** The phase whose model runs the last fix round (the one that wrote the plan): one try from a stronger reader. */
   lastRoundModel?: string;
   /** The agent's Bash runs sandboxed, without asking (hosts it may reach: VERIFY_ALLOWED_DOMAINS). None: every command asks. */
+  /** Hosts the checks may reach (VERIFY_ALLOWED_DOMAINS): the planner is told, to sort CI steps. */
+  allowedDomains?: string[];
+  /** The OS the checks run on (default: this one). */
+  platform?: NodeJS.Platform;
   agentSandbox?: { allowedDomains: string[]; env: NodeJS.ProcessEnv; home: string; checkHome?: string };
 }
 
@@ -28,7 +33,7 @@ export interface CheckSettings {
  * agent gets the output and another run to fix it, until maxFixRounds; then the ticket waits for you. The command
  * is the ticket's `checkCommand` field (the plan's, as you approved it). None: nothing to run.
  */
-export const checks = ({ runCheck, maxFixRounds, testPatterns = TEST_PATTERNS, lastRoundModel, agentSandbox: box }: CheckSettings): FeatureFactory => (core) => {
+export const checks = ({ runCheck, maxFixRounds, testPatterns = TEST_PATTERNS, lastRoundModel, agentSandbox: box, allowedDomains = [], platform = process.platform }: CheckSettings): FeatureFactory => (core) => {
   const { addItem, setStatus, enqueue } = core;
 
   async function verify({ ticket, job, signal, next }: StepContext): Promise<void> {
@@ -70,6 +75,7 @@ export const checks = ({ runCheck, maxFixRounds, testPatterns = TEST_PATTERNS, l
 
   return {
     name: "checks",
+    planOutput: ciPlanOutput(platform, allowedDomains),
     on: { cancelling: (id: string) => retries.get(id)?.abort() },
     routes: [{
       method: "POST",
@@ -172,7 +178,11 @@ function testFiles(worktree: string, patterns: RegExp[]): string[] {
 /** verification.md: every check run and its result. */
 export function renderVerification(t: Ticket, items: Item[]): string | null {
   const checks = items.filter((i) => i.kind === "check");
-  if (!checks.length) return null;
+  const approved = items.findLast((i) => i.kind === "plan" && i.meta.state === "approved");
+  const ci = parseCiOnly(approved?.meta.ciOnly);
+  if (!checks.length && !ci.steps.length) return null;
+  const section = ["## CI only", "", "Steps CI runs that the lab's checks can't:", "", ...ciStepLines(ci.steps)];
+  if (!checks.length) return [`# Verification: ${t.title}`, "", "No check ran for this ticket.", "", ...section].join("\n") + "\n";
   const out = [`# Verification: ${t.title}`, "", "| # | Time | Check | Round | Result | Exit | Duration |", "|---|---|---|---|---|---|---|"];
   checks.forEach((c, i) => {
     const m = c.meta;
@@ -182,5 +192,6 @@ export function renderVerification(t: Ticket, items: Item[]): string | null {
   checks.forEach((c, i) => {
     out.push("", `## Run ${i + 1}`, "", `Command: \`${c.meta.command}\``, "", "End of the output:", "", fenced(c.text || "(no output)"));
   });
+  if (ci.steps.length) out.push("", ...section);
   return out.join("\n") + "\n";
 }

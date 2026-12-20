@@ -4,7 +4,9 @@ import path from "node:path";
 import fs from "node:fs";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
-import { treeOf } from "../../../src/features/checks/index.ts";
+import { renderVerification, treeOf } from "../../../src/features/checks/index.ts";
+import { ciCheckInstructions, ciInstructions, ciPlanOutput, parseCiOnly, renderCiOnly, type CiOnlyStep } from "../../../src/features/checks/ci.ts";
+import type { Item, Ticket } from "../../../src/core/store.ts";
 import { blockedHosts, type RunCheck } from "../../../src/features/checks/sandbox.ts";
 import { openStore } from "../../../src/core/store.ts";
 import { createTicket, makeLab, MODELS, PASS, FAIL, setup, result } from "../../lab.ts";
@@ -379,4 +381,83 @@ test("a check the sandbox's proxy refused stops for you: no fix run, and the err
   const error = store.listItems("t-1").findLast((i) => i.kind === "error")!;
   assert.match(error.text, /blocked repo\.maven\.apache\.org, which isn't in VERIFY_ALLOWED_DOMAINS/);
   assert.deepEqual(error.meta.hosts, ["repo.maven.apache.org"]);
+});
+
+// ---- CI: what the planner and plan check are told, and what verification.md lists ----
+
+const T = { id: "t-1", title: "T" } as unknown as Ticket;
+const item = (kind: string, meta: Record<string, unknown>, text = ""): Item => ({ id: `${kind}${Math.random()}`, ticketId: "t-1", kind, text, meta, ts: 0 }) as unknown as Item;
+const STEPS: CiOnlyStep[] = [
+  { step: "npm test", where: "test.yml / test (windows-latest)", triggers: ["nightly", "manual"], reason: "different OS", why: "Windows runner" },
+  { step: "npm run deploy-test", where: "test.yml / api", triggers: ["pull request"], reason: "needs secrets", why: "uses secrets.API_KEY" },
+];
+const checkItem = () => item("check", { command: "npm test", passed: true, exitCode: 0, timedOut: false, durationMs: 1000, fixRound: 0, scope: null }, "ok");
+const plan = (ciOnly: unknown, state = "approved") => item("plan", { state, ciOnly });
+
+test("ciInstructions: tells the planner the lab's OS, that it has no network, every trigger, and to skip setup and secrets", () => {
+  const s = ciInstructions("linux", []);
+  for (const w of ["Linux", "no network", "schedule", "secrets", "npm ci", "different OS", "&&"]) assert.ok(s.includes(w), w);
+});
+
+test("ciInstructions: macOS and allowed hosts", () => {
+  const s = ciInstructions("darwin", ["registry.npmjs.org"]);
+  assert.ok(s.includes("macOS"));
+  assert.match(s, /Checks may reach: registry\.npmjs\.org\./);
+  assert.ok(!s.includes("no network"));
+});
+
+test("ciCheckInstructions: flags missed steps, wrong reasons and secrets in the check command", () => {
+  const s = ciCheckInstructions("linux", []);
+  for (const w of ["Linux", "neither", "reason", "secrets"]) assert.ok(s.includes(w), w);
+});
+
+test("renderCiOnly: no CI config, none, and listed steps", () => {
+  assert.match(renderCiOnly({ found: false, steps: [] }), /^### CI only\n\nNo CI config found/);
+  assert.match(renderCiOnly({ found: true, steps: [] }), /None/);
+  const md = renderCiOnly({ found: true, steps: STEPS });
+  assert.match(md, /different OS/);
+  assert.match(md, /nightly, manual/);
+  assert.match(md, /test\.yml \/ test \(windows-latest\)/);
+});
+
+test("parseCiOnly: tolerates junk", () => {
+  assert.deepEqual(parseCiOnly(null), { found: false, steps: [] });
+  const c = parseCiOnly({ found: true, steps: [{ step: "x", reason: "bogus" }, { where: "no step" }] });
+  assert.equal(c.steps.length, 1);
+  assert.equal(c.steps[0].reason, "other");
+  assert.deepEqual(c.steps[0].triggers, []);
+});
+
+test("ciPlanOutput: key ciOnly, schema requires found and steps, render matches renderCiOnly", () => {
+  const o = ciPlanOutput("linux", []);
+  assert.equal(o.key, "ciOnly");
+  assert.deepEqual(o.schema.required, ["found", "steps"]);
+  const v = { found: true, steps: STEPS };
+  assert.equal(o.render(v), renderCiOnly(v));
+});
+
+test("verification.md lists CI-only steps after the check runs", () => {
+  const md = renderVerification(T, [checkItem(), plan({ found: true, steps: STEPS })])!;
+  assert.match(md, /\| # \| Time/);
+  assert.match(md, /## CI only/);
+  for (const s of STEPS) assert.ok(md.includes(s.step));
+  assert.match(md, /nightly, manual/);
+});
+
+test("verification.md exists with only the CI-only list when no check ran", () => {
+  const md = renderVerification(T, [plan({ found: true, steps: STEPS })])!;
+  assert.match(md, /No check ran/);
+  assert.match(md, /## CI only/);
+  assert.ok(!md.includes("| # |"));
+});
+
+test("verification.md is absent with no checks and no CI-only steps", () => {
+  assert.equal(renderVerification(T, [plan({ found: false, steps: [] })]), null);
+  assert.equal(renderVerification(T, []), null);
+});
+
+test("verification.md uses the approved plan's CI-only list, not a pending revision's", () => {
+  const md = renderVerification(T, [plan({ found: true, steps: [STEPS[0]] }), plan({ found: true, steps: [STEPS[1]] }, "pending")])!;
+  assert.ok(md.includes("windows-latest"));
+  assert.ok(!md.includes("deploy-test"));
 });
