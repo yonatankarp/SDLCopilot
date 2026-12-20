@@ -5,6 +5,9 @@ import { registerScreen } from "./screens.js";
 // apply at once, except PORT and OPEN_BROWSER, which show "Restart to apply".
 stylesheet("/css/core/settings.css");
 
+const FROM = { saved: "saved here", flag: "npm start flag", env: "environment", default: "default" };
+const show = (v) => (v === null ? "—" : v === "" ? "(empty)" : v);
+
 function row(s, redraw) {
   const input = el("input", { value: s.saved ?? "", placeholder: s.saved === "" ? "(empty)" : s.flag ?? s.env ?? "(default)", "aria-label": s.name, spellcheck: false });
   const save = el("button", { type: "button" }, "Save");
@@ -13,14 +16,12 @@ function row(s, redraw) {
   save.onclick = () => post(input.value);
   input.onkeydown = (e) => e.key === "Enter" && post(input.value);
   reset.onclick = () => post(null);
-  const from = { saved: "saved here", flag: "npm start flag", env: "environment", default: "default" }[s.source];
-  const show = (v) => (v === null ? "—" : v === "" ? "(empty)" : v);
   return el("tr", {},
     el("td", {}, el("code", {}, s.name), el("div", { className: "muted" }, s.meaning)),
     el("td", { className: "settings-value" }, input, save, reset),
     el("td", { className: "muted" }, show(s.env)),
     el("td", { className: "muted" }, show(s.flag)),
-    el("td", { className: "muted" }, from, ...(s.restart ? [" ", el("span", { className: "pill settings-pending" }, "Restart to apply")] : [])),
+    el("td", { className: "muted" }, FROM[s.source], ...(s.restart ? [" ", el("span", { className: "pill settings-pending" }, "Restart to apply")] : [])),
   );
 }
 
