@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Ticket } from "../../../src/core/store.ts";
 import { AUTO_DENIED, AUTO_FIX_NOTE } from "../../../src/core/runner.ts";
-import { AUTO_NOTE, AUTO_PLAN_REVISIONS, renderDoc } from "../../../src/features/gates/index.ts";
+import { AUTO_NOTE, AUTO_PLAN_REVISIONS, EXPLAIN_NOTE, renderDoc } from "../../../src/features/gates/index.ts";
 import { msg, PASS, planCheck, planResult, result, setup, SPEC, specResult } from "../../lab.ts";
 
 /** Every status the ticket passed through, in order. */
@@ -34,6 +34,7 @@ test("auto-approve: spec → plan → plan check → build without ever waiting 
     assert.ok(String(calls[i].systemPrompt).includes(AUTO_NOTE), "told to decide and list what it decided");
   }
   assert.ok(!String(calls[3].systemPrompt ?? "").includes(AUTO_NOTE), "the build already decides: no note");
+  assert.ok(calls.every((c) => !String(c.systemPrompt ?? "").includes(EXPLAIN_NOTE)), "nobody approves its calls: no reasons asked for");
   const items = store.listItems("t-1");
   assert.equal(items.find((i) => i.kind === "spec")!.meta.state, "approved");
   assert.match(items.find((i) => i.kind === "auto")!.text, /Auto-approved the spec/);

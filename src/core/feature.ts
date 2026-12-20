@@ -57,6 +57,8 @@ export interface PlanOutputDef {
   instructions: string;
   /** Markdown appended to the plan text ("" for none). */
   render: (value: unknown) => string;
+  /** What the plan check is told to verify about this output. */
+  checkInstructions?: string;
 }
 
 /** Additions to one agent session. Several features' additions are joined in feature order. */

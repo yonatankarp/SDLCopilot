@@ -22,6 +22,10 @@ The last two are Google's Maven, for builds that use `google()` (Android and Com
 
 A failed check's output ends with the sandbox's list of denied hosts, so you can tell a sandbox rule from a bug.
 
+## What CI runs
+
+The plan reads the repo's CI config (every workflow, job and matrix entry, whatever triggers it). The check runs the CI verification steps that can run on the lab's machine, in CI order. The others are listed as "CI only" with a trigger and a reason (different OS, needs secrets, network, needs root, other), in the plan and in `verification.md`. Setup steps (installs, downloads, caches, uploads) are not listed. With no CI config, the list says so.
+
 ## Settings
 
 `VERIFY_ALLOWED_DOMAINS`, `MAX_FIX_ROUNDS`, `CHECK_TIMEOUT_MIN`. See [Configuration](configuration.md).

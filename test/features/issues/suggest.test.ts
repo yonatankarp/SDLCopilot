@@ -16,7 +16,7 @@ import { orderBacklog } from "../../../public/js/features/issues/deps.js";
 import { makeLab } from "../../lab.ts";
 
 const issue = (n: number, extra: Partial<SuggestIssue> = {}): SuggestIssue => ({
-  key: `o/r#${n}`, number: n, title: `Issue ${n}`, author: "ana", labels: [], createdAt: "2026-01-01", updatedAt: "2026-01-01", body: `Body ${n}`, blockedBy: [], ...extra,
+  key: `o/r#${n}`, number: n, title: `Issue ${n}`, author: "ana", labels: [], createdAt: "2026-01-01", updatedAt: "2026-01-01", body: `Body ${n}`, blockedBy: [], association: "NONE", ...extra,
 });
 
 test("suggested links are kept only between issues it was sent, once each, and never one already there or decided", () => {
@@ -98,4 +98,35 @@ test("routes: a run proposes links and logs its cost; the same backlog makes no 
   assert.match(prompts[1], /<issue key="octo\/repo#2">\nTitle: Issue 2\nAlready blocked by: octo\/repo#1/);
   assert.deepEqual(third.links, [], "the accepted and the dismissed link aren't proposed again");
   assert.deepEqual(await call("GET", "/api/issues/suggestions"), { links: [], available: true });
+});
+
+test("routes: a run for one repo's tab leaves another repo's suggestions alone, and coming back to it makes no new call", async () => {
+  const repoAt = (url: string) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suggest-"));
+    execFileSync("git", ["init", "-q"], { cwd: dir });
+    execFileSync("git", ["remote", "add", "origin", url], { cwd: dir });
+    return dir;
+  };
+  const a = repoAt("https://github.com/o/a.git");
+  const b = repoAt("https://github.com/o/B.git");
+  const node = (n: number) => ({ number: n, title: `Issue ${n}`, body: "", createdAt: `2026-01-0${n}`, updatedAt: "2026-01-01", author: { login: "ana" }, labels: { nodes: [] }, blockedBy: { nodes: [] } });
+  const gh: Gh = async () => JSON.stringify({ data: { repository: { issues: { nodes: [node(1), node(2)] } } } });
+  const prompts: string[] = [];
+  const query: QueryFn = ({ prompt }) => (async function* () {
+    prompts.push(String(prompt));
+    const name = /<issue key="([^#]+)#/.exec(String(prompt))![1];
+    yield { type: "result", subtype: "success", structured_output: { links: [{ issue: `${name}#2`, blockedBy: `${name}#1`, reason: "r" }] }, total_cost_usd: 0.01 } as never;
+  })();
+  const lab = makeLab({ store: openStore(":memory:"), events: new EventEmitter(), more: [issues({ gh, query, allowed: (r) => r === a || r === b })] });
+  const suggest = (repos: string[]) => lab.routes().find((r) => r.method === "POST" && r.path === "/api/issues/suggestions")!
+    .handle({ url: new URL("http://x/api/issues/suggestions"), params: [], req: Readable.from([JSON.stringify({ repos })]) } as never) as any;
+
+  await suggest([a]);
+  const both = await suggest([b]);
+  assert.equal(prompts.length, 2);
+  assert.doesNotMatch(prompts[1], /o\/a#/, "only the tab's repo is sent");
+  assert.deepEqual(both.links.map((l: any) => l.issue), ["o/a#2", "o/b#2"], "a's suggestion is still there");
+  const back = await suggest([a]);
+  assert.equal(prompts.length, 2, "a's backlog is unchanged: no new call");
+  assert.equal(back.costUsd, 0);
 });

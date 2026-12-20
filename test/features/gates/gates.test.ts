@@ -2,9 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
+import { ciPlanOutput, renderCiOnly } from "../../../src/features/checks/ci.ts";
 import { planCheckPrompt } from "../../../src/features/gates/prompts.ts";
-import { PLAN_TOOLS, renderDoc } from "../../../src/features/gates/index.ts";
-import { openStore, type Ticket } from "../../../src/core/store.ts";
+import { EXPLAIN_NOTE, PLAN_TOOLS, renderDoc } from "../../../src/features/gates/index.ts";
+import { openStore, type Item, type Ticket } from "../../../src/core/store.ts";
 import { createTicket, makeLab, MODELS, PASS, setup, msg, result, PLAN, planCheck, planResult, SPEC, specResult, verdict } from "../../lab.ts";
 
 test("plan phase: read-only tools, and the final message becomes a plan waiting for review", async () => {
@@ -175,6 +176,7 @@ test("spec first: spec → changes → approved spec → plan (same session) →
   let review = statusIs("spec_review");
   runner.enqueue("t-1", "spec it");
   await review;
+  assert.ok(String(calls[0].systemPrompt).includes(EXPLAIN_NOTE), "you approve its calls: it says why before each");
   assert.deepEqual(calls[0].tools, PLAN_TOOLS, "the spec run is read-only");
   assert.deepEqual(Object.keys((calls[0].outputFormat as any).schema.properties), ["spec"]);
   assert.equal(runner.reviewPlan("t-1", true, ""), false, "no plan to approve yet");
@@ -189,7 +191,7 @@ test("spec first: spec → changes → approved spec → plan (same session) →
   runner.reviewSpec("t-1", true, "Keep it small.");
   await done;
   assert.match(prompts[2], /PLANNING phase[\s\S]*approved spec[\s\S]*Keep it small\./);
-  assert.deepEqual(Object.keys((calls[2].outputFormat as any).schema.properties), ["plan", "checkCommand", "tasks"]);
+  assert.deepEqual(Object.keys((calls[2].outputFormat as any).schema.properties), ["plan", "checkCommand", "tasks", "ciOnly"]);
   assert.equal(calls[2].resume, "s-1", "the planner sees the spec conversation");
   // The plan check: a fresh, read-only reader of the approved spec and the plan.
   assert.deepEqual(calls[3].tools, ["Read", "Glob", "Grep"]);
@@ -294,13 +296,13 @@ test("plan schema and prompt include feature outputs", async () => {
   const calls: Options[] = [];
   const prompts: string[] = [];
   const lab = makeLab({ store, query: ({ prompt, options }) => { calls.push(options); prompts.push(prompt); return (async function* () {})(); }, more: [extraFeature] });
-  assert.equal(lab.core.planOutputs().length, 1);
+  assert.equal(lab.core.planOutputs().length, 2, "the checks feature's CI-only list, and this one");
   createTicket(store, { id: "t-1", repo: "/r", title: "t", prompt: "p", models: MODELS, status: "queued", phase: "plan", branch: "b", worktree: "/tmp/wt", sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
   lab.enqueue("t-1", "plan it");
   for (let i = 0; i < 50 && !calls.length; i++) await new Promise((r) => setTimeout(r, 10));
   const schema = (calls[0].outputFormat as any).schema;
-  assert.deepEqual(Object.keys(schema.properties), ["plan", "checkCommand", "tasks", "visual"]);
-  assert.deepEqual(schema.required, ["plan", "checkCommand", "tasks", "visual"]);
+  assert.deepEqual(Object.keys(schema.properties), ["plan", "checkCommand", "tasks", "ciOnly", "visual"]);
+  assert.deepEqual(schema.required, ["plan", "checkCommand", "tasks", "ciOnly", "visual"]);
   const { planPrompt } = await import("../../../src/features/gates/prompts.ts");
   assert.ok(planPrompt("task", lab.core.planOutputs()).includes("VISUAL-INSTRUCTIONS"));
   assert.ok(!planPrompt("task").includes("VISUAL-INSTRUCTIONS"));
@@ -357,4 +359,68 @@ test("approving over the cap runs the next phase", async () => {
   assert.ok(runner.reviewSpec("t-1", true, ""));
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(runs, 2, "the plan ran");
+});
+
+// ---- the CI-only list ----
+
+const CI_STEP = { step: "npm test", where: "test.yml / test (windows-latest)", triggers: ["nightly"], reason: "different OS", why: "Windows runner" };
+const CI_OUT = { found: true, steps: [CI_STEP] };
+
+test("planCheckPrompt appends each plan output's check instructions", () => {
+  const p = planCheckPrompt(SPEC, "", "the plan", "npm test", [], [{ checkInstructions: "CI RULES" }, {}]);
+  assert.equal(p.split("CI RULES").length - 1, 1);
+  assert.ok(!planCheckPrompt(SPEC, "", "the plan", "npm test").includes("CI RULES"));
+});
+
+test("the plan's CI-only list is shown in the plan text, kept in meta, and passed to the plan check", async () => {
+  let runs = 0;
+  const { store, runner, prompts, statusIs } = setup(async function* () {
+    runs++;
+    if (runs === 1) yield specResult(SPEC);
+    else if (runs === 2) yield msg({ type: "result", subtype: "success", result: "{json}", structured_output: { plan: PLAN, checkCommand: "npm test", tasks: [], ciOnly: CI_OUT }, total_cost_usd: 0.01, num_turns: 1, session_id: "s-1" });
+    else if (runs === 3) yield planCheck(true);
+    else yield result(0.02);
+  }, "spec");
+  const review = statusIs("spec_review");
+  runner.enqueue("t-1", "spec it");
+  await review;
+  const done = statusIs("done");
+  runner.reviewSpec("t-1", true, "");
+  await done;
+  const plan = store.listItems("t-1").findLast((i) => i.kind === "plan")!;
+  assert.match(plan.text, /### CI only/);
+  assert.match(plan.text, /windows-latest/);
+  assert.deepEqual(plan.meta.ciOnly, CI_OUT);
+  assert.match(prompts[2], /CI only/);
+  assert.match(prompts[2], /neither/);
+});
+
+test("editing the check command at approval keeps the CI-only list", async () => {
+  let runs = 0;
+  const { store, runner, statusIs } = setup(async function* () {
+    runs++;
+    yield runs === 1
+      ? msg({ type: "result", subtype: "success", result: "{json}", structured_output: { plan: PLAN, checkCommand: "npm test", tasks: [], ciOnly: CI_OUT }, total_cost_usd: 0.01, num_turns: 1, session_id: "s-1" })
+      : result(0.02);
+  }, "plan");
+  const review = statusIs("plan_review");
+  runner.enqueue("t-1", "plan it");
+  await review;
+  const done = statusIs("done");
+  assert.ok(runner.reviewPlan("t-1", true, "", "npx tsc"));
+  await done;
+  const plan = store.listItems("t-1").findLast((i) => i.kind === "plan")!;
+  assert.equal(plan.meta.state, "approved");
+  assert.deepEqual(plan.meta.ciOnly, CI_OUT);
+  assert.equal(plan.meta.checkCommand, "npx tsc");
+});
+
+test("plan.md shows the CI-only list", () => {
+  const ticket = { id: "t-1", title: "T" } as unknown as Ticket;
+  const text = `${PLAN}\n\n${renderCiOnly(CI_OUT as never)}`;
+  const plan = { id: "p1", ticketId: "t-1", kind: "plan", text, meta: { state: "approved", ciOnly: CI_OUT, checkCommand: "npm test" }, ts: 0 } as unknown as Item;
+  const md = renderDoc(ticket, [plan], "plan")!;
+  assert.match(md, /### CI only/);
+  assert.match(md, /windows-latest/);
+  assert.equal(ciPlanOutput("linux", []).render(CI_OUT), renderCiOnly(CI_OUT as never));
 });

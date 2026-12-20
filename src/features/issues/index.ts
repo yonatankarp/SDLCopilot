@@ -5,7 +5,8 @@ import { HttpError, readJson, type Route } from "../../core/http.ts";
 import type { QueryFn } from "../../core/runner.ts";
 import type { StatusInfo } from "../../core/statuses.ts";
 import type { Ticket } from "../../core/store.ts";
-import { formSections, getIssue, listIssues, renderIssue } from "./github.ts";
+import { READY_LABEL, autoInFlight } from "./auto.ts";
+import { type BacklogIssue, formSections, getIssue, listIssues, renderIssue, TRUSTED } from "./github.ts";
 import { prefillFrom, type PrefillForm } from "./prefill.ts";
 import { fingerprint, type Link as Suggestion, SUGGEST_SCHEMA, type SuggestIssue, suggestPrompt, validLinks } from "./suggest.ts";
 
@@ -31,6 +32,16 @@ export interface IssueSettings {
   allowed: (repo: string) => boolean;
   /** For the backlog's suggested dependencies; without it there are none. */
   query?: QueryFn;
+  /** Start issues labelled "agent: ready" on a timer; absent or not enabled: the lab never reads issues on its own. */
+  autoStart?: {
+    enabled: boolean;
+    pollMin: number;
+    maxParallel: number;
+    /** The repo folders the lab offers. */
+    offered: () => string[];
+    /** Starts a ticket from a new-ticket request body, as the dialog does. */
+    start: (body: Record<string, unknown>) => Promise<Ticket>;
+  };
 }
 
 interface Link {
@@ -44,7 +55,7 @@ interface Link {
  * gh (the agent gets text, not tracker tools), comments when the ticket starts and when its PR opens, and the PR
  * says "Closes" so GitHub closes the issue on merge.
  */
-export const issues = ({ gh, allowed, query }: IssueSettings): FeatureFactory => (core) => {
+export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): FeatureFactory => (core) => {
   const { store } = core;
   const linkOf = (ticketId: string): Link | undefined => {
     const r = store.db.prepare("SELECT repo, number, url FROM ticket_issues WHERE ticket_id = ?").get(ticketId) as Link | undefined;
@@ -65,6 +76,10 @@ export const issues = ({ gh, allowed, query }: IssueSettings): FeatureFactory =>
   // (statuses change faster than gh answers); a label the repo lacks is created the first time. A server restart's status changes (restarted) relabel the same way.
   const queues = new Map<string, Promise<void>>();
   const created = new Set<string>(); // repo + label
+  const serial = (id: string, fn: () => Promise<void>) => {
+    const p = (queues.get(id) ?? Promise.resolve()).then(fn);
+    queues.set(id, p);
+  };
   const relabel = (t: Ticket, status: string) => {
     const link = linkOf(t.id);
     if (!link) return;
@@ -83,8 +98,7 @@ export const issues = ({ gh, allowed, query }: IssueSettings): FeatureFactory =>
         core.addItem(t.id, { kind: "error", text: `Could not label ${link.repo}#${link.number}: ${String((e as any)?.stderr || (e as Error)?.message || e).trim()}`, meta: {} });
       }
     };
-    const p = (queues.get(t.id) ?? Promise.resolve()).then(run);
-    queues.set(t.id, p);
+    serial(t.id, run);
   };
 
   // Suggested dependencies (#126): one model call over the backlog proposes links the issues don't state. Each waits
@@ -105,8 +119,10 @@ export const issues = ({ gh, allowed, query }: IssueSettings): FeatureFactory =>
     const lists = await Promise.all(githubRepos(repos).map(({ name, cwd }) => listIssues(gh, name, cwd).then((l) => l.map((i): SuggestIssue => ({ ...i, key: `${name}#${i.number}`.toLowerCase() })))));
     const backlog = lists.flat();
     const fp = fingerprint(backlog);
-    const last = store.db.prepare("SELECT fingerprint FROM issue_suggest_runs").get() as { fingerprint: string } | undefined;
-    if (backlog.length < 2 || last?.fingerprint === fp) return { links: pending(), costUsd: 0 }; // nothing changed since: no new call
+    // One fingerprint per backlog asked about (a tab's repo, or all of them), so moving between tabs makes no new call.
+    // shortcut: rows are never pruned (one per changed backlog run); prune old ones if the table ever matters.
+    const seen = store.db.prepare("SELECT 1 FROM issue_suggest_runs WHERE fingerprint = ?").get(fp);
+    if (backlog.length < 2 || seen) return { links: pending(), costUsd: 0 }; // nothing changed since: no new call
     for (const a of accepted()) backlog.find((i) => i.key === a.issue_key)?.blockedBy.push(a.blocker_key);
     // shortcut: the balanced tier with no phase of its own (a phase would add a picker to every ticket); add one if it needs its own setting.
     const options = { model: core.models.tiers.balanced, effort: "medium", tools: [], maxTurns: 2, outputFormat: { type: "json_schema", schema: SUGGEST_SCHEMA }, settingSources: [] } as never;
@@ -123,16 +139,98 @@ export const issues = ({ gh, allowed, query }: IssueSettings): FeatureFactory =>
     const links = validLinks(got.out?.links, backlog, decided);
     store.db.exec("BEGIN");
     try {
-      store.db.prepare("DELETE FROM issue_links WHERE state = 'pending'").run(); // the last run's, made from an older backlog
+      // The last run's for these issues, made from an older backlog; another tab's repo keeps its own.
+      for (const i of backlog) store.db.prepare("DELETE FROM issue_links WHERE state = 'pending' AND issue_key = ?").run(i.key);
       for (const l of links) store.db.prepare("INSERT INTO issue_links (issue_key, blocker_key, reason, state) VALUES (?, ?, ?, 'pending')").run(l.issue, l.blockedBy, l.reason);
-      store.db.prepare("DELETE FROM issue_suggest_runs").run();
       store.db.prepare("INSERT INTO issue_suggest_runs VALUES (?)").run(fp);
       store.db.exec("COMMIT");
     } catch (e) {
       store.db.exec("ROLLBACK");
       throw e;
     }
-    return { links, costUsd: got.cost };
+    return { links: pending(), costUsd: got.cost }; // every tab's: the page keeps one list
+  }
+
+  // Auto-start: every poll looks at the offered GitHub repos for open, unblocked "agent: ready" issues by trusted authors,
+  // and starts the oldest ones into the free slots. No model call: a poll costs nothing. What has started is in ticket_issues.
+  const linked = (name: string, number: number): boolean =>
+    (store.db.prepare("SELECT ticket_id FROM ticket_issues WHERE lower(repo) = lower(?) AND number = ?").all(name, number) as { ticket_id: string }[])
+      .some((r) => { const t = store.getTicket(r.ticket_id); return !!t && t.status !== "cancelled"; });
+  const inFlightCount = (): number =>
+    (store.db.prepare("SELECT ticket_id, pr FROM ticket_issues WHERE auto = 1").all() as { ticket_id: string; pr: number }[])
+      .filter((r) => { const t = store.getTicket(r.ticket_id); return !!t && autoInFlight(t.status, core.statuses[t.status], r.pr === 1); }).length;
+  // keys and open: lowercase owner/name#n. One we didn't fetch is looked up; a lookup that fails counts as blocked.
+  const blocked = async (keys: string[], open: Set<string>, cwd: string): Promise<boolean> => {
+    for (const key of keys) {
+      if (open.has(key)) return true;
+      const [repo, n] = key.split("#");
+      try {
+        const out = JSON.parse(await gh(["issue", "view", n, "-R", repo, "--json", "state"], cwd));
+        if (out.state !== "CLOSED") return true;
+      } catch {
+        return true;
+      }
+    }
+    return false;
+  };
+  const errText = (e: unknown) => String((e as any)?.stderr || (e as Error)?.message || e).trim();
+  async function pollOnce(): Promise<{ started: string[] }> {
+    const started: string[] = [];
+    if (!autoStart?.enabled) return { started };
+    const free = autoStart.maxParallel - inFlightCount();
+    if (free <= 0) return { started };
+    const fetched: { name: string; cwd: string; issue: BacklogIssue }[] = [];
+    for (const { name, cwd } of githubRepos(autoStart.offered())) {
+      try {
+        for (const issue of await listIssues(gh, name, cwd)) fetched.push({ name, cwd, issue });
+      } catch (e) {
+        console.error(`Auto-start: could not read the issues of ${name}: ${errText(e)}`);
+      }
+    }
+    const open = new Set(fetched.map((f) => `${f.name}#${f.issue.number}`.toLowerCase()));
+    const extra = accepted();
+    const candidates = fetched
+      .filter(({ name, issue: i }) => i.labels.some((l) => l.toLowerCase() === READY_LABEL) && TRUSTED.includes(i.association) && !linked(name, i.number))
+      .map((f) => ({ ...f, key: `${f.name}#${f.issue.number}`.toLowerCase() }))
+      .sort((a, b) => (a.issue.createdAt < b.issue.createdAt ? -1 : a.issue.createdAt > b.issue.createdAt ? 1 : a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    for (const { name, cwd, issue: i, key } of candidates) {
+      if (started.length >= free) break;
+      const keys = [...new Set([...i.blockedBy, ...extra.filter((a) => a.issue_key === key).map((a) => a.blocker_key)].map((k) => k.toLowerCase()))];
+      if (await blocked(keys, open, cwd)) continue;
+      try {
+        const r = await requestOf(name, cwd, i.number);
+        const t = await autoStart.start({ repo: cwd, title: r.title, issue: i.number, ...(r.prefill ? { form: r.prefill.form, answers: r.prefill.answers, appendix: r.appendix } : { prompt: r.request }) });
+        store.db.prepare("UPDATE ticket_issues SET auto = 1 WHERE ticket_id = ?").run(t.id);
+        core.addItem(t.id, { kind: "setup", text: `Started automatically: ${name}#${i.number} has the "agent: ready" label.`, meta: {} });
+        serial(t.id, async () => {
+          try {
+            await gh(["issue", "edit", String(i.number), "-R", name, "--remove-label", READY_LABEL], t.repo);
+          } catch (e) {
+            core.addItem(t.id, { kind: "error", text: `Could not remove the "agent: ready" label from ${name}#${i.number}: ${errText(e)}`, meta: {} });
+          }
+        });
+        started.push(t.id);
+      } catch (e) {
+        console.error(`Auto-start: could not start ${name}#${i.number}: ${errText(e)}`);
+      }
+    }
+    return { started };
+  }
+  let polling: Promise<{ started: string[] }> | null = null;
+  const pollReady = () => (polling ??= pollOnce().finally(() => (polling = null)));
+
+  // The request an issue makes: the issue-form prefill when it matches one of the repo's intent forms, else the issue text.
+  async function requestOf(name: string, cwd: string, number: number) {
+    const issue = await getIssue(gh, name, number, cwd);
+    // An issue filed through a form comes back as the matching intent form's answers (the tickets feature's forms),
+    // with the comments after them (appendix). Otherwise the whole issue is the request, in Blank.
+    const sections = formSections(issue.body);
+    const forms = sections ? core.feature<{ forms: (repo: string) => PrefillForm[] }>("tickets")?.forms(cwd) ?? [] : [];
+    const prefill = prefillFrom(forms, sections);
+    return {
+      number: issue.number, title: issue.title, url: issue.url, request: renderIssue(name, issue),
+      ...(prefill && { prefill, appendix: renderIssue(name, issue, { body: false }) }),
+    };
   }
 
   const routes: Route[] = [
@@ -177,16 +275,7 @@ export const issues = ({ gh, allowed, query }: IssueSettings): FeatureFactory =>
       handle: async ({ url, params }) => {
         const repo = url.searchParams.get("repo") ?? "";
         const name = origin(repo);
-        const issue = await getIssue(gh, name, Number(params[0]), repo);
-        // An issue filed through a form comes back as the matching intent form's answers (the tickets feature's forms),
-        // with the comments after them (appendix). Otherwise the whole issue is the request, in Blank.
-        const sections = formSections(issue.body);
-        const forms = sections ? core.feature<{ forms: (repo: string) => PrefillForm[] }>("tickets")?.forms(repo) ?? [] : [];
-        const prefill = prefillFrom(forms, sections);
-        return {
-          number: issue.number, title: issue.title, url: issue.url, request: renderIssue(name, issue),
-          ...(prefill && { prefill, appendix: renderIssue(name, issue, { body: false }) }),
-        };
+        return requestOf(name, repo, Number(params[0]));
       },
     },
   ];
@@ -200,8 +289,16 @@ export const issues = ({ gh, allowed, query }: IssueSettings): FeatureFactory =>
       // holds what the last run was made from.
       `CREATE TABLE issue_links (issue_key TEXT NOT NULL, blocker_key TEXT NOT NULL, reason TEXT NOT NULL, state TEXT NOT NULL, PRIMARY KEY (issue_key, blocker_key));
        CREATE TABLE issue_suggest_runs (fingerprint TEXT NOT NULL);`,
+      // auto: the lab started the ticket from an "agent: ready" label; pr: its pull request has opened (it no longer holds a slot).
+      "ALTER TABLE ticket_issues ADD COLUMN auto INTEGER NOT NULL DEFAULT 0; ALTER TABLE ticket_issues ADD COLUMN pr INTEGER NOT NULL DEFAULT 0;",
     ],
     routes,
+    start: () => {
+      if (!autoStart?.enabled) return;
+      const poll = () => pollReady().catch((e) => console.error(`Auto-start: ${e.message}`));
+      void poll();
+      setInterval(poll, autoStart.pollMin * 60_000).unref();
+    },
     fields: (t) => ({ issue: linkOf(t.id) ?? null }),
     on: {
       // The request says which issue (the dialog's picker); it's checked against the repo's own origin on GitHub.
@@ -228,7 +325,9 @@ export const issues = ({ gh, allowed, query }: IssueSettings): FeatureFactory =>
       prOpened: (t: Ticket, url: string) => {
         const l = linkOf(t.id);
         if (l) void comment(t, l, `Pull request: ${url}`);
+        store.db.prepare("UPDATE ticket_issues SET pr = 1 WHERE ticket_id = ?").run(t.id);
       },
+      pollReady,
     },
   };
 };

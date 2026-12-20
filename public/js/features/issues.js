@@ -166,13 +166,14 @@ async function loadSuggestions() {
   renderBoard();
 }
 
-async function suggest() {
+/** Suggests links among the open issues of the tab on show: its repo, or ("") every repo. */
+async function suggest(only) {
   suggested = { ...suggested, busy: true, note: "" };
   renderBoard();
   try {
-    const repos = [...new Set(backlog.issues.map((i) => i.repo))];
+    const repos = only ? [only] : [...new Set(backlog.issues.map((i) => i.repo))];
     const { links, costUsd } = await api("POST", "/api/issues/suggestions", { repos });
-    const n = links.length;
+    const n = links.filter((l) => !only || backlog.issues.some((i) => i.key === l.issue && i.repo === only)).length;
     suggested = { ...suggested, links, note: `${n ? `${n} suggestion${n === 1 ? "" : "s"}` : "No new dependencies found"}${costUsd ? ` · ${money(costUsd)}` : " · nothing changed since the last run"}` };
   } catch (err) {
     suggested = { ...suggested, note: `Couldn't suggest: ${err.message}` };
@@ -300,9 +301,9 @@ onRender(({ only }) => {
     };
     tools.push(el("div", { className: "segmented", role: "group", ariaLabel: "Show the backlog as" }, view(false, "List"), view(true, "Graph")));
   }
-  if (suggested.available && backlog.issues.length > 1) {
+  if (suggested.available && backlog.issues.filter((i) => !only || i.repo === only).length > 1) {
     const button = el("button", { type: "button", disabled: suggested.busy }, suggested.busy ? "Suggesting…" : "Suggest dependencies");
-    button.onclick = suggest;
+    button.onclick = () => suggest(only);
     tools.push(button);
   }
   if (suggested.note) tools.push(el("span", { className: "suggest-note", role: "status" }, suggested.note));

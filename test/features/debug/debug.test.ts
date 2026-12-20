@@ -1,3 +1,4 @@
+import { EXPLAIN_NOTE } from "../../../src/features/gates/index.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
@@ -68,5 +69,5 @@ test("a run records the instruction files it loaded", async () => {
   lab.enqueue("t-1", "prompt");
   await done;
   const run = store.listItems("t-1").find((i) => i.kind === "run")!;
-  assert.deepEqual(run.meta.loaded, { files: [{ path: "CLAUDE.md", chars: 3 }], promptChars: "prompt".length, added: [{ feature: "fake", chars: 3 }] });
+  assert.deepEqual(run.meta.loaded, { files: [{ path: "CLAUDE.md", chars: 3 }], promptChars: "prompt".length, added: [{ feature: "gates", chars: EXPLAIN_NOTE.length }, { feature: "fake", chars: 3 }] });
 });
