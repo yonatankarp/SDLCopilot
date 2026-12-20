@@ -16,6 +16,7 @@ import "./features/ship.js";
 import "./features/issues.js";
 import "./features/debug.js";
 import "./features/report.js";
+import "./core/settings.js";
 import { showScreen } from "./core/screens.js";
 
 // Nothing waits for anything: each part draws now and fills in when its data arrives.

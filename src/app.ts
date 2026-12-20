@@ -11,7 +11,8 @@ import { createLab, type QueryFn } from "./core/runner.ts";
 import { openStore, type Ticket } from "./core/store.ts";
 import { eventStream } from "./core/web/events.ts";
 import { requests } from "./core/web/requests.ts";
-import { settings } from "./core/web/settings.ts";
+import { envSettings, settings } from "./core/web/settings.ts";
+import { overridesFile, readOverrides } from "./core/overrides.ts";
 import { staticFiles } from "./core/web/static.ts";
 import { ARTIFACTS_ROOT } from "./features/artifacts/artifacts.ts";
 import { artifacts } from "./features/artifacts/index.ts";
@@ -71,7 +72,11 @@ export interface AppDeps {
  * The composition root: settings from the environment, the parts wired together, the features' routes, listen.
  * src/server.ts starts it with the real agent and gh; the end-to-end tests with fakes. Resolves once listening.
  */
-export async function startServer({ env, query, gh, runCheck }: AppDeps) {
+export async function startServer({ env: given, query, gh, runCheck }: AppDeps) {
+  const dataDir = given.DATA_DIR ?? defaultDataDir();
+  // Settings saved in the app override the environment's (DATA_DIR excepted: it says where they are).
+  const saved = readOverrides(overridesFile(dataDir));
+  const env: NodeJS.ProcessEnv = { ...given, ...saved, DATA_DIR: given.DATA_DIR };
   const PORT = Number(env.PORT ?? DEFAULT_PORT);
   // The port first, before the database: a second start must not mark the running lab's tickets interrupted.
   let handle: http.RequestListener = (_req, res) => send(res, 503, { error: "Starting" });
@@ -92,7 +97,6 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
       throw new Error(`TARGET_REPO: ${(e as NodeJS.ErrnoException).code === "ENOENT" ? `there is no folder ${env.TARGET_REPO}` : (e as Error).message}`);
     }
   }
-  const dataDir = env.DATA_DIR ?? defaultDataDir();
   const repos: RepoSettings = { roots: repoRoots(env.REPO_ROOTS), clones: path.join(dataDir, "repos"), extra: targetRepo ? [targetRepo] : [] };
   const worktreeRoot = path.join(dataDir, "worktrees");
   fs.mkdirSync(worktreeRoot, { recursive: true });
@@ -155,7 +159,8 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
         maxFixRounds: Number(env.MAX_FIX_ROUNDS ?? 3),
         lastRoundModel: "plan", // the last fix round runs on the model that wrote the plan
         testPatterns: env.TEST_PATTERNS ? env.TEST_PATTERNS.split(",").map((p) => new RegExp(p.trim())) : TEST_PATTERNS,
-        agentSandbox: { allowedDomains, env, home: os.homedir() },
+        // checkHome: the checks' build-tool caches (createCheckRunner makes it), so Gradle runs in the agent's sandbox too.
+        agentSandbox: { allowedDomains, env, home: os.homedir(), checkHome: path.join(fs.realpathSync.native(dataDir), "check-home") },
       }),
       // The UI before and after the change, for the reviewer and the PR: after the checks, before the review.
       visual({
@@ -169,8 +174,8 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
           },
         }),
         treeOf,
-        baseOf: (t) => baseCommit(t.repo, t.worktree, baseRef(t.repo, repos)),
-        changedFiles: (t) => changedFiles(t.repo, t.worktree, baseRef(t.repo, repos), [ARTIFACTS_ROOT]),
+        baseOf: (t) => baseCommit(t.repo, t.worktree, baseOf(t)),
+        changedFiles: (t) => changedFiles(t.repo, t.worktree, baseOf(t), [ARTIFACTS_ROOT]),
         dataDir,
       }),
       review({ maxRounds: Number(env.MAX_REVIEW_ROUNDS ?? 2), diff: changeOf }),
@@ -192,7 +197,7 @@ export async function startServer({ env, query, gh, runCheck }: AppDeps) {
   lab.restarted(interrupted);
 
   // The routes: the core's, the lab's front door (tickets, repos), then the features'. The first match wins.
-  const groups = [staticFiles(), eventStream(events), settings(lab.core.models, lab.statuses, lab.core.store, lab.weekly), repoPicker(repos, targetRepo), tickets({ lab, repos, worktreeRoot }), requests(lab)];
+  const groups = [staticFiles(), eventStream(events), settings(lab.core.models, lab.statuses, lab.core.store, lab.weekly), envSettings(given, env, overridesFile(dataDir), Object.keys(lab.core.models.defaults)), repoPicker(repos, targetRepo), tickets({ lab, repos, worktreeRoot }), requests(lab)];
   const route = router([...groups.flatMap((g) => g.routes), ...lab.routes()]);
 
   handle = async (req, res) => {

@@ -22,6 +22,7 @@ test("Bash waits for approval, then the run completes and is stored", async () =
 
   // Safety settings reach the SDK.
   assert.deepEqual(calls[0].settingSources, []);
+  assert.deepEqual(calls[0].settings, { attribution: { commit: "", pr: "" } }, "no attribution in commits or PRs");
   assert.equal(calls[0].permissionMode, "default");
   assert.ok(!calls[0].tools || (Array.isArray(calls[0].tools) && !calls[0].tools.includes("WebFetch")));
   assert.equal(calls[0].allowedTools, undefined, "nothing may skip canUseTool");

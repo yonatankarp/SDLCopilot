@@ -100,7 +100,8 @@ test("the agent's Bash: sandboxed in the build, test files read-only in a fix ru
   const events = new EventEmitter();
   const calls: Options[] = [];
   const query: QueryFn = ({ options }) => (calls.push(options), (async function* () { yield result(0); })());
-  const lab = makeLab({ store, events, query, agentSandbox: { allowedDomains: ["registry.npmjs.org"], env: { PATH: "" }, home: "/Users/me" } });
+  const checkHome = "/data/check-home";
+  const lab = makeLab({ store, events, query, agentSandbox: { allowedDomains: ["registry.npmjs.org"], env: { PATH: "" }, home: "/Users/me", checkHome } });
   createTicket(store, { id: "t-1", repo: wt, baseBranch: "main", prUrl: null, title: "t", prompt: "p", models: MODELS, status: "queued", phase: "build", branch: "agent/t-1", worktree: wt, sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
   const settled = () => new Promise<void>((resolve) => events.on("ticket", (t: Ticket) => ["done", "failed", "plan_review"].includes(t.status) && resolve()));
 
@@ -114,6 +115,12 @@ test("the agent's Bash: sandboxed in the build, test files read-only in a fix ru
   assert.deepEqual(build.filesystem?.denyRead, ["/Users/me"]);
   assert.ok(build.filesystem?.allowRead?.includes(wt) && build.filesystem.allowRead.includes(path.join(wt, ".git")));
   assert.deepEqual(build.filesystem?.denyWrite, [path.join(wt, ".git")], "the worktree's .git file says where git runs: never writable");
+  // Gradle runs in the sandbox on the checks' caches, instead of leaving it for ~/.gradle (ticket #274: 22 asks).
+  assert.deepEqual(build.filesystem?.allowWrite, [checkHome]);
+  assert.ok(build.filesystem?.allowRead?.includes(checkHome));
+  assert.equal(calls[0].env?.GRADLE_USER_HOME, path.join(checkHome, ".gradle"));
+  assert.equal(calls[0].env?.JDK_JAVA_OPTIONS, `-Duser.home=${checkHome} -Djava.io.tmpdir=${path.join(checkHome, "tmp")}`);
+  assert.equal(calls[0].env?.PATH, process.env.PATH, "the rest of the lab's environment stays");
 
   s = settled();
   lab.enqueue("t-1", "fix", { resume: true, fix: true });
@@ -124,6 +131,7 @@ test("the agent's Bash: sandboxed in the build, test files read-only in a fix ru
   lab.enqueue("t-1", "plan", { phase: "plan" });
   await s;
   assert.equal(calls[2].sandbox, undefined, "the plan has no Bash");
+  assert.equal(calls[2].env, undefined, "nor the build tools' env");
   fs.rmSync(wt, { recursive: true, force: true });
 });
 

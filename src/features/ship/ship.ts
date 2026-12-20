@@ -190,7 +190,10 @@ export function createShipper(deps: ShipDeps) {
         }
       }
       else {
-        const base = t.baseBranch ? ["--base", t.baseBranch] : []; // none known: GitHub's default branch
+        // A base GitHub doesn't have (a branch only on your machine, #274's ticket) fails the PR: GitHub's default instead.
+        const onGitHub = !!t.baseBranch && !!labGit(t.worktree)("ls-remote", "--heads", "origin", `refs/heads/${t.baseBranch}`).trim();
+        if (t.baseBranch && !onGitHub) addItem(t.id, { kind: "ship", text: `The branch this ticket started from, ${t.baseBranch}, isn't on GitHub, so the pull request targets the repository's default branch.`, meta: {} });
+        const base = onGitHub ? ["--base", t.baseBranch!] : []; // none known: GitHub's default branch
         const out = await deps.gh(["pr", "create", "--head", t.branch, ...base, "--title", t.title, "--body", prBody(t, shots)], t.worktree);
         url = out.trim().split("\n").pop()!;
         addItem(t.id, { kind: "ship", text: "Opened a pull request.", meta: { url } });

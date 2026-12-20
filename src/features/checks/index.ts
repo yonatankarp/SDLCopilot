@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { agentSandbox, type RunCheck } from "./sandbox.ts";
+import { agentSandbox, blockedHosts, buildToolEnv, type RunCheck } from "./sandbox.ts";
 import { changesTest, TEST_PATTERNS } from "./tests.ts";
 
 export interface CheckSettings {
@@ -20,7 +20,7 @@ export interface CheckSettings {
   /** The phase whose model runs the last fix round (the one that wrote the plan): one try from a stronger reader. */
   lastRoundModel?: string;
   /** The agent's Bash runs sandboxed, without asking (hosts it may reach: VERIFY_ALLOWED_DOMAINS). None: every command asks. */
-  agentSandbox?: { allowedDomains: string[]; env: NodeJS.ProcessEnv; home: string };
+  agentSandbox?: { allowedDomains: string[]; env: NodeJS.ProcessEnv; home: string; checkHome?: string };
 }
 
 /**
@@ -46,6 +46,13 @@ export const checks = ({ runCheck, maxFixRounds, testPatterns = TEST_PATTERNS, l
     const meta = { command, passed, exitCode: r.exitCode, timedOut: r.timedOut, durationMs: r.durationMs, fixRound, tree, scope: scoped?.label ?? null };
     addItem(ticket.id, { kind: "check", text: r.output.slice(-16_000), meta });
     if (passed) return next();
+    // The sandbox refused a host: no change to the code fixes that (#274's ticket spent 4 fix rounds on it).
+    const hosts = blockedHosts(r.output);
+    if (hosts) {
+      const which = hosts.length ? `${hosts.join(", ")}, which ${hosts.length === 1 ? "isn't" : "aren't"}` : "a host that isn't";
+      addItem(ticket.id, { kind: "error", text: `The check failed because the sandbox blocked ${which} in VERIFY_ALLOWED_DOMAINS. This is the lab's setup, not the code, so no fix run started. Add the host${hosts.length === 1 ? "" : "s"} to VERIFY_ALLOWED_DOMAINS, restart the server, then retry the checks.`, meta: { hosts } });
+      return void setStatus(ticket.id, "checks_failed");
+    }
     if (fixRound >= maxFixRounds) return void setStatus(ticket.id, "checks_failed");
     // The same files failed before, in this chain of fix rounds: another would run the same code (#26 ran 12). Not
     // after your message (round 0): you may have fixed the environment, and the agent should see the new output.
@@ -104,8 +111,10 @@ export const checks = ({ runCheck, maxFixRounds, testPatterns = TEST_PATTERNS, l
     afterBuild: verify,
     // Bash in the sandbox the checks use, for phases that have it (the build and its fixes; plan and review don't).
     session: ({ ticket, job, phase }) => box && phase.tools.includes("Bash") ? {
+      ...(box.checkHome && { env: buildToolEnv(box.checkHome, box.env) }),
       sandbox: agentSandbox({
         ...box,
+        writable: box.checkHome ? [box.checkHome] : [], // Gradle's caches and wrapper: see buildToolEnv
         cwd: ticket.worktree,
         readable: [path.join(fs.realpathSync(ticket.repo), ".git")], // a worktree's git data lives in the repo's: git status works
         readOnly: [

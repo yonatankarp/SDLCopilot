@@ -176,6 +176,18 @@ test("a done GitHub ticket ships on its own: commit, push (hooks off), PR agains
   assert.equal(s.items.at(-1)!.text, "Pushed the new commits to the pull request.");
 });
 
+test("a base branch GitHub doesn't have (only on your machine): the PR targets GitHub's default branch, with a note", async () => {
+  const s = setup();
+  s.store.db.prepare("UPDATE tickets SET base_branch = ? WHERE id = ?").run("claude/creation-look", "t-1"); // #274's ticket
+  write(s.worktree, "math.js", "export const add = (a, b) => a + b;\n");
+  s.shipper.afterDone("t-1");
+  await s.settled();
+  assert.equal(s.store.getTicket("t-1")!.status, "pr_open", JSON.stringify(s.items));
+  const create = s.calls.find((c) => c[1] === "create")!;
+  assert.ok(!create.includes("--base"), `no --base: ${create.join(" ")}`);
+  assert.ok(s.items.some((i) => /claude\/creation-look, isn't on GitHub, so the pull request targets the repository's default branch/.test(i.text)));
+});
+
 test("never a forced push: if the PR branch moved on GitHub, the ticket waits in ship_failed with git's reason", async () => {
   const s = setup();
   write(s.worktree, "math.js", "export const add = (a, b) => a + b;\n");
