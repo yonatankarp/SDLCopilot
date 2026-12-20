@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxw07k06-79a7` |
-| Rounds | 9 |
+| Rounds | 10 |
 
 ## Round 1: 2 blocking, sent back to the build
 
@@ -484,3 +484,51 @@ The change meets the spec and the plan. Settings now resolve in the order saved,
 - **New 500-character cap on TEST_PATTERNS/SECURITY_PATTERNS is outside the plan** (`src/core/pattern.ts`): `userRegExp` rejects any pattern longer than 500 characters. Neither the spec nor the plan asks for this, and the non-goals rule out changing a setting's meaning. A long pattern that worked before will now stop the server at start. Either drop the cap or note it in the configuration guide and the handoff.
 - **Saved-key note builds a regex from unescaped settings.json keys** (`src/app.ts`): `new RegExp(`\\b${k}\\b`)` uses each key in a hand-edited settings.json. A key containing regex metacharacters (for example `(`) throws a SyntaxError, which replaces the real validation message at start. Escape the key, or match on word boundaries without a regex.
 - **Docs test checks PORT, OPEN_BROWSER and 'restart-only' only separately** (`test/docs/docs.test.ts`): The assertion `/PORT/ && /OPEN_BROWSER/ && /restart-only/` would pass even if the guide named other settings as restart-only, because both names already appear in the settings table. Asserting the sentence that ties them together (for example `/Only `PORT` and `OPEN_BROWSER` are restart-only/`) would check what the plan describes.
+
+## Round 1: passed
+
+2026-12-20 17:49:23 UTC · strong (high), opus
+
+The change does what the spec and plan ask. Settings resolve in the order saved > flag > environment > default through one shared object that updates in place. Flags are parsed and checked, and invalid values are refused both when saved and at start. Every feature now reads its options when it uses them, so only PORT and OPEN_BROWSER need a restart. All 17 acceptance criteria and every test the plan names are present; the remaining findings are small suggestions.
+
+### Acceptance criteria
+
+- ✓ **AC1**: src/core/config.ts createConfig/resolve. Covered by app.test "a flag beats the environment..." (env 10, flag 20 → effective 20, source flag, config.env.MAX_TURNS "20") and config.test resolve. The runner reads deps.maxTurns on each run.
+- ✓ **AC2**: envSettings POST runs config.refresh() so config.env updates in place. app.test checks that saving 30 shows source saved with restart false, and that a reset after restarting without the flag gives 10 from env. config.test checks that a reset falls back to the flag's 20. runner.test "maxTurns and budgets are read per run" checks that the next run uses the new value.
+- ✓ **AC3**: app.test checks that MAX_REVIEW_ROUNDS has source default and effective null. In app.ts, review reads `Number(env.MAX_REVIEW_ROUNDS ?? 2)`. config.test also asserts the default source.
+- ✓ **AC4**: parseFlags/flagName in config.ts. config.test "flags match a setting in any case..." covers the three spellings, last-wins with 7, and `--x=` giving "".
+- ✓ **AC5**: parseFlags throws for an unknown flag, a missing value, DATA_DIR and a bare argument. Tested in config.test and in app.test "invalid values..."; the --data-dir message matches /--data-dir.*environment/.
+- ✓ **AC6**: checkSettings runs on the merged env at start. app.test asserts that `--max-parallel=0` gives exactly the same message as env MAX_PARALLEL=0.
+- ✓ **AC7**: envSettings POST runs validate(config.merged(candidate)) before saveOverride. app.test checks MAX_PARALLEL=abc, RETRO=maybe, TIER_BUILD=huge:high and others: each returns 400 with its message, settings.json stays byte-equal and the config.env snapshot is unchanged.
+- ✓ **AC8**: PORT and OPEN_BROWSER are read from the `started` snapshot, and restart = RESTART_ONLY && effective !== started. app.test "PORT and OPEN_BROWSER need a restart" checks that the port is unchanged and both show restart true. A restart re-reads the saved file.
+- ✓ **AC9**: In runner.ts, pump reads maxParallelNow() and settingsChanged is pump. runner.test "lowering maxParallel..." checks that none is aborted and the 4th starts only once all 3 have finished.
+- ✓ **AC10**: allowedDomains() is a getter, read on each call by createCheckRunner, the capture runner and the agent sandbox. In sandbox.ts, a restart waits while busy>0, so a running check is not cut off. app.test asserts that lab.allowedDomains() equals ["registry.npmjs.org"] after the save.
+- ✓ **AC11**: repos.roots and repos.extra are getters, and repoPicker takes a function. app.test "a saved REPO_ROOTS changes the repos offered without a restart".
+- ✓ **AC12**: core.models is a getter that calls modelSettings on the live env, and /api/models calls models(). runner.test "models follow the env for new tickets only" checks that the default is fast:low and that a strong:high choice is kept.
+- ✓ **AC13**: Same runner.test: the "old" ticket still runs on opus/high after TIER_BUILD and MODEL_STRONG change, and a new strong ticket uses some-other-model.
+- ✓ **AC14**: app.ts `checked()` adds the "value was saved on the Settings screen" note. app.test writes {"MAX_PARALLEL":"abc"} by hand and asserts /MAX_PARALLEL/ and /Settings screen/.
+- ✓ **AC15**: app.test restarts with no flags and asserts that config.env.MAX_TURNS is "30" and the file still holds it.
+- ✓ **AC16**: GET /api/settings returns env, flag, saved, effective, source and restart for every row; settings.js shows the Environment, Flag and From columns. app.test checks the keys on every row and that restart is true only for PORT and OPEN_BROWSER.
+- ✓ **AC17**: docs/guide/configuration.md lists the order, the flag syntax and the restart-only settings. The docs.test "the configuration guide states the priority order..." checks them.
+
+### Planned tests
+
+- ✓ **config.test: flags match a setting in any case, with - or _, and the last wins**: test/core/config.test.ts
+- ✓ **config.test: flags refuse an unknown setting, a missing value, DATA_DIR and a bare argument**: test/core/config.test.ts, checks each message
+- ✓ **config.test: resolve: saved beats flag beats env, else default**: test/core/config.test.ts; asserts the same env object after refresh and that DATA_DIR keeps the environment's value
+- ✓ **runner.test: maxTurns and budgets are read per run**: test/core/runner.test.ts: maxTurns 5 then 9 (budgets not asserted; the plan only names maxTurns)
+- ✓ **runner.test: lowering maxParallel stops no running ticket and starts none until under the limit**: test/core/runner.test.ts
+- ✓ **runner.test: models follow the env for new tickets only**: test/core/runner.test.ts covers all four bullets
+- ✓ **app.test: updated settings test (effective/source/restart, lab.allowedDomains live)**: test/core/app.test.ts existing settings test
+- ✓ **app.test: a flag beats the environment, a saved value beats the flag at once, and reset falls back**: test/core/app.test.ts, including the restart step for AC15
+- ✓ **app.test: invalid values are refused, on save and at start**: test/core/app.test.ts covers AC5, AC6, AC7 and AC14
+- ✓ **app.test: PORT and OPEN_BROWSER need a restart; every other setting applies live**: test/core/app.test.ts
+- ✓ **app.test: a saved REPO_ROOTS changes the repos offered without a restart**: test/core/app.test.ts
+- ✓ **docs.test: the configuration guide states the priority order, the flag syntax and the restart-only settings**: test/docs/docs.test.ts
+
+### Suggestions
+
+- **Blocked-host message still tells the user to restart the server** (`src/features/checks/index.ts`): When the sandbox blocks a host, the error still says "Add the host... to VERIFY_ALLOWED_DOMAINS, restart the server, then retry the checks." Under R8 a value saved on the Settings screen applies at once, so this text is now wrong. It should say to save the host on the Settings screen and retry.
+- **New userRegExp adds a character whitelist and length cap the plan did not ask for** (`src/core/pattern.ts`): The plan asked only for `new RegExp` on each TEST_PATTERNS entry. userRegExp also refuses patterns longer than 500 characters or containing non-ASCII characters, in TEST_PATTERNS and SECURITY_PATTERNS. That changes what those settings accept, and the spec lists changing a setting's meaning as a non-goal. The rule is reasonable hardening, but the handoff should mention it, or the guide should document it.
+- **New test file instead of the existing checks test file** (`test/features/checks/plan-output.test.ts`): CLAUDE.md says new tests go into the feature's existing test file. test/features/checks/checks.test.ts exists, so this extra test belongs there.
+- **"maxTurns and budgets are read per run" only checks maxTurns** (`test/core/runner.test.ts`): The plan's description only requires the new maxTurns, so the test meets the plan. The title also promises budgets, though. Asserting `options.maxBudgetUsd` across a getter change would make the title true.

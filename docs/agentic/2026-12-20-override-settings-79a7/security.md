@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxw07k06-79a7` |
-| Rounds | 5 |
+| Rounds | 6 |
 
 ## Round 1: passed
 
@@ -120,5 +120,27 @@ I found nothing blocking, and the change looks safe to ship from a security stan
 - src/app.ts: +        get allowedDomains() { return allowedDomains(); },
 - src/app.ts: -          allowedDomains,
 - reviewer: Allowed network domains for the sandbox can now change at runtime and the sandbox restarts under them. The change also adds command-line flag parsing and regexes compiled from settings values.
+
+No findings.
+
+## Round 1: passed
+
+2026-12-20 17:49:48 UTC · strong (high), opus
+
+I found nothing exploitable, so the change looks safe to ship from a security view. Only the operator can set values: through the token-protected Settings screen, a hand-edited settings.json, `npm start` flags or the environment. Those were already trusted inputs; the change makes them apply right away instead of at restart, and saves are now checked before they are written. The new sandbox restart logic waits until no check or capture is running, and both checks and captures (via runInSandbox) are counted. The agent's Bash sandbox reads the allowed hosts fresh for each run.
+
+### Trigger
+
+- path src/features/checks/sandbox.ts
+- src/app.ts: +    const dir = fs.realpathSync(env.TARGET_REPO);
+- src/app.ts: -      targetRepo = fs.realpathSync(env.TARGET_REPO);
+- src/app.ts: -  const repos: RepoSettings = { roots: repoRoots(env.REPO_ROOTS), clones: path.join(dataDir, "repos"), extra: targetRep
+- src/app.ts: +    clones: path.join(dataDir, "repos"),
+- src/app.ts: -  const allowedDomains = (env.VERIFY_ALLOWED_DOMAINS ?? "").split(",").map((d) => d.trim()).filter(Boolean);
+- src/app.ts: +  const allowedDomains = () => (env.VERIFY_ALLOWED_DOMAINS ?? "").split(",").map((d) => d.trim()).filter(Boolean);
+- src/app.ts: -        allowedDomains,
+- src/app.ts: +        get allowedDomains() { return allowedDomains(); },
+- src/app.ts: -          allowedDomains,
+- reviewer: It parses command-line arguments, makes the sandbox's allowed network domains changeable while checks run (with a sandbox restart), and compiles regexes from settings the user controls.
 
 No findings.
