@@ -119,8 +119,10 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
     const lists = await Promise.all(githubRepos(repos).map(({ name, cwd }) => listIssues(gh, name, cwd).then((l) => l.map((i): SuggestIssue => ({ ...i, key: `${name}#${i.number}`.toLowerCase() })))));
     const backlog = lists.flat();
     const fp = fingerprint(backlog);
-    const last = store.db.prepare("SELECT fingerprint FROM issue_suggest_runs").get() as { fingerprint: string } | undefined;
-    if (backlog.length < 2 || last?.fingerprint === fp) return { links: pending(), costUsd: 0 }; // nothing changed since: no new call
+    // One fingerprint per backlog asked about (a tab's repo, or all of them), so moving between tabs makes no new call.
+    // shortcut: rows are never pruned (one per changed backlog run); prune old ones if the table ever matters.
+    const seen = store.db.prepare("SELECT 1 FROM issue_suggest_runs WHERE fingerprint = ?").get(fp);
+    if (backlog.length < 2 || seen) return { links: pending(), costUsd: 0 }; // nothing changed since: no new call
     for (const a of accepted()) backlog.find((i) => i.key === a.issue_key)?.blockedBy.push(a.blocker_key);
     // shortcut: the balanced tier with no phase of its own (a phase would add a picker to every ticket); add one if it needs its own setting.
     const options = { model: core.models.tiers.balanced, effort: "medium", tools: [], maxTurns: 2, outputFormat: { type: "json_schema", schema: SUGGEST_SCHEMA }, settingSources: [] } as never;
@@ -137,16 +139,16 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
     const links = validLinks(got.out?.links, backlog, decided);
     store.db.exec("BEGIN");
     try {
-      store.db.prepare("DELETE FROM issue_links WHERE state = 'pending'").run(); // the last run's, made from an older backlog
+      // The last run's for these issues, made from an older backlog; another tab's repo keeps its own.
+      for (const i of backlog) store.db.prepare("DELETE FROM issue_links WHERE state = 'pending' AND issue_key = ?").run(i.key);
       for (const l of links) store.db.prepare("INSERT INTO issue_links (issue_key, blocker_key, reason, state) VALUES (?, ?, ?, 'pending')").run(l.issue, l.blockedBy, l.reason);
-      store.db.prepare("DELETE FROM issue_suggest_runs").run();
       store.db.prepare("INSERT INTO issue_suggest_runs VALUES (?)").run(fp);
       store.db.exec("COMMIT");
     } catch (e) {
       store.db.exec("ROLLBACK");
       throw e;
     }
-    return { links, costUsd: got.cost };
+    return { links: pending(), costUsd: got.cost }; // every tab's: the page keeps one list
   }
 
   // Auto-start: every poll looks at the offered GitHub repos for open, unblocked "agent: ready" issues by trusted authors,
