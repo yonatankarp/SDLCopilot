@@ -43,6 +43,9 @@ interface Pending {
   ticketId: string;
   tool: string;
   input: Record<string, unknown>;
+  toolUseID?: string;
+  /** The agent's words before the call, when they reach the loop after the call asked. */
+  explain: (reason: string) => void;
   settle: (result: PermissionResult, state: string, extra?: Record<string, unknown>) => void;
 }
 
@@ -246,6 +249,9 @@ export function createLab(deps: LabDeps) {
       const sessionCostBefore = fresh ? 0 : ticket.costUsd - ticket.priorCostUsd; // total_cost_usd counts the whole session
       const r: Run = { ticket, job, phase, fresh, model: ran, sessionCostBefore, signal: abort.signal };
       hook("runStart", r);
+      // What the agent said before each tool call (by its tool_use id): the request card shows it as the call's reason.
+      const said = new Map<string, string>();
+      const lastSaid = new Map<string | null, string>(); // by parent_tool_use_id: a subagent's words are its own
       const decided = (id: string, how: string) => (res: PermissionResult) =>
         (hook("decision", r, id, res.behavior === "allow" ? how : res.message === AUTO_DENIED ? "auto-approve: denied without asking" : `${how}: denied`), res);
 
@@ -295,7 +301,7 @@ export function createLab(deps: LabDeps) {
           canUseTool: (tool, input, { signal, toolUseID, decisionReason }) => {
             for (const f of features) {
               const d = f.decide?.({ tool, input, ticket, job });
-              if (d) return ask(ticket.id, tool, input, signal, d.ask).then(decided(toolUseID, d.how));
+              if (d) return ask(ticket.id, tool, input, signal, d.ask, toolUseID, said.get(toolUseID)).then(decided(toolUseID, d.how));
             }
             // A command that stays in the sandbox reaches us only when one of the SDK's own checks on its text flagged
             // it (e.g. a sed or a heredoc edit): the sandbox bounds it whatever the text says, so it runs, and its Debug
@@ -305,7 +311,7 @@ export function createLab(deps: LabDeps) {
             return decideWithLookup(tool, input, ticket, deps.gh).then((d) =>
               d === "allow"
                 ? decided(toolUseID, "allowed by rule")({ behavior: "allow" as const })
-                : ask(ticket.id, tool, input, signal).then(decided(toolUseID, "asked you")),
+                : ask(ticket.id, tool, input, signal, "", toolUseID, said.get(toolUseID)).then(decided(toolUseID, "asked you")),
             );
           },
           includePartialMessages: true,
@@ -321,6 +327,7 @@ export function createLab(deps: LabDeps) {
           store.updateTicket(ticket.id, { sessionId });
         }
         hook("message", r, msg);
+        noteReasons(msg, said, lastSaid);
         if (msg.type === "rate_limit_event") weekly = weeklyOf(msg) ?? weekly;
         const delta = toDelta(msg);
         if (delta) events.emit("delta", { ticketId: ticket.id, ...delta });
@@ -384,15 +391,29 @@ export function createLab(deps: LabDeps) {
   }
 
   /** Parks the agent until the human answers via answer(); the abort signal (cancel) settles it too. */
-  function ask(ticketId: string, tool: string, input: Record<string, unknown>, signal: AbortSignal, why = ""): Promise<PermissionResult> {
+  /** Keeps the agent's latest words per (sub)agent; a tool call takes them as its reason, a tool result clears them. */
+  function noteReasons(msg: SDKMessage, said: Map<string, string>, last: Map<string | null, string>) {
+    const parent = (msg as any).parent_tool_use_id ?? null;
+    if (msg.type === "user") return void last.delete(parent);
+    if (msg.type !== "assistant") return;
+    for (const b of msg.message.content as any[]) {
+      if (b.type === "text" && b.text?.trim()) last.set(parent, b.text.trim());
+      else if (b.type === "tool_use" && last.has(parent)) {
+        said.set(b.id, last.get(parent)!);
+        for (const p of pending.values()) if (p.toolUseID === b.id) p.explain(last.get(parent)!);
+      }
+    }
+  }
+
+  function ask(ticketId: string, tool: string, input: Record<string, unknown>, signal: AbortSignal, why = "", toolUseID?: string, reason?: string): Promise<PermissionResult> {
     const id = randomUUID();
     const text = why ? `${why}. ${describe(tool, input)}` : describe(tool, input);
     // Auto-approve never waits for you: what would ask is denied, and the request stays on record (Debug, the audit).
     if (store.getTicket(ticketId)?.autoApprove) {
-      addItem(ticketId, { kind: "request", text, meta: { tool, input, state: "denied", auto: true, ...(why && { why }) } }, id);
+      addItem(ticketId, { kind: "request", text, meta: { tool, input, state: "denied", auto: true, ...(why && { why }), ...(reason && { reason }) } }, id);
       return Promise.resolve({ behavior: "deny", message: AUTO_DENIED });
     }
-    const request = addItem(ticketId, { kind: "request", text, meta: { tool, input, state: "pending", ...(why && { why }) } }, id);
+    let request = addItem(ticketId, { kind: "request", text, meta: { tool, input, state: "pending", ...(why && { why }), ...(reason && { reason }) } }, id);
     setStatus(ticketId, "needs_input");
     queueMicrotask(pump); // its slot is free while it waits (after pending has it)
 
@@ -407,7 +428,8 @@ export function createLab(deps: LabDeps) {
         if (slot && !signal.aborted && !stillWaiting) setStatus(ticketId, slot.running);
         resolve(result);
       }
-      pending.set(id, { ticketId, tool, input, settle });
+      const explain = (r: string) => { if (!request.meta.reason) request = addItem(ticketId, { kind: "request", text: request.text, meta: { ...request.meta, reason: r } }, id); };
+      pending.set(id, { ticketId, tool, input, toolUseID, explain, settle });
       signal.addEventListener("abort", onAbort, { once: true });
     });
   }
