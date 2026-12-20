@@ -150,6 +150,7 @@ export async function startServer({ env: given, query, gh, runCheck }: AppDeps) 
       context({ baseOf: (t) => baseCommit(t.repo, t.worktree, baseOf(t)), dir: path.join(dataDir, "context") }),
       gates(),
       checks({
+        allowedDomains,
         // Fails closed: no sandbox for this OS (or its dependencies missing) and the server doesn't start.
         runCheck: runCheck ?? await createCheckRunner({
           dataDir,

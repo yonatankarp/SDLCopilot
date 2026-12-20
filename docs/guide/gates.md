@@ -11,7 +11,7 @@ After you create a ticket: first the spec, then the plan.
 ## What you see and do
 
 1. **Spec:** what and why, with acceptance criteria. Read it, then **Approve and plan**, or write feedback and **Request changes**; the agent revises.
-2. **Plan:** how, plus the check command to run. After an approved spec, a **plan check** reads it first: one row per acceptance criterion, covered or not. All covered and nothing else wrong: the build starts without you. Otherwise the plan waits for you with the check's findings above it: **Approve and build**, or **Request changes** with feedback. A plan you sent back always comes back to you.
+2. **Plan:** how, plus the check command to run. After an approved spec, a **plan check** reads it first: one row per acceptance criterion, covered or not. All covered and nothing else wrong: the build starts without you. Otherwise the plan waits for you with the check's findings above it: **Approve and build**, or **Request changes** with feedback. A plan you sent back always comes back to you. The plan shows the list of CI steps the check can't run ("CI only"), and the plan check flags CI steps that are in neither the check command nor that list.
 
 Untick "Spec first" in the dialog to skip the spec and start at the plan; with no spec to check it against, the plan always waits for you.
 
