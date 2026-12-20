@@ -357,6 +357,9 @@ export function createLab(deps: LabDeps) {
             });
             setStatus(ticket.id, "cost_cap");
           } else setStatus(ticket.id, phase.failed ?? "failed");
+          // The run is over: don't wait for the CLI to exit, which a command it left running can hold up for ever.
+          // Leaving the loop closes the query, and with it the CLI and what it left.
+          break;
         }
       }
       if (!gotResult) failure = "Agent stopped without a result.";

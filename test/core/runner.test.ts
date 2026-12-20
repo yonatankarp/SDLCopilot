@@ -46,6 +46,22 @@ test("Bash waits for approval, then the run completes and is stored", async () =
   assert.equal(deltas.length, 1, "deltas are emitted but not stored");
 });
 
+test("the run moves on at its result, without waiting for an agent that never exits, and closes it", async () => {
+  let closed = false;
+  const { runner, statusIs } = setup(async function* () {
+    try {
+      yield result(0.01);
+      await new Promise(() => {}); // a command it left running keeps the CLI alive
+    } finally {
+      closed = true;
+    }
+  });
+  const done = statusIs("done");
+  runner.enqueue("t-1", "p");
+  await done;
+  assert.ok(closed, "the query is closed");
+});
+
 test("AskUserQuestion answers are keyed by the question text", async () => {
   let decision: any;
   const input = { questions: [{ question: "Which DB?", header: "DB", options: [{ label: "SQLite" }, { label: "Postgres" }] }] };
