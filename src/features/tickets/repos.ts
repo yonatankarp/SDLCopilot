@@ -120,9 +120,9 @@ export async function cloneGitHub(input: string, s: RepoSettings): Promise<strin
 }
 
 /**
- * What a ticket branches from, and what its review diff is measured against. A clone: GitHub's default branch
- * (fetch it first: see fetchClone), so a ticket never starts from a stale copy. A local repo: its current commit,
- * as before (your repo, your fetches).
+ * What your checkout gives a ticket, and what its review diff is measured against. A clone: GitHub's default
+ * branch (fetch it first: see fetchClone), so a ticket never starts from a stale copy. A local repo: its current
+ * commit, which startRef swaps for origin's default branch when the checkout is on another branch or behind.
  */
 export function baseRef(repo: string, s: RepoSettings): string {
   return fs.existsSync(s.clones) && isInside(repo, fs.realpathSync.native(s.clones)) ? "refs/remotes/origin/HEAD" : "HEAD";
@@ -153,12 +153,27 @@ const hasRef = (repo: string, ref: string) => {
 };
 
 /**
- * Where a new ticket starts: the branch you chose, or as before what baseRef says (your checkout's branch, a
- * clone's default). A chosen branch must exist: locally or on GitHub for a local repo, on GitHub for a clone.
+ * Where a new ticket starts, and a line saying so for the ticket. The branch you chose: it must exist, locally or
+ * on GitHub for a local repo, on GitHub for a clone. Nothing chosen: a clone's default branch; a local repo's
+ * checkout if it is on origin's default branch and not behind it, else origin's default branch after a fetch (a
+ * checkout on an old feature branch would start the ticket, and target its PR, there). No origin: the checkout.
  */
-export function startRef(repo: string, s: RepoSettings, branch?: string): { ref: string; branch: string | null } {
+export function startRef(repo: string, s: RepoSettings, branch?: string): { ref: string; branch: string | null; note: string } {
   const ref = baseRef(repo, s);
-  if (!branch) return { ref, branch: branchOf(repo, ref) };
+  if (!branch) {
+    const open = branchOf(repo, ref);
+    if (ref !== "HEAD") return { ref, branch: open, note: `Started from ${open ?? ref} on GitHub, fetched just now.` };
+    const fallback = { ref, branch: open, note: `Started from your checkout${open ? `'s branch ${open}` : " (no branch checked out)"}: it has no origin to start from.` };
+    if (!gitOk(repo, "remote", "get-url", "origin")) return fallback;
+    gitOk(repo, "fetch", "--quiet", "origin"); // offline: the last fetched copy will do
+    if (!hasRef(repo, "refs/remotes/origin/HEAD")) gitOk(repo, "remote", "set-head", "origin", "--auto"); // a remote added by hand has no HEAD yet
+    const main = branchOf(repo, "refs/remotes/origin/HEAD");
+    if (!main) return fallback;
+    const behind = open === main && Number(gitOut(repo, "rev-list", "--count", "HEAD..@{upstream}") ?? 0) > 0;
+    if (open === main && !behind) return { ref, branch: open, note: `Started from your checkout's branch ${main}, up to date with origin.` };
+    const why = open === main ? `your checkout's ${main} is behind origin` : open ? `your checkout is on ${open}` : "your checkout has no branch open";
+    return { ref: `refs/remotes/origin/${main}`, branch: main, note: `Started from origin/${main}, fetched just now: ${why}. To start from another branch, move the ticket while its spec or plan waits for you.` };
+  }
   try {
     execFileSync("git", ["check-ref-format", "--branch", branch], { cwd: repo, stdio: "ignore" });
   } catch {
@@ -166,10 +181,19 @@ export function startRef(repo: string, s: RepoSettings, branch?: string): { ref:
   }
   const found = [...(ref === "HEAD" ? [`refs/heads/${branch}`] : []), `refs/remotes/origin/${branch}`].find((r) => hasRef(repo, r));
   if (!found) throw new Error(`There is no branch "${branch}" in ${repo}${ref === "HEAD" ? " or its origin" : " on GitHub"}`);
-  return { ref: found, branch };
+  return { ref: found, branch, note: `Started from ${branch}, the branch you chose.` };
 }
 
-/** Brings a clone up to date with GitHub before a ticket branches from it. Local repos are left alone. */
+const gitOut = (repo: string, ...args: string[]): string | null => {
+  try {
+    return execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: "pipe", timeout: 5 * 60_000 }).trim();
+  } catch {
+    return null;
+  }
+};
+const gitOk = (repo: string, ...args: string[]) => gitOut(repo, ...args) !== null;
+
+/** Brings a clone up to date with GitHub before a ticket branches from it. Local repos: startRef fetches when it needs to. */
 export function fetchClone(repo: string, s: RepoSettings): void {
   if (baseRef(repo, s) !== "HEAD") execFileSync("git", ["fetch", "--quiet", "origin"], { cwd: repo, stdio: "pipe", timeout: 5 * 60_000 });
 }
