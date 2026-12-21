@@ -91,19 +91,10 @@ export const shipping = (s: ShipSettings): FeatureFactory => (core) => {
       base_red: { line: "CI failed on the base branch after a merge", action: "Decide" },
     })[t.status],
     fields: (t) => ({ ...shipFields(core, t.id), prOpenedAt: prState(core, t.id)?.openedAt ?? null }),
+    // The changed files are left out: a diff can take seconds on a big change, and most screens never show them (see /changes).
     detail: (t) => {
       const ci = shipper.ciOf(t.id);
-      let changes: ReturnType<typeof fileStats> | null = null;
-      let changesError: string | null = null;
-      if (!fs.existsSync(t.worktree)) changesError = "The worktree is removed";
-      else {
-        try {
-          changes = fileStats(diff(t));
-        } catch (e) {
-          changesError = e instanceof Error ? e.message : String(e);
-        }
-      }
-      return { github: !!githubOrigin(t.repo), ci: ci && ci.readAt ? ci : null, held: !!ci?.draft, riskyHeld: shipper.heldOf(t.id), riskyFlag: !!prState(core, t.id)?.risky, decided: decisions(core.store.listItems(t.id)), changes, changesError };
+      return { github: !!githubOrigin(t.repo), ci: ci && ci.readAt ? ci : null, held: !!ci?.draft, riskyHeld: shipper.heldOf(t.id), riskyFlag: !!prState(core, t.id)?.risky, decided: decisions(core.store.listItems(t.id)) };
     },
     on: {
       created: (t, { baseBranch }) => shipper.started(t.id, baseBranch),
@@ -121,6 +112,20 @@ export const shipping = (s: ShipSettings): FeatureFactory => (core) => {
           const { prUrl } = shipFields(core, id);
           if (!fs.existsSync(ticket.worktree)) throw new HttpError(410, prUrl ? `The worktree is removed: see ${prUrl}` : "The worktree is removed");
           return { diff: diff(ticket) };
+        },
+      },
+      {
+        // The changed files with their line counts, for the screens that list them: asked for only when one shows.
+        method: "GET",
+        path: /^\/api\/tickets\/([\w-]+)\/changes$/,
+        handle: ({ params: [id] }) => {
+          const ticket = ticketOf(id);
+          if (!fs.existsSync(ticket.worktree)) return { changes: null, changesError: "The worktree is removed" };
+          try {
+            return { changes: fileStats(diff(ticket)), changesError: null };
+          } catch (e) {
+            return { changes: null, changesError: e instanceof Error ? e.message : String(e) };
+          }
         },
       },
       ...[["hold", true], ["release", false]].map(([name, on]) => ({

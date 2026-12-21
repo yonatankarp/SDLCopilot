@@ -243,6 +243,14 @@ export function renderItems() {
   tabs.find((t) => t.id === tab).render();
 }
 
+const PAGE = 50;
+let limit = PAGE; // how many of the latest messages are drawn; back to one page when another ticket opens
+let messages = 0; // how many the conversation has, drawn or not
+let pagedId = null;
+$("drawer").addEventListener("select", () => {
+  if (state.selectedId !== pagedId) [pagedId, limit] = [state.selectedId, PAGE]; // a reload of the same ticket keeps the pages you opened
+});
+
 function renderConversation() {
   const box = $("items");
   const scroller = $("chat");
@@ -250,16 +258,29 @@ function renderConversation() {
   const chat = state.items.filter((it) => cards.get(it.kind) !== null);
   // A document card repeats the agent's last message, so that message is not shown twice; the Now screen shows its own item.
   const shown = chat.filter((it, i) => it.id !== nowItem && !(it.kind === "assistant" && repeats.has(chat[i + 1]?.kind) && chat[i + 1].text === it.text));
-  box.replaceChildren(...(state.detail || shown.length ? shown.map((it) => (cards.get(it.kind) ?? plain)(it)) : [detailPlaceholder("the conversation")]));
+  // Only the latest messages are drawn: a long ticket has hundreds, and drawing them all made it slow to open.
+  const cut = Math.max(0, shown.length - limit);
+  messages = shown.length;
+  const more = cut ? [el("button", { type: "button", className: "link earlier-page", onclick: showEarlier }, `Show ${Math.min(PAGE, cut)} earlier of ${cut}`)] : [];
+  box.replaceChildren(...(state.detail || shown.length ? [...more, ...shown.slice(cut).map((it) => (cards.get(it.kind) ?? plain)(it))] : [detailPlaceholder("the conversation")]));
   // Streamed text is hidden from screen readers: the finished item replaces it and is read once.
   if (state.live) box.append(el("div", { className: `item ${state.live.kind} live`, ariaHidden: "true" }, state.live.text));
   if (nearBottom) scroller.scrollTop = scroller.scrollHeight;
   placeEarlier();
 }
 
+/** The next page of earlier messages, above what shows; the view stays on the message you were reading. */
+function showEarlier() {
+  const chat = $("chat");
+  const below = chat.scrollHeight - chat.scrollTop;
+  limit += PAGE;
+  renderConversation();
+  chat.scrollTop = chat.scrollHeight - below;
+}
+
 /** "↑ 12 earlier messages" above what waits for you: the history is there even when the decision fills the view. */
 function placeEarlier() {
-  const n = $("items").childElementCount;
+  const n = messages;
   const b = $("earlier");
   b.hidden = !n || !$("now-body").childElementCount;
   b.textContent = `↑ ${n} earlier message${n === 1 ? "" : "s"}`;
