@@ -4,7 +4,7 @@ import { found, HttpError, or } from "../../core/http.ts";
 import { status } from "../../core/statuses.ts";
 import type { Ticket } from "../../core/store.ts";
 import { type Gh, githubOrigin } from "../../core/git.ts";
-import { createShipper, decisions, fileStats, prState, shipFields } from "./ship.ts";
+import { createShipper, decisions, fileStats, type MergeMethod, prState, shipFields } from "./ship.ts";
 
 export interface ShipSettings {
   gh: Gh;
@@ -24,6 +24,8 @@ export interface ShipSettings {
   now?: () => number;
   /** Globs of risky paths: a PR changing one waits for you. */
   riskyPaths?: string[];
+  /** How the lab merges a PR (default merge). */
+  mergeMethod?: MergeMethod;
 }
 
 /**
@@ -39,6 +41,7 @@ export const shipping = (s: ShipSettings): FeatureFactory => (core) => {
     get maxPrRuns() { return s.maxPrRuns; },
     get ciWatchMin() { return s.ciWatchMin; },
     get riskyPaths() { return s.riskyPaths; },
+    get mergeMethod() { return s.mergeMethod; },
   });
   const ticketOf = (id: string) => found(core.store.getTicket(id), "No such ticket");
   /** "Review passed · CI 3 of 4 · merges when green": what is known of the PR; unknown parts are left out. */

@@ -23,6 +23,7 @@ export const SETTINGS: { name: string; meaning: string }[] = [
   { name: "TEST_PATTERNS", meaning: "Comma-separated regular expressions for test files (default built in)" },
   { name: "SECURITY_PATTERNS", meaning: "Comma-separated regular expressions the security review flags in a diff (default built in)" },
   { name: "RISKY_PATHS", meaning: "Comma-separated globs: a PR changing one waits for you before merge (empty: off)" },
+  { name: "MERGE_METHOD", meaning: "merge, squash or rebase: how the lab merges a pull request (default merge)" },
   { name: "PR_POLL_MIN", meaning: "Minutes between looks at open pull requests (default 3)" },
   { name: "MAX_PR_RUNS", meaning: "Agent runs for one open PR since your last message (default 3)" },
   { name: "AUTO_START", meaning: "on or off: start open issues labelled \"agent: ready\" by owners, members and collaborators, in the GitHub repos you can pick (default off)" },

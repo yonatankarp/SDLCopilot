@@ -1,8 +1,106 @@
-#settings { padding: var(--space-4) var(--space-5); overflow: auto; }
+#settings { flex: 1; min-height: 0; overflow: hidden; }
 #settings[hidden] { display: none; }
-#settings table { border-collapse: collapse; background: var(--surface); border-radius: var(--r-md); box-shadow: var(--shadow); font-size: var(--text-sm); width: 100%; }
-#settings th, #settings td { padding: 6px 10px; text-align: left; vertical-align: top; border-bottom: .5px solid var(--separator); }
-#settings th { color: var(--label-2); font-weight: 500; }
-.settings-value { display: flex; gap: var(--space-2); }
-.settings-value input { flex: 1; min-width: 16rem; font-family: var(--mono); }
-.settings-pending { font-size: var(--text-xs); padding: 1px 8px; border-radius: var(--r-pill); background: var(--tone-attention); color: var(--on-tone); white-space: nowrap; }
+
+/* Sections down the side, the open one on the right (macOS System Settings). */
+.settings-layout { display: grid; grid-template-columns: 236px minmax(0, 1fr); height: 100%; }
+.settings-nav {
+  overflow: auto;
+  display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-5) var(--space-3);
+  border-right: .5px solid var(--separator); background: var(--surface-2);
+}
+.settings-nav h1 { font-size: var(--text-xl); margin: 0 var(--space-2) var(--space-1); }
+.settings-search { width: 100%; border-radius: var(--r-pill); padding: 5px 12px; }
+.settings-tabs { display: flex; flex-direction: column; gap: 2px; margin-top: var(--space-2); }
+.settings-tab {
+  display: flex; align-items: center; gap: var(--space-2); width: 100%; text-align: left;
+  background: transparent; font-weight: 500; padding: 6px 8px; border-radius: var(--r-sm);
+}
+.settings-tab[aria-selected="true"] { background: var(--fill-strong); }
+.settings-tab:disabled { opacity: .4; cursor: default; }
+.tab-title { flex: 1; }
+.tab-count { font-size: var(--text-xs); color: var(--label-2); min-width: 18px; text-align: center; padding: 0 5px; border-radius: var(--r-pill); }
+.tab-count.changed { background: color-mix(in srgb, var(--tone-active) 18%, transparent); color: color-mix(in srgb, var(--tone-active) 75%, var(--label)); font-weight: 600; }
+/* Each section's colour: an icon on a tile, as System Settings does. */
+.tab-icon { flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: var(--tab); color: var(--on-tone); }
+.tab-icon svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tab-icon.large { width: 36px; height: 36px; border-radius: 9px; }
+.tab-icon.large svg { width: 20px; height: 20px; }
+.settings-order, .settings-file { margin: auto var(--space-2) 0; font-size: var(--text-xs); color: var(--label-2); }
+.settings-file { margin-top: var(--space-2); overflow-wrap: anywhere; }
+.settings-order code, .settings-file code { font-size: var(--text-xs); }
+
+.settings-body { overflow: auto; padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-5); }
+.section-head { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); }
+.section-head .tab-icon { background: var(--tab); }
+.section-head h2 { font-size: var(--text-lg); margin: 0; }
+.section-head p { margin: 0; color: var(--label-2); font-size: var(--text-sm); }
+.settings-body > * { width: 100%; max-width: 880px; }
+.settings-card { background: var(--surface); border-radius: var(--r-md); box-shadow: var(--shadow); }
+.settings-banner { padding: var(--space-3) var(--space-4); border-radius: var(--r-md); font-size: var(--text-sm); background: color-mix(in srgb, var(--tone-attention) 14%, transparent); color: color-mix(in srgb, var(--tone-attention) 70%, var(--label)); }
+.settings-empty { color: var(--label-2); }
+
+/* A setting: what it is on the left, its control on the right; narrow windows stack them. */
+.setting { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 320px); gap: var(--space-2) var(--space-5); align-items: start; padding: var(--space-3) var(--space-4); border-left: 3px solid transparent; }
+.setting + .setting { border-top: .5px solid var(--separator); }
+.setting.just-saved { border-left-color: var(--tone-success); }
+.setting.has-error { border-left-color: var(--tone-danger); }
+.setting-title { display: block; font-weight: 600; }
+.setting-hint { color: var(--label-2); font-size: var(--text-sm); margin-top: 1px; }
+.setting-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin-top: 6px; font-size: var(--text-xs); color: var(--label-2); }
+.setting-meta code { font-size: var(--text-xs); padding: 1px 5px; border-radius: 4px; background: var(--fill); color: var(--label); }
+.setting-meta .pill { padding: 1px 7px; }
+.setting-default { color: var(--label-2); }
+.setting-hidden { max-width: 30ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setting-control { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.setting-control > .switch, .setting-control > .segmented { align-self: flex-end; }
+.setting-after { display: flex; justify-content: flex-end; gap: var(--space-2); font-size: var(--text-xs); min-height: 0; }
+.setting-after:empty { display: none; }
+.settings-reset { font-size: var(--text-xs); }
+.saved-note { color: color-mix(in srgb, var(--tone-success) 75%, var(--label)); font-weight: 600; }
+.setting-error { color: var(--tone-danger); font-size: var(--text-xs); }
+
+/* A box with its unit inside: "$ 1.00", "15 min". */
+.field { display: flex; align-items: center; background: var(--surface); border: .5px solid var(--separator); border-radius: var(--r-sm); }
+.field:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
+.field input { flex: 1; min-width: 0; border: 0; background: transparent; box-shadow: none; }
+.field input:focus { box-shadow: none; }
+.field input::-webkit-inner-spin-button, .field input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.field input[type=number] { appearance: textfield; }
+.field.number input, .field.money input { text-align: right; font-variant-numeric: tabular-nums; }
+.field.text input, .field.model input { font-family: var(--mono); font-size: var(--text-sm); }
+.affix { padding: 0 10px; color: var(--label-2); font-size: var(--text-sm); white-space: nowrap; }
+.field.money .affix:first-child { padding-right: 0; }
+
+/* A list as chips, with a box to add one. */
+#settings .chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; min-height: 32px; background: var(--surface); border: .5px solid var(--separator); border-radius: var(--r-sm); cursor: text; }
+#settings .chips:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
+#settings .chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 2px 2px 2px 8px; border-radius: var(--r-pill); background: var(--fill); font-size: var(--text-xs); }
+#settings .chips.mono .chip { font-family: var(--mono); }
+#settings .chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#settings .chip-x { min-height: 0; padding: 0 6px; background: transparent; color: var(--label-2); font-size: var(--text-sm); line-height: 1.2; border-radius: var(--r-pill); }
+#settings .chip-x:hover:not(:disabled) { background: var(--fill-strong); color: var(--label); }
+#settings .chips input { flex: 1; min-width: 8rem; border: 0; padding: 2px 6px; background: transparent; box-shadow: none; font-size: var(--text-sm); }
+#settings .chips input:focus { box-shadow: none; }
+
+.tier-pick { display: flex; gap: var(--space-2); }
+.tier-pick select { flex: 1; min-width: 0; }
+
+/* On/off: a switch (a checkbox underneath, so keys and screen readers work as for any checkbox). */
+.switch { appearance: none; width: 38px; height: 22px; padding: 0; border: 0; border-radius: var(--r-pill); background: var(--fill-strong); position: relative; cursor: pointer; transition: background .15s; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--on-accent); box-shadow: var(--shadow); transition: transform .15s; }
+.switch:checked { background: var(--tone-success); }
+.switch:checked::after { transform: translateX(16px); }
+.switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .switch, .switch::after { transition: none; } }
+
+@media (max-width: 760px) {
+  #settings { overflow: auto; }
+  .settings-layout { grid-template-columns: 1fr; height: auto; }
+  .settings-body { overflow: visible; }
+  .settings-nav {  border-right: 0; border-bottom: .5px solid var(--separator); }
+  .settings-tabs { flex-direction: row; overflow-x: auto; }
+  .settings-tab { width: auto; flex: none; }
+  .settings-order, .settings-file { display: none; }
+  .setting { grid-template-columns: 1fr; }
+  .setting-control > .switch, .setting-control > .segmented { align-self: flex-start; }
+}

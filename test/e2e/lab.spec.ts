@@ -1091,3 +1091,28 @@ test("a reply being typed keeps focus and cursor through a redraw that changes t
   await page.keyboard.type("X");
   await expect(reply).toHaveValue("helloX world");
 });
+
+test("settings: sections, search, a save, a refused value shown in place, and back to the default; axe passes", async ({ page }) => {
+  await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
+  await page.getByRole("link", { name: "Settings" }).click();
+  const nav = page.getByRole("navigation", { name: "Settings sections" });
+  await nav.getByRole("tab", { name: /Issues/ }).click();
+  const box = page.getByLabel("Look for ready issues every");
+  await box.fill("0");
+  await box.press("Enter");
+  await expect(page.getByRole("alert")).toContainText("ISSUE_POLL_MIN must be a positive number of minutes");
+  await expect(box).toHaveValue("0"); // kept, to fix
+  await box.fill("7");
+  await box.press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  await expect(page.locator(".setting", { hasText: "ISSUE_POLL_MIN" }).locator(".pill")).toHaveText("Saved");
+  await expect(nav.getByRole("tab", { name: /Issues/ })).toContainText("1");
+  // Search finds it from another section; the axe scan runs on what's shown.
+  await nav.getByRole("tab", { name: /General/ }).click();
+  await page.getByRole("searchbox", { name: "Search settings" }).fill("ready issues");
+  await expect(page.locator(".setting")).toHaveCount(2); // the switch and the minutes
+  const violations = (await new AxeBuilder({ page }).include("#settings").withTags(["wcag2a", "wcag2aa"]).analyze()).violations.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => `${n.target.join(" ")} ${n.any.map((c) => c.message).join(" ")}`).join(", ")})`);
+  expect(violations).toEqual([]);
+  await page.getByRole("button", { name: "Use default" }).click();
+  await expect(page.locator(".setting", { hasText: "ISSUE_POLL_MIN" })).toContainText("Default");
+});

@@ -3,18 +3,18 @@
 Every setting takes its value from the first of these that has one:
 
 1. **A ticket's own choice**: only a phase's tier and effort (chosen in the new-ticket form). No other setting can be set per ticket.
-2. **The Settings screen**: a value saved in the app, kept in `DATA_DIR/settings.json` between runs. **Reset** removes it.
+2. **The Settings screen**: a value saved in the app, kept in `DATA_DIR/settings.json` between runs. **Use environment** (or **Use flag**, **Use default**) removes it.
 3. **An `npm start` flag**: `npm start -- --max-turns=5` (or `npm run dev -- --max-turns=5`).
 4. **The environment variable**: `REPO_ROOTS=~/code npm start`.
 5. **The default**.
 
-The Settings screen shows each setting's environment value, flag value, saved value, the effective value and which of these it comes from. Where a setting matters to a feature, that feature's page says so.
+The Settings screen groups the settings into sections down the side (General, Agent runs, Budget, Checks and review, Pull requests, Issues, Models); **Search settings** finds one in any section, and a section's blue count is how many values are saved there. Each setting has the control its value needs: a number with its unit, a switch for on and off, a list you add to and remove from, a choice, or a phase's tier and effort. A change saves when you press Enter or leave the box, and at once for a switch or a choice. Under each setting: its name, where its value comes from (**Saved**, **Flag**, **Environment** or **Default**), and the flag's or environment's value a saved one is used over; **Use environment** (or **Use flag**, **Use default**) removes the saved value. Where a setting matters to a feature, that feature's page says so.
 
 **Flags** are given after `--`, as `--name=value`. The name is the setting's name in any case, and `-` and `_` count the same: `--max-turns=5`, `--MAX_TURNS=5` and `--max_turns=5` all set `MAX_TURNS`. `--name=` sets an empty value; if a setting is given twice, the last wins. The server refuses to start on an unknown setting, a flag without `=value`, or `--data-dir`. Without the `--` (`npm start --max-turns=5`) npm keeps the flag for itself and the lab doesn't read it.
 
 **Changes apply while the server runs**: a value saved or reset on the Settings screen is used by the next agent run, check, review round, pull-request look, ticket started or new-ticket form. Work already running keeps the values it started with (lowering `MAX_PARALLEL` stops no running ticket). Only `PORT` and `OPEN_BROWSER` are restart-only: the Settings screen shows **Restart to apply** for them until you restart. Changes to `TIER_<PHASE>` and `MODEL_*` apply to tickets created afterwards; existing tickets keep what they recorded.
 
-An invalid value is refused: on the Settings screen the save fails with the setting's message and nothing changes; in a flag, the environment or a hand-edited `settings.json` the server doesn't start. `DATA_DIR` can only be set in the environment, since it says where `settings.json` is.
+An invalid value is refused: on the Settings screen the setting's message shows under it, the value you typed stays in the box to fix, and nothing changes; in a flag, the environment or a hand-edited `settings.json` the server doesn't start. `DATA_DIR` can only be set in the environment, since it says where `settings.json` is.
 
 | Env var | Default | Meaning |
 |---|---|---|
@@ -39,6 +39,7 @@ An invalid value is refused: on the Settings screen the save fails with the sett
 | `MAIN_CI_WATCH_MIN` | `120` | Minutes after a lab merge that the lab waits for CI on the merge commit to finish before it stops watching |
 | `RETRO` | `on` | `off` turns off the retro after a merge, which proposes changes to the repo's instructions ([Instruction proposals](instruction-proposals.md)); applies to all repositories. `TIER_RETRO` sets its model (`balanced:medium`) |
 | `RISKY_PATHS` | `src/core/permissions.ts, src/features/checks/sandbox.ts, src/core/runner.ts` | Comma-separated globs (`*` within a folder, `**` across folders, `?` one character) matched against repo-relative paths. A pull request that changes a matching file (a rename counts by its old and new path) is not merged by the lab: it waits for you at **Ready to merge** ([Shipping](shipping.md)). Setting it, even to an empty value, replaces the default; empty turns the hold off. Applies to every repository |
+| `MERGE_METHOD` | `merge` | How the lab merges a pull request once its CI is green (or when you click **Merge** on a held one): `merge`, `squash` or `rebase`, as `gh pr merge` does. Pick one the repository allows. Applies to every repository |
 | `MAX_REVIEW_ROUNDS` | `2` | Fix runs after a review with blocking findings, before the ticket waits for you |
 | `TEST_PATTERNS` | (built in) | Comma-separated regular expressions for test files, matched against the path in the repo; a fix run that changes one asks you (its sandboxed Bash can't write them) |
 | `MODEL_STRONG`, `MODEL_BALANCED`, `MODEL_FAST` | `opus`, `sonnet`, `haiku` | The model each tier runs on: an alias or a full model id |

@@ -46,6 +46,7 @@ import type { Gh } from "./core/git.ts";
 import { assertGitRepo, baseCommit, changedFiles, reviewDiff } from "./core/worktree.ts";
 import { isInside } from "./core/permissions.ts";
 import { parseRiskyPaths } from "./features/ship/risky.ts";
+import { MERGE_METHODS, type MergeMethod } from "./features/ship/ship.ts";
 
 /**
  * The server must not run from a ticket's worktree: it would serve that ticket's code (old, or half-built), and
@@ -116,6 +117,7 @@ export function checkSettings(env: NodeJS.ProcessEnv, phases: { name: string; mo
   const ciWatchMin = Number(env.MAIN_CI_WATCH_MIN ?? 120);
   if (!Number.isFinite(ciWatchMin) || ciWatchMin <= 0) throw new Error("MAIN_CI_WATCH_MIN must be a positive number of minutes");
   if ((env.RETRO ?? "on") !== "on" && env.RETRO !== "off") throw new Error("RETRO must be on or off");
+  if (!MERGE_METHODS.includes((env.MERGE_METHOD ?? "merge") as never)) throw new Error(`MERGE_METHOD must be merge, squash or rebase, not "${env.MERGE_METHOD}"`);
   const maxBudget = Number(env.MAX_BUDGET_USD ?? 1);
   if (!Number.isFinite(maxBudget) || maxBudget <= 0) throw new Error(`MAX_BUDGET_USD must be a positive number of dollars, not "${env.MAX_BUDGET_USD}"`);
   budgetSettings(env);
@@ -247,7 +249,7 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
       review({ get maxRounds() { return Number(env.MAX_REVIEW_ROUNDS ?? 2); }, diff: changeOf }),
       security({ get maxRounds() { return Number(env.MAX_SECURITY_ROUNDS ?? 2); }, diff: changeOf, get patterns() { return parsePatterns(env.SECURITY_PATTERNS); } }),
       artifacts(),
-      shipping({ gh, diff: changeOf, get pollMin() { return Number(env.PR_POLL_MIN ?? 3); }, get maxPrRuns() { return Number(env.MAX_PR_RUNS ?? 3); }, get ciWatchMin() { return Number(env.MAIN_CI_WATCH_MIN ?? 120); }, get riskyPaths() { return parseRiskyPaths(env.RISKY_PATHS); }, open: (x) => open(x) }),
+      shipping({ gh, diff: changeOf, get pollMin() { return Number(env.PR_POLL_MIN ?? 3); }, get maxPrRuns() { return Number(env.MAX_PR_RUNS ?? 3); }, get ciWatchMin() { return Number(env.MAIN_CI_WATCH_MIN ?? 120); }, get riskyPaths() { return parseRiskyPaths(env.RISKY_PATHS); }, get mergeMethod() { return (env.MERGE_METHOD ?? "merge") as MergeMethod; }, open: (x) => open(x) }),
       // After a merge: propose changes to the repo's own instructions from the ticket's record (you approve them).
       retro({ get enabled() { return (env.RETRO ?? "on") === "on"; }, query, open: (x) => open(x), readInstructions, baseRef: (repo) => baseRef(repo, repos) }),
       // The intent forms, for other features (issues fills one in from an issue form).
