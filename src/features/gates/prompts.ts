@@ -10,13 +10,53 @@ import { safeNetworkHint } from "../../core/permissions.ts";
 /** The spec: requirement level (what and why), the product side's document. The plan says how. */
 export interface SpecOutput {
   spec: string;
+  split: SplitProposal;
+}
+/** One part of a request too big for one ticket: a title like an issue's, and what it covers with its acceptance criteria. */
+export interface SplitPart {
+  title: string;
+  body: string;
+}
+/** The spec's proposal to split the ticket: no parts, no split. `keep`: the part this ticket keeps (from 0). */
+export interface SplitProposal {
+  reason: string;
+  keep: number;
+  parts: SplitPart[];
 }
 export const SPEC_SCHEMA = {
   type: "object",
-  properties: { spec: { type: "string", description: "The spec, in Markdown" } },
-  required: ["spec"],
+  properties: {
+    spec: { type: "string", description: "The spec, in Markdown" },
+    split: {
+      type: "object",
+      description: "A proposal to split the ticket into parts; empty parts when it is one piece of work",
+      properties: {
+        reason: { type: "string", description: "Why it should be split, in one or two sentences; empty when not" },
+        keep: { type: "integer", description: "The index (from 0) of the part this ticket keeps" },
+        parts: {
+          type: "array",
+          description: "Two or more parts, or empty",
+          items: {
+            type: "object",
+            properties: {
+              title: { type: "string", description: "A short title, like an issue title" },
+              body: { type: "string", description: "What the part covers and its acceptance criteria, in Markdown, enough to start from alone" },
+            },
+            required: ["title", "body"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["reason", "keep", "parts"],
+      additionalProperties: false,
+    },
+  },
+  required: ["spec", "split"],
   additionalProperties: false,
 };
+
+/** Your answer to a proposed split, "Keep as one": the spec is written again for the whole request. */
+export const KEEP_AS_ONE = "Keep this as one ticket: the person chose not to split it. Write the spec for the whole request, every part, and return `split` with no parts.";
 
 export function specPrompt(task: string): string {
   return `You are in the SPEC phase: we agree on the requirements before anyone plans the implementation. You can read the code (to understand today's behavior) but not change it. A human reviews the spec, and only then is an implementation planned.
@@ -26,6 +66,10 @@ The spec is the complete answer to "what": every decision about behavior is made
 The request is the intent, usually a filled-in form: a section per answered field (for a feature: Problem, Proposed outcome, Affected users and systems, Constraints, Open questions; for a bug: what happens, what should happen, how to reproduce it). Keep within any constraints it states. Answer each of its open questions in the spec, asking the human when you can't; carry one into the spec's Open questions only if they leave it open.
 
 Don't guess requirements: a guess here gets built exactly as guessed. If something is unclear or has real options (scope, edge cases, limits, behavior on errors), ask with AskUserQuestion before writing.
+
+Too big for one ticket? Judge this before writing. Propose a split (\`split\`) when the request bundles independent deliverables: pieces that could each be built, reviewed and merged on their own and still be useful (for example "a CLI flag, a new tool, and a packaging change"), or when the spec would need more than about 12 acceptance criteria. Don't split steps of one feature that only work together, a change and its tests, docs or migration, or a few related fixes in the same code. When in doubt, keep it as one.
+When you split: \`parts\` lists every part (two or more), each with a title like an issue title and a body (what it covers and its acceptance criteria, in Markdown, enough to start a ticket from it alone). \`keep\` is the index (from 0) of the part this ticket keeps: usually the one to build first, or the one the others need. \`reason\` says why in one or two sentences. Write \`spec\` for the kept part only. The person decides: split, or keep it as one (then you are asked for the spec of the whole request).
+No split: \`parts\` is empty, \`keep\` is 0 and \`reason\` is empty.
 
 Return the spec as structured output: \`spec\`, Markdown with exactly these sections:
 

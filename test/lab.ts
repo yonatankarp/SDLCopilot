@@ -33,6 +33,8 @@ export interface TestLab {
   maxParallel?: number;
   maxBuildBudgetUsd?: number;
   maxTicketUsd?: number;
+  /** Starts a lab ticket (gates: a split part when the ticket has no issue). */
+  start?: (body: Record<string, unknown>) => Promise<Ticket>;
   /** The checks feature's agent sandbox. */
   agentSandbox?: { allowedDomains: string[]; env: NodeJS.ProcessEnv; home: string; checkHome?: string };
 }
@@ -50,7 +52,7 @@ export function makeLab(t: TestLab) {
     maxTicketUsd: t.maxTicketUsd,
     maxParallel: t.maxParallel,
     features: [
-      gates(),
+      gates({ start: t.start }),
       checks({ runCheck: t.runCheck ?? (async () => ({ exitCode: 0, output: "", timedOut: false, durationMs: 1 })), maxFixRounds: t.maxFixRounds ?? 3, lastRoundModel: "plan", agentSandbox: t.agentSandbox }),
       tasks(),
       ...(t.review ? [review(t.review)] : []),
@@ -63,8 +65,8 @@ export function makeLab(t: TestLab) {
   // Getters pass through as getters: a test changes a setting between runs.
   if (t.over) Object.defineProperties(deps, Object.getOwnPropertyDescriptors(t.over));
   const lab = createLab(deps);
-  const g = lab.feature<{ reviewSpec: (id: string, approve: boolean, feedback: string) => boolean; reviewPlan: (id: string, approve: boolean, feedback: string, edited?: string) => boolean }>("gates")!;
-  return Object.assign(lab, { reviewSpec: g.reviewSpec, reviewPlan: g.reviewPlan });
+  const g = lab.feature<{ reviewSpec: (id: string, approve: boolean, feedback: string) => boolean; reviewPlan: (id: string, approve: boolean, feedback: string, edited?: string) => boolean; reviewSplit: (id: string, split: boolean) => Promise<boolean> }>("gates")!;
+  return Object.assign(lab, { reviewSpec: g.reviewSpec, reviewPlan: g.reviewPlan, reviewSplit: g.reviewSplit });
 }
 
 /** Every phase's default: spec, plan and review strong (opus), build balanced (sonnet). */
@@ -92,7 +94,7 @@ export function setup(
     checkCommand = null as string | null, checks = [] as CheckResult[], runCheck = undefined as RunCheck | undefined, maxFixRounds = 3,
     review = undefined as ReviewSettings | undefined, security = undefined as SecuritySettings | undefined, worktree = "/tmp/wt-t-1",
     maxBuildBudgetUsd = undefined as number | undefined, maxTicketUsd = undefined as number | undefined, costUsd = 0,
-    autoApprove = false,
+    autoApprove = false, start = undefined as TestLab["start"],
   } = {},
 ) {
   const store = openStore(":memory:");
@@ -112,7 +114,7 @@ export function setup(
   };
   const recorded: string[] = [];
   const record = (_s: unknown, _id: string, milestone: string) => void recorded.push(milestone);
-  const runner = makeLab({ store, events, query, runCheck: runCheck ?? fakeCheck, maxFixRounds, record, review, security, maxBuildBudgetUsd, maxTicketUsd });
+  const runner = makeLab({ store, events, query, runCheck: runCheck ?? fakeCheck, maxFixRounds, record, review, security, maxBuildBudgetUsd, maxTicketUsd, start });
   const ticket: TestTicket = { statusSince: 0,
     id: "t-1", repo: "/tmp/repo", baseBranch: "main", prUrl: null, title: "t", prompt: "p", models: MODELS, status: "queued", phase, branch: "agent/t-1",
     worktree, sessionId: null, checkCommand, costUsd, priorCostUsd: 0, createdAt: 0, autoApprove,
@@ -137,8 +139,19 @@ export const planResult = (checkCommand: string, tasks: unknown[] = [], blocker 
 
 export const SPEC = "## Problem\nadd() is wrong.\n\n## Acceptance criteria\nAC1: add(2, 3) is 5.";
 
-export const specResult = (spec: string) =>
-  msg({ type: "result", subtype: "success", result: "{json}", structured_output: { spec }, total_cost_usd: 0.01, num_turns: 2, session_id: "s-1" });
+export const specResult = (spec: string, split?: unknown) =>
+  msg({ type: "result", subtype: "success", result: "{json}", structured_output: { spec, ...(split !== undefined && { split }) }, total_cost_usd: 0.01, num_turns: 2, session_id: "s-1" });
+
+/** A spec that proposes splitting the ticket in three, keeping the second part. */
+export const SPLIT = {
+  reason: "Three deliverables that merge on their own.",
+  keep: 1,
+  parts: [
+    { title: "Bot --avoid-endings flag", body: "The flag.\n\nAC1: the bot avoids endings." },
+    { title: "Narration tool", body: "The tool.\n\nAC1: it narrates." },
+    { title: "Store packing", body: "Packing.\n\nAC1: it packs." },
+  ],
+};
 
 /** The plan check's verdict: AC1 covered (passed) or not. */
 export const planCheck = (covered: boolean) =>

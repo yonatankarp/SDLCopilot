@@ -3,7 +3,7 @@ import type { FeatureFactory, Run } from "../../core/feature.ts";
 import { status } from "../../core/statuses.ts";
 import type { Item, Ticket } from "../../core/store.ts";
 import { tableCell, when } from "../../core/markdown.ts";
-import { buildPrompt, handoff, itemPrompt, PLAN_CHECK_SCHEMA, planSchema, planCheckPrompt, type PlanCheckOutput, planFromSpecPrompt, planPrompt, type PlanOutput, renderPlanCheck, renderTasks, revisePrompt, SPEC_SCHEMA, specPrompt, type SpecOutput, type TaskItem } from "./prompts.ts";
+import { buildPrompt, handoff, itemPrompt, KEEP_AS_ONE, type SplitPart, type SplitProposal, PLAN_CHECK_SCHEMA, planSchema, planCheckPrompt, type PlanCheckOutput, planFromSpecPrompt, planPrompt, type PlanOutput, renderPlanCheck, renderTasks, revisePrompt, SPEC_SCHEMA, specPrompt, type SpecOutput, type TaskItem } from "./prompts.ts";
 import { approvalRoutes } from "./routes.ts";
 
 type Doc = "spec" | "plan";
@@ -18,6 +18,33 @@ function parseTasks(v: unknown): TaskItem[] {
     criteria: Array.isArray(t.criteria) ? t.criteria.filter((c): c is string => typeof c === "string") : [],
     checkCommand: typeof t.checkCommand === "string" ? t.checkCommand.trim() : "",
   }));
+}
+
+/** A proposed split as the agent returned it: parts with a title, `keep` one of them; fewer than two parts is no split. */
+function parseSplit(v: unknown): SplitProposal | undefined {
+  const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const parts = (Array.isArray(o.parts) ? o.parts : [])
+    .filter((p): p is Record<string, unknown> => !!p && typeof p === "object" && typeof p.title === "string" && !!p.title.trim())
+    .map((p): SplitPart => ({ title: String(p.title).trim(), body: typeof p.body === "string" ? p.body.trim() : "" }));
+  if (parts.length < 2) return undefined;
+  const keep = Number.isInteger(o.keep) && (o.keep as number) >= 0 && (o.keep as number) < parts.length ? (o.keep as number) : 0;
+  return { reason: typeof o.reason === "string" ? o.reason.trim() : "", keep, parts };
+}
+
+/** A split as the spec item records it: your decision, and what was made for each other part (a new issue or ticket). */
+type SplitMeta = SplitProposal & { decision?: "split" | "keep"; made?: { i: number; title: string; ref: string; url?: string }[] };
+
+/** What the issues feature offers a split (a feature never imports another). */
+interface SplitIssues {
+  /** A new issue for the part, linked back to the ticket's issue; null when the ticket has no issue. */
+  splitOff: (t: Ticket, part: SplitPart) => Promise<{ ref: string; url: string } | null>;
+  /** Tells the ticket's issue what it was split into. */
+  splitDone: (t: Ticket, kept: string, made: { title: string; ref: string }[]) => Promise<void>;
+}
+
+export interface GateSettings {
+  /** Starts a lab ticket from a new-ticket request body (a split part when the ticket has no issue). */
+  start?: (body: Record<string, unknown>) => Promise<Ticket>;
 }
 
 /** The spec and plan phases can look but not touch: nothing here writes or runs commands. */
@@ -38,7 +65,7 @@ export const AUTO_NOTE = `Nobody will answer questions on this ticket: it runs o
  * write down is lost), with the check command as you edited it; none sent (an old tab, curl) means the one the plan
  * proposed, and "" turns checks off.
  */
-export const gates = (): FeatureFactory => (core) => {
+export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) => {
   const { store, addItem, setStatus, enqueue, milestone } = core;
   // The check command the plan agreed (check_command, since migration 4): null until a plan is approved, "" for none.
   const checkCommandOf = (ticketId: string): string | null =>
@@ -58,6 +85,12 @@ export const gates = (): FeatureFactory => (core) => {
         // The run ends at the spec; approving starts a new run in the same session, which plans.
         const out = (msg.structured_output ?? {}) as Partial<SpecOutput>;
         const text = (typeof out.spec === "string" ? out.spec : msg.result).trim() || "(The agent returned no spec text.)";
+        // Too big for one ticket: it stops for you, on auto-approve too. Asked once: after your answer, a split is ignored.
+        const split = parseSplit(out.split);
+        if (split && !store.listItems(ticketId).some((i) => i.kind === "spec" && (i.meta.split as SplitMeta | undefined)?.decision)) {
+          addItem(ticketId, { kind: "spec", text, meta: { ...meta, split } });
+          return void setStatus(ticketId, "split_review");
+        }
         addItem(ticketId, { kind: "spec", text, meta });
         if (!run.ticket.autoApprove) return void setStatus(ticketId, "spec_review");
         decide("spec", ticketId, true, "", undefined, { kind: "auto", text: "Auto-approved the spec: this ticket runs without you." });
@@ -170,15 +203,76 @@ export const gates = (): FeatureFactory => (core) => {
     return true;
   }
 
+  /**
+   * Your answer to a proposed split. Keep as one: the spec is written again for the whole request. Split: each other
+   * part becomes a GitHub issue linked to the ticket's (or, with no issue, a lab ticket), the ticket narrows to its
+   * part, and its spec (written for that part) waits for you. A part made before a failure isn't made again on retry.
+   * False: no split waits for an answer.
+   */
+  const splitting = new Set<string>();
+  async function decideSplit(ticketId: string, yes: boolean): Promise<boolean> {
+    const t = store.getTicket(ticketId);
+    const doc = () => store.listItems(ticketId).findLast((i) => i.kind === "spec");
+    const split = doc()?.meta.split as SplitMeta | undefined;
+    if (t?.status !== "split_review" || !split || splitting.has(ticketId)) return false;
+    if (!yes) {
+      setDocState(ticketId, "spec", "changes_requested", KEEP_AS_ONE, { split: { ...split, decision: "keep" } });
+      addItem(ticketId, { kind: "user", text: "Keep it as one ticket.", meta: {} });
+      enqueue(ticketId, revisePrompt("spec", KEEP_AS_ONE), { resume: true, byYou: true });
+      return true;
+    }
+    splitting.add(ticketId);
+    try {
+      const issues = core.feature<SplitIssues>("issues");
+      const made = [...(split.made ?? [])];
+      const save = () => { const d = doc()!; addItem(ticketId, { ...d, meta: { ...d.meta, split: { ...split, made } } }, d.id); };
+      const kept = split.parts[split.keep];
+      for (const [i, part] of split.parts.entries()) {
+        if (i === split.keep || made.some((m) => m.i === i)) continue;
+        const issue = issues ? await issues.splitOff(t, part) : null;
+        if (issue) made.push({ i, title: part.title, ...issue });
+        else {
+          if (!start) throw new Error("This server can't start tickets for the other parts");
+          const other = await start({ repo: t.repo, title: part.title, prompt: `${part.body}\n\n(Split from ticket ${t.id}: ${t.title}.)`, autoApprove: t.autoApprove });
+          made.push({ i, title: part.title, ref: other.id });
+        }
+        save();
+      }
+      if (store.getTicket(ticketId)?.status !== "split_review") return true; // cancelled meanwhile: what was made stays, the ticket stays cancelled
+      await issues?.splitDone(t, kept.title, made);
+      const list = made.map((m) => `- ${m.title}: ${m.url ?? `ticket ${m.ref}`}`).join("\n");
+      // The ticket's request narrows to its part; the original stays below it, for context.
+      const prompt = `${kept.body}\n\nThis ticket was narrowed to this part. The other parts are separate work now:\n${list}\n\nThe original request, for context only:\n\n${t.prompt}`;
+      store.db.prepare("UPDATE tickets SET title = ?, prompt = ? WHERE id = ?").run(kept.title.slice(0, 200), prompt, ticketId);
+      const d = doc()!;
+      addItem(ticketId, { ...d, meta: { ...d.meta, state: "pending", split: { ...split, made, decision: "split" } } }, d.id);
+      addItem(ticketId, { kind: "user", text: `Split the ticket. It keeps: ${kept.title}. The other parts:\n${list}`, meta: {} });
+      if (!t.autoApprove) setStatus(ticketId, "spec_review");
+      else decide("spec", ticketId, true, "", undefined, { kind: "auto", text: "Auto-approved the spec of the kept part: this ticket runs without you." });
+      return true;
+    } catch (e) {
+      const why = String((e as any)?.stderr || (e as Error)?.message || e).trim();
+      addItem(ticketId, { kind: "error", text: `Could not split the ticket: ${why}. Parts already made are kept; Split again to make the rest.`, meta: {} });
+      throw e;
+    } finally {
+      splitting.delete(ticketId);
+    }
+  }
+
   return {
     name: "gates",
     statuses: {
       spec_review: status("Needs you", "Approve spec", "attention", { cancellable: true, resting: true }),
+      split_review: status("Needs you", "Split the ticket?", "attention", { cancellable: true, resting: true, step: "spec" }),
       plan_review: status("Needs you", "Approve plan", "attention", { cancellable: true, resting: true }),
       plan_checking: status("Running", "Checking the plan", "active", { cancellable: true, afterRestart: "interrupted" }),
     },
     summary: (t) => {
       if (t.status === "plan_checking") return { phase: "Checking the plan" };
+      if (t.status === "split_review") {
+        const n = (core.store.listItems(t.id).findLast((i) => i.kind === "spec")?.meta.split as SplitMeta | undefined)?.parts.length ?? 0;
+        return { line: `it looks too big: the spec proposes ${n} tickets`, action: "Review split" };
+      }
       if (t.status === "plan_review") return blockerOf(t.id) ? { line: "the plan says it's blocked", action: "See why" } : { line: "the plan is ready", action: "Review plan" };
       if (t.status !== "spec_review") return undefined;
       const spec = core.store.listItems(t.id).filter((i) => i.kind === "spec").at(-1);
@@ -199,10 +293,10 @@ export const gates = (): FeatureFactory => (core) => {
     session: (r) => (r.ticket.autoApprove ? (r.phase.name === "spec" || r.phase.name === "plan" ? { instructions: AUTO_NOTE } : undefined) : { instructions: EXPLAIN_NOTE }),
     // Requirements first unless you untick it (small fixes): then the plan.
     begin: (_ticket, { prompt, body }) => (body.specFirst !== false ? { phase: "spec", prompt: specPrompt(prompt) } : { phase: "plan", prompt: planPrompt(prompt, core.planOutputs()) }),
-    routes: approvalRoutes(core, decide, blockerOf),
+    routes: approvalRoutes(core, decide, blockerOf, decideSplit),
     on: {
       cancelling: (ticketId, s) => {
-        if (s === "spec_review" || s === "plan_review" || s === "plan_checking") setDocState(ticketId, s === "spec_review" ? "spec" : "plan", "cancelled");
+        if (s === "spec_review" || s === "split_review" || s === "plan_review" || s === "plan_checking") setDocState(ticketId, s === "plan_review" || s === "plan_checking" ? "plan" : "spec", "cancelled");
       },
     },
     // The plan's check command, as you approved it: what checks runs and the reviewer is told about.
@@ -213,6 +307,7 @@ export const gates = (): FeatureFactory => (core) => {
       itemPrompt: (ticketId: string, n: number, progress: string, opts: { continuing: boolean; note: string }) => itemPrompt(handoff(store, ticketId), n, progress, opts, store.getTicket(ticketId)!.branch),
       reviewSpec: (ticketId: string, approve: boolean, feedback: string) => decide("spec", ticketId, approve, feedback),
       reviewPlan: (ticketId: string, approve: boolean, feedback: string, edited?: string) => decide("plan", ticketId, approve, feedback, edited),
+      reviewSplit: decideSplit,
     },
     artifacts: (t, items) => ({ "spec.md": renderDoc(t, items, "spec"), "plan.md": renderDoc(t, items, "plan") }),
   };

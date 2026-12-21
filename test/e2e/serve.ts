@@ -248,6 +248,14 @@ if (process.env.E2E_SEED === "1") {
     },
   });
   seed("blocked", "Seed plan blocked", "plan_review", { items: (add) => add("plan", "## Blocked\n\nThe Kotlin code isn't on main: it lives on claude/kotlin-dnd.\n\n## Goal\nKeep the fields.", { state: "pending", checkCommand: "npm test", tasks: [], blocker: "The Kotlin code isn't on main: it lives on claude/kotlin-dnd." }) });
+  seed("split", "Seed split proposed", "split_review", { items: (add) => add("spec", "## Problem\nThe narration tool is missing.\n\n## Acceptance criteria\nAC1: it narrates.", { state: "pending", split: {
+    reason: "Three deliverables that can each merge on their own, with 24 acceptance criteria between them.", keep: 1,
+    parts: [
+      { title: "Bot --avoid-endings flag", body: "The bot skips endings.\n\nAC1: with the flag, no run reaches an ending." },
+      { title: "Narration tool", body: "A tool that narrates a scene.\n\nAC1: it narrates." },
+      { title: "Store packing", body: "Pack the store.\n\nAC1: the store packs." },
+    ],
+  } }) });
   seed("failed", "Seed failed", "failed", { items: (add) => add("error", "Something broke in the build", { costUsd: 0.1, turns: 3 }) });
   seed("interrupted", "Seed interrupted", "interrupted");
   seed("merged", "Seed merged", "merged", { prUrl: pr, items: reviewed });
