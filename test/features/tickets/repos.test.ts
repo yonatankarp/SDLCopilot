@@ -108,7 +108,9 @@ test("a local repo: the review diff is measured from the ticket's branch, whatev
   assert.equal(ticketBaseRef(local, s, null), "HEAD");
 });
 
-test("startRef: a ticket starts from the branch you chose (local, or only on GitHub), else from your checkout's", () => {
+const pick = ({ ref, branch }: { ref: string; branch: string | null }) => ({ ref, branch });
+
+test("startRef: a ticket starts from the branch you chose (local, or only on GitHub)", () => {
   const root = tmp();
   const upstream = newRepo(path.join(root, "upstream")); // stands in for GitHub
   git(upstream, "branch", "kotlin-rewrite");
@@ -117,9 +119,8 @@ test("startRef: a ticket starts from the branch you chose (local, or only on Git
   git(root, "clone", "-q", upstream, local);
   git(local, "checkout", "-q", "-b", "creation-look"); // your checkout, on a branch never pushed (#274's ticket)
 
-  assert.deepEqual(startRef(local, s), { ref: "HEAD", branch: "creation-look" }, "nothing chosen: as before");
-  assert.deepEqual(startRef(local, s, "main"), { ref: "refs/heads/main", branch: "main" });
-  assert.deepEqual(startRef(local, s, "kotlin-rewrite"), { ref: "refs/remotes/origin/kotlin-rewrite", branch: "kotlin-rewrite" }, "only on GitHub");
+  assert.deepEqual(startRef(local, s, "main"), { ref: "refs/heads/main", branch: "main", note: "Started from main, the branch you chose." });
+  assert.deepEqual(pick(startRef(local, s, "kotlin-rewrite")), { ref: "refs/remotes/origin/kotlin-rewrite", branch: "kotlin-rewrite" }, "only on GitHub");
   assert.throws(() => startRef(local, s, "nope"), /There is no branch "nope"/);
   assert.throws(() => startRef(local, s, "a..b"), /not a branch name/);
 
@@ -128,4 +129,54 @@ test("startRef: a ticket starts from the branch you chose (local, or only on Git
   assert.equal(ticketBaseRef(local, s, "kotlin-rewrite"), "refs/remotes/origin/kotlin-rewrite");
   fs.writeFileSync(path.join(worktree, "README.md"), "fixed\n");
   assert.match(reviewDiff(local, worktree, ticketBaseRef(local, s, "kotlin-rewrite")), /\+fixed/);
+});
+
+test("startRef, nothing chosen: a local checkout on another branch, or behind, starts from origin's default branch, fetched", () => {
+  const root = tmp();
+  const upstream = newRepo(path.join(root, "upstream")); // stands in for GitHub
+  const s: RepoSettings = { roots: [], clones: path.join(root, "clones"), extra: [] };
+  const local = path.join(root, "local");
+  git(root, "clone", "-q", upstream, local);
+
+  const fresh = startRef(local, s);
+  assert.deepEqual(pick(fresh), { ref: "HEAD", branch: "main" }, "on main and up to date: your checkout");
+  assert.match(fresh.note, /your checkout's branch main, up to date/);
+  commit(local, "mine.md", "not pushed yet\n");
+  assert.equal(startRef(local, s).ref, "HEAD", "ahead of origin: still your checkout");
+  git(local, "reset", "-q", "--hard", "HEAD~1");
+
+  // An old feature branch (re-roll's claude/creation-look), while main moves on GitHub.
+  git(local, "checkout", "-q", "-b", "creation-look");
+  commit(upstream, "kotlin.md", "main moved on\n");
+  const stale = startRef(local, s);
+  assert.deepEqual(pick(stale), { ref: "refs/remotes/origin/main", branch: "main" }, "the PR targets main, not the checkout's branch");
+  assert.match(stale.note, /Started from origin\/main, fetched just now: your checkout is on creation-look/);
+  const { worktree } = createWorktree(local, path.join(root, "wts"), "t-1", "Fix", stale.ref);
+  assert.ok(fs.existsSync(path.join(worktree, "kotlin.md")), "fetched before branching: main's new commit is there");
+  fs.writeFileSync(path.join(worktree, "README.md"), "fixed\n");
+  const diff = reviewDiff(local, worktree, ticketBaseRef(local, s, stale.branch));
+  assert.match(diff, /\+fixed/);
+  assert.doesNotMatch(diff, /kotlin\.md/, "measured from origin/main, though your local main is behind it");
+
+  // On main, but behind it.
+  git(local, "checkout", "-q", "main");
+  commit(upstream, "later.md", "and again\n");
+  const behind = startRef(local, s);
+  assert.deepEqual(pick(behind), { ref: "refs/remotes/origin/main", branch: "main" });
+  assert.match(behind.note, /your checkout's main is behind origin/);
+  git(local, "checkout", "-q", "--detach");
+  assert.match(startRef(local, s).note, /no branch open/);
+});
+
+test("startRef, nothing chosen: a remote added by hand (no origin/HEAD) still finds the default branch; no origin keeps your checkout", () => {
+  const root = tmp();
+  const upstream = newRepo(path.join(root, "upstream"));
+  const s: RepoSettings = { roots: [], clones: path.join(root, "clones"), extra: [] };
+  const local = newRepo(path.join(root, "local"));
+  git(local, "checkout", "-q", "-b", "work");
+  const alone = startRef(local, s);
+  assert.deepEqual(pick(alone), { ref: "HEAD", branch: "work" }, "no origin: as before");
+  assert.match(alone.note, /no origin/);
+  git(local, "remote", "add", "origin", upstream);
+  assert.deepEqual(pick(startRef(local, s)), { ref: "refs/remotes/origin/main", branch: "main" });
 });

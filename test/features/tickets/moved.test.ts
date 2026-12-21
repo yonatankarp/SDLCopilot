@@ -114,3 +114,37 @@ test("a ticket whose plan waits for you moves to another branch: its commits go 
     server.closeAllConnections();
   }
 });
+
+test("a new ticket on a checkout left on an old branch starts from origin's default branch, fetched, and says so", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "sdlcopilot-start-")));
+  const upstream = path.join(dir, "upstream"); // stands in for GitHub
+  const repo = path.join(dir, "repos", "game");
+  fs.mkdirSync(upstream, { recursive: true });
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+  git(upstream, "init", "-q", "-b", "main");
+  git(upstream, "commit", "-q", "--allow-empty", "-m", "first");
+  git(dir, "clone", "-q", upstream, repo);
+  git(repo, "checkout", "-q", "-b", "creation-look"); // re-roll's checkout, 1527 commits behind
+  fs.mkdirSync(path.join(upstream, "kotlin"));
+  fs.writeFileSync(path.join(upstream, "kotlin", "Story.kt"), "class Story\n");
+  git(upstream, "add", "-A");
+  git(upstream, "commit", "-q", "-m", "kotlin");
+  const env: Record<string, string> = { DATA_DIR: path.join(dir, "data"), REPO_ROOTS: path.join(dir, "repos"), PORT: "", PR_POLL_MIN: "60" };
+  fs.mkdirSync(env.DATA_DIR);
+
+  const { server, call } = await serve(env);
+  try {
+    const res = await call("POST", "/api/tickets", { repo, prompt: "Port the story tool to Kotlin" });
+    assert.equal(res.status, 201, await res.clone().text());
+    const { id } = await res.json();
+    const detail = await (await call("GET", `/api/tickets/${id}`)).json();
+    assert.equal(detail.ticket.baseBranch, "main", "its pull request targets main, not creation-look");
+    assert.ok(fs.existsSync(path.join(detail.ticket.worktree, "kotlin", "Story.kt")), "fetched first: main's newest code is there");
+    assert.equal(git(repo, "branch", "--show-current"), "creation-look", "your checkout is left as it was");
+    const setup = detail.items.filter((i: { kind: string }) => i.kind === "setup").map((i: { text: string }) => i.text);
+    assert.match(setup[0] ?? "", /Started from origin\/main, fetched just now: your checkout is on creation-look/);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});

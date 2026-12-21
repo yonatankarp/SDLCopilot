@@ -42,7 +42,7 @@ export function openTicket({ lab, repos, worktreeRoot }: TicketDeps, input: Open
   } catch (e) {
     throw new HttpError(502, `Could not fetch ${repo} from GitHub: ${(e as Error).message}`);
   }
-  // The branch you chose (body.base), else your checkout's or the clone's default.
+  // The branch you chose (body.base), else the clone's default, or a local checkout's if it is origin's default and up to date.
   const chosen = typeof body.base === "string" ? body.base.trim() : "";
   const start = (() => {
     try {
@@ -62,6 +62,7 @@ export function openTicket({ lab, repos, worktreeRoot }: TicketDeps, input: Open
   store.createTicket(ticket);
   lab.created(ticket, { baseBranch: start.branch, body });
   lab.addItem(id, { kind: "user", text: prompt, meta: {} });
+  lab.addItem(id, { kind: "setup", text: start.note, meta: {} });
   lab.core.milestone(id, "ticket created");
   return { ticket, first };
 }
