@@ -41,7 +41,7 @@ export const security = (s: SecuritySettings): FeatureFactory => (core) => {
     return Array.isArray(last.meta.findings) ? (last.meta.findings as SecurityFinding[]) : [];
   }
 
-  function start({ ticket, job, next }: StepContext): void | Promise<void> {
+  async function start({ ticket, job, signal, next }: StepContext): Promise<void> {
     const flagOf = core.feature<{ securityFlag?: (id: string) => { relevant: boolean; reason: string } | undefined }>("review")?.securityFlag;
     if (!flagOf) return next(); // no general review installed: nothing to follow
     let change: string;
@@ -71,8 +71,11 @@ export const security = (s: SecuritySettings): FeatureFactory => (core) => {
     ];
     addItem(ticket.id, { kind: "securitytrigger", text: `Security review: ${why.join("; ")}`, meta: { ran: true, matches, flag: flagReason, round: round + 1 } });
     const docs = core.feature<{ handoff: (id: string) => Handoff }>("gates")?.handoff(ticket.id) ?? { request: ticket.prompt, plan: "" };
+    // The linked issue as GitHub has it now, read here: the reviewer can't run gh.
+    const issue = (await core.feature<{ issueNow?: (id: string) => Promise<string> }>("issues")?.issueNow?.(ticket.id)) ?? "";
+    if (signal.aborted) return void setStatus(ticket.id, "cancelled");
     const prev = previous(ticket.id, round);
-    enqueue(ticket.id, securityPrompt(docs, change, { matches, flag: flagReason }, prev && { findings: prev }), {
+    enqueue(ticket.id, securityPrompt({ ...docs, issue }, change, { matches, flag: flagReason }, prev && { findings: prev }), {
       phase: "security", label: `security review, round ${round + 1}`, counters: { ...job.counters, securityRound: round },
     });
   }
