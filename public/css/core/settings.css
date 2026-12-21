@@ -72,15 +72,15 @@
 .field.money .affix:first-child { padding-right: 0; }
 
 /* A list as chips, with a box to add one. */
-.chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; min-height: 32px; background: var(--surface); border: .5px solid var(--separator); border-radius: var(--r-sm); cursor: text; }
-.chips:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
-.chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 2px 2px 2px 8px; border-radius: var(--r-pill); background: var(--fill); font-size: var(--text-xs); }
-.chips.mono .chip { font-family: var(--mono); }
-.chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chip-x { min-height: 0; padding: 0 6px; background: transparent; color: var(--label-2); font-size: var(--text-sm); line-height: 1.2; border-radius: var(--r-pill); }
-.chip-x:hover:not(:disabled) { background: var(--fill-strong); color: var(--label); }
-.chips input { flex: 1; min-width: 8rem; border: 0; padding: 2px 6px; background: transparent; box-shadow: none; font-size: var(--text-sm); }
-.chips input:focus { box-shadow: none; }
+#settings .chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; min-height: 32px; background: var(--surface); border: .5px solid var(--separator); border-radius: var(--r-sm); cursor: text; }
+#settings .chips:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
+#settings .chip { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; padding: 2px 2px 2px 8px; border-radius: var(--r-pill); background: var(--fill); font-size: var(--text-xs); }
+#settings .chips.mono .chip { font-family: var(--mono); }
+#settings .chip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#settings .chip-x { min-height: 0; padding: 0 6px; background: transparent; color: var(--label-2); font-size: var(--text-sm); line-height: 1.2; border-radius: var(--r-pill); }
+#settings .chip-x:hover:not(:disabled) { background: var(--fill-strong); color: var(--label); }
+#settings .chips input { flex: 1; min-width: 8rem; border: 0; padding: 2px 6px; background: transparent; box-shadow: none; font-size: var(--text-sm); }
+#settings .chips input:focus { box-shadow: none; }
 
 .tier-pick { display: flex; gap: var(--space-2); }
 .tier-pick select { flex: 1; min-width: 0; }
