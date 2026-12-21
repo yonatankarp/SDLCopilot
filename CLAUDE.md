@@ -11,3 +11,18 @@
 - When the plan or spec names a test or acceptance criterion, the test must check every part of it. Check both branches of an "or" (for example, comment runs and CI-fix runs). Check each "no X" claim directly (for example, no ticket and no pause).
 
 - Add new tests to the existing test file for the feature (for example test/features/ship/ship.test.ts). Do not copy its setup helpers and fake gh into a new file. If a helper is needed in two files, share it.
+
+
+## UI design
+- The user has ADHD. Make screens easy to scan: group related items into sections with a short heading and a one-line note, not one long flat list or table.
+- Show each item as one clear block: name and meaning, then its control. Make the main action and what the user changed stand out. A screen that only works is not done; it must look well designed.
+- If a plan or review asks for a plain layout instead, keep the sectioned design and say so under "Needs you".
+
+
+## Live settings
+- Saved settings apply while the server runs (except PORT and OPEN_BROWSER; DATA_DIR is env-only). Read them through a getter where used, not once when a feature is created (as with `ciPlanOutput(platform, s.allowedDomains)` or `autoStartSettings(env)`). Validate on save too.
+- When you make a setting live, update text that still says to restart the server (messages, prompts, Settings screen, docs).
+
+
+## Concurrency
+- When a shared resource (for example the check sandbox) can be reset at runtime, run start/reset one at a time behind a single in-flight promise. Clear the state key before awaiting the reset, and make a caller that arrives mid-reset wait for it. Count a user as busy before it awaits the start.
