@@ -29,3 +29,11 @@ test("no remote assets", () => {
   assert.doesNotMatch(read("public/index.html"), /(src|href)="https?:/);
   for (const f of css) assert.doesNotMatch(read(f), /url\(\s*["']?https?:|@import/, f);
 });
+
+test("the Settings screen's styles stay on it: every selector starts with #settings", () => {
+  // Its .field and .chips once restyled the new-ticket dialog's fields and the board's chips once Settings had loaded.
+  const text = read("public/css/core/settings.css").replace(/\/\*[\s\S]*?\*\//g, "");
+  const preludes = [...text.matchAll(/([^{};]+)\{/g)].map((m) => m[1].trim()).filter((p) => !p.startsWith("@"));
+  assert.ok(preludes.length > 20);
+  for (const p of preludes) for (const sel of p.split(",")) assert.match(sel.trim(), /^#settings\b/, sel.trim());
+});

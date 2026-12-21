@@ -1,0 +1,16 @@
+/* The board's Claude Code section (claude-code.js): rows like the tickets', a step list that opens under a row. */
+.claude-code[hidden] { display: none; }
+.cc-note { margin: -4px 0 var(--space-3); color: var(--label-2); font-size: var(--text-sm); }
+.claude-code .group h3 .link { color: inherit; font-weight: 600; }
+.claude-code .row:not(:has(.phase)) { cursor: default; }
+.claude-code .row-title:disabled { cursor: default; opacity: 1; }
+.claude-code .line b { color: var(--label); font-weight: 500; }
+/* Session steps are long sentences: the track keeps its segments and drops their words. */
+.claude-code .phase-track li { padding-top: 0; font-size: 0; }
+.cc-steps { grid-column: 2 / -1; display: grid; gap: 4px; margin: var(--space-2) 0 0; padding: 0; list-style: none; font-size: var(--text-sm); }
+.cc-steps li { display: flex; gap: var(--space-2); align-items: baseline; color: var(--label-2); }
+.cc-steps li::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--label-3); transform: translateY(1px); }
+.cc-steps li.completed { text-decoration: line-through; text-decoration-color: var(--label-3); }
+.cc-steps li.completed::before { border-color: transparent; background: color-mix(in srgb, var(--accent) 55%, transparent); }
+.cc-steps li.in_progress { color: var(--label); font-weight: 600; }
+.cc-steps li.in_progress::before { border-color: var(--accent); background: var(--accent); }
