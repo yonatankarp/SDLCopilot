@@ -40,7 +40,8 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
   const testPatterns = () => s.testPatterns ?? TEST_PATTERNS;
   const { addItem, setStatus, enqueue } = core;
 
-  async function verify({ ticket, job, signal, next }: StepContext): Promise<void> {
+  /** retried: your "Retry checks" click, which buys one fix round past maxFixRounds (the agent hasn't seen this output). */
+  async function verify({ ticket, job, signal, next }: StepContext, retried = false): Promise<void> {
     // An item-by-item build (tasks) checks one item at a time, then the full command; otherwise the plan's, as you approved it.
     const scoped = core.feature<{ checkFor: (t: Ticket) => { command: string; label: string } | null }>("tasks")?.checkFor(ticket);
     const command = scoped ? scoped.command : core.view(ticket).checkCommand; // agreed with the plan (gates); none: nothing to run
@@ -62,16 +63,16 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
       addItem(ticket.id, { kind: "error", text: `The check failed because the sandbox blocked ${which} in VERIFY_ALLOWED_DOMAINS. This is the lab's setup, not the code, so no fix run started. Add the host${hosts.length === 1 ? "" : "s"} to VERIFY_ALLOWED_DOMAINS, restart the server, then retry the checks.`, meta: { hosts } });
       return void setStatus(ticket.id, "checks_failed");
     }
-    if (fixRound >= maxFixRounds()) return void setStatus(ticket.id, "checks_failed");
+    if (fixRound >= maxFixRounds() && !retried) return void setStatus(ticket.id, "checks_failed");
     // The same files failed before, in this chain of fix rounds: another would run the same code (#26 ran 12). Not
-    // after your message (round 0): you may have fixed the environment, and the agent should see the new output.
-    if (fixRound > 0 && tree && last && !last.meta.passed && last.meta.tree === tree) {
+    // after your message (round 0) or retry: you may have fixed the environment, and the agent should see the new output.
+    if (fixRound > 0 && !retried && tree && last && !last.meta.passed && last.meta.tree === tree) {
       addItem(ticket.id, { kind: "error", text: "No file changed since the last failing check, so another fix round would fail the same way. The cause is likely outside the code: dependencies, the environment or the check command. Fix that, then send a message to try again.", meta: {} });
       return void setStatus(ticket.id, "checks_failed");
     }
     const round = fixRound + 1;
     enqueue(ticket.id, fixPrompt(command, r), {
-      resume: true, fix: true, label: `fix after checks, round ${round}`, counters: { ...job.counters, fixRound: round }, ...(round === maxFixRounds() && lastRoundModel && { modelOf: lastRoundModel }),
+      resume: true, fix: true, label: `fix after checks, round ${round}`, counters: { ...job.counters, fixRound: round }, ...(round >= maxFixRounds() && lastRoundModel && { modelOf: lastRoundModel }),
     });
   }
 
@@ -90,9 +91,9 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
         if (ticket.status !== "checks_failed") throw new HttpError(409, "Only failed checks can be retried");
         const ac = new AbortController();
         retries.set(id, ac);
-        // At the last fix round a failure goes straight back to checks_failed: no agent run.
+        // Past the last fix round: a failure gets one extra fix round, whose own failure then stops (fixRound > max).
         const ctx = { ticket, job: { ticketId: id, prompt: "", counters: { fixRound: maxFixRounds() } }, signal: ac.signal };
-        void verify({ ...ctx, next: () => core.continueAfter("checks", ctx) })
+        void verify({ ...ctx, next: () => core.continueAfter("checks", ctx) }, true)
           .catch((e) => {
             if (ac.signal.aborted) return; // cancelled: the cancel already ended the ticket
             addItem(id, { kind: "error", text: `Checks could not run: ${e instanceof Error ? e.message : e}`, meta: {} });
@@ -119,7 +120,7 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
       const same = n >= 2 && failed[0] === failed[1];
       return { line: n > 1 ? `checks failed ${n} times${same ? " on the same error" : ""}` : "checks failed", action: "See what failed" };
     },
-    afterBuild: verify,
+    afterBuild: (ctx) => verify(ctx),
     // Bash in the sandbox the checks use, for phases that have it (the build and its fixes; plan and review don't).
     session: ({ ticket, job, phase }) => box && phase.tools.includes("Bash") ? ((git) => ({
       ...(box.checkHome && { env: buildToolEnv(box.checkHome, box.env) }),
