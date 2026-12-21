@@ -163,7 +163,7 @@ export function tickets({ lab, repos, worktreeRoot }: TicketDeps): Routes {
           const ticket = ticketOf(id);
           if (!lab.statuses[ticket.status]?.followUp) throw new HttpError(409, "The ticket is still running");
           const prompt = text((await readJson(req)).prompt, "prompt", 20_000);
-          lab.addItem(ticket.id, { kind: "user", text: prompt, meta: {} });
+          lab.addItem(ticket.id, { kind: "user", text: prompt, meta: { message: true } }); // message: the reviewers read it as a decision (gates' handoff)
           lab.enqueue(ticket.id, prompt, { resume: true, byYou: true });
           return reply(202, { ok: true });
         },

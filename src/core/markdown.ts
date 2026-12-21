@@ -13,3 +13,15 @@ export function fenced(text: string): string {
   const fence = "`".repeat(longest + 1);
   return `${fence}\n${text.replace(/\n$/, "")}\n${fence}`;
 }
+
+/** For the code and security reviews: decisions you made in messages after the spec win over it, or every round reports the same findings again (ticket 7629). */
+export function decisionsBlock(decisions: string[] | undefined): string {
+  if (!decisions?.length) return "";
+  return `
+<decisions>
+${decisions.map((d, i) => `${i + 1}. ${d}`).join("\n\n")}
+</decisions>
+
+The person sent these messages to the agent after the spec was written, oldest first. Where one settles or changes something in the spec or plan, it wins: judge the change against the decision, not the older text, and don't report a finding the decision has settled. A criterion done the way a decision says is met.
+`;
+}

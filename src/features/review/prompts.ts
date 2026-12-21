@@ -1,9 +1,13 @@
+import { decisionsBlock } from "../../core/markdown.ts";
 /** What the reviewer judges against: the approved spec (or the request when there was none) and the plan. */
 export interface Handoff {
   spec?: string;
   request: string;
   plan: string;
+  /** Your messages to the agent since the spec, oldest first. */
+  decisions?: string[];
 }
+
 
 
 /** The reviewer's findings. Blocking ones go back to the build; suggestions are only written down. */
@@ -215,7 +219,7 @@ ${prev ? previousBlock(prev) : ""}
 <${source}>
 ${h.spec ?? h.request}
 </${source}>
-
+${decisionsBlock(h.decisions)}
 <plan>
 ${h.plan}
 </plan>

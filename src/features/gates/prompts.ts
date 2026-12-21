@@ -156,6 +156,8 @@ export interface Handoff {
   request: string;
   plan: string;
   tasks: TaskItem[];
+  /** Your messages to the agent since the spec: decisions the spec doesn't have yet. */
+  decisions: string[];
 }
 
 export function buildPrompt(note: string, checkCommand: string, h: Handoff, branch: string): string {
@@ -217,7 +219,9 @@ export function handoff(store: Store, ticketId: string): Handoff {
   const items = store.listItems(ticketId);
   const doc = (kind: string) => items.findLast((i) => i.kind === kind)?.text;
   const tasks = items.findLast((i) => i.kind === "plan")?.meta.tasks;
-  return { spec: doc("spec"), request: store.getTicket(ticketId)!.prompt, plan: doc("plan") ?? "", tasks: Array.isArray(tasks) ? (tasks as TaskItem[]) : [] };
+  const since = items.findLastIndex((i) => i.kind === "spec");
+  const decisions = items.slice(since + 1).filter((i) => i.kind === "user" && i.meta.message).map((i) => i.text);
+  return { spec: doc("spec"), request: store.getTicket(ticketId)!.prompt, plan: doc("plan") ?? "", tasks: Array.isArray(tasks) ? (tasks as TaskItem[]) : [], decisions };
 }
 
 /** The plan check's verdict: each acceptance criterion covered or not, and anything else wrong with the plan. */
