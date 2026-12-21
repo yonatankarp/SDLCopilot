@@ -38,7 +38,7 @@ Mine:
   - It happens only if your checkout is on that branch, clean, and not in the middle of a merge or rebase. It is a merge commit (`--no-ff`).
   - A conflict runs `merge --abort`, so your checkout is left as it was.
 - **Hooks are off for push and merge too.** Step 03b turned them off for the server's commits. A repo can set `core.hooksPath` to a tracked folder (`.githooks`, husky). The agent can edit that folder, so after a merge its files are the hooks in your checkout. The tests check this, and a check without the guard confirmed such a hook really runs.
-- **Never a forced push.** If the PR branch moved on GitHub (you applied a suggestion there), the push fails. The ticket waits in `ship_failed` with git's message, and nothing is overwritten.
+- **Never a forced push.** If the PR branch moved on GitHub (you applied a suggestion there, or CI committed the pictures it recorded), the lab merges it into the ticket's branch before it pushes, so nothing is overwritten. A conflict goes to the agent, as a conflict with the base branch does.
 - **No change, no PR.** A ticket whose only change is its audit trail stays done.
 - **Ship status is decided at one moment.** The runner hands over after the "done" audit commit and before the next job starts. The shipper reads the status again and sets `shipping` before it returns. A follow-up queued in between wins, and nothing can start on the ticket while it ships.
 - **The cleanup checks again before it deletes.** `gh` takes seconds to answer, and a follow-up can start meanwhile. The status is read again just before `git worktree remove --force`. Otherwise the cleanup could delete a worktree under a running agent.

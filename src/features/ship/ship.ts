@@ -177,7 +177,8 @@ export function createShipper(deps: ShipDeps) {
   async function pushToGitHub(t: ShipTicket): Promise<void> {
     try {
       commitWork(t);
-      // A non-fast-forward (someone changed the PR branch on GitHub) fails here and says so: nothing is overwritten.
+      // Commits pushed to the PR branch on GitHub (CI's recorded pictures, your edit) are merged in first, never overwritten.
+      if (behindGitHub(t)) return await updateBranch(t, t.branch);
       labGit(t.worktree)("push", "--no-verify", "--set-upstream", "origin", `${t.branch}:${t.branch}`);
       let url = t.prUrl;
       // Without the visual feature there is nothing to wait for: no extra tick before the PR is opened.
@@ -210,6 +211,19 @@ export function createShipper(deps: ShipDeps) {
     } catch (e) {
       addItem(t.id, { kind: "error", text: `Could not ship: ${message(e)}`, meta: {} });
       setStatus(t.id, "ship_failed");
+    }
+  }
+
+  /** The PR branch on GitHub has commits the worktree doesn't. */
+  function behindGitHub(t: ShipTicket): boolean {
+    const git = labGit(t.worktree);
+    if (!git("ls-remote", "--heads", "origin", `refs/heads/${t.branch}`).trim()) return false;
+    git("fetch", "origin", t.branch);
+    try {
+      git("merge-base", "--is-ancestor", `origin/${t.branch}`, "HEAD");
+      return false;
+    } catch {
+      return true;
     }
   }
 

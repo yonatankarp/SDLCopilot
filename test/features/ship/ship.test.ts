@@ -188,27 +188,6 @@ test("a base branch GitHub doesn't have (only on your machine): the PR targets G
   assert.ok(s.items.some((i) => /claude\/creation-look, isn't on GitHub, so the pull request targets the repository's default branch/.test(i.text)));
 });
 
-test("never a forced push: if the PR branch moved on GitHub, the ticket waits in ship_failed with git's reason", async () => {
-  const s = setup();
-  write(s.worktree, "math.js", "export const add = (a, b) => a + b;\n");
-  s.shipper.afterDone("t-1");
-  await s.settled();
-  // Someone commits on the PR branch on GitHub.
-  const other = path.join(s.root, "other");
-  git(s.root, "clone", "-q", "-b", s.branch, s.bare, other);
-  write(other, "theirs.md", "theirs\n");
-  git(other, "add", "-A");
-  git(other, "commit", "-qm", "theirs");
-  git(other, "push", "-q");
-  write(s.worktree, "mine.md", "mine\n");
-  s.store.updateTicket("t-1", { status: "done" });
-  s.shipper.afterDone("t-1");
-  await s.settled();
-  assert.equal(s.store.getTicket("t-1")!.status, "ship_failed");
-  assert.match(s.items.at(-1)!.text, /Could not ship: .*(rejected|fetch first|non-fast-forward)/s);
-  assert.match(git(s.bare, "ls-tree", "--name-only", s.branch), /theirs\.md/, "their commit is still there");
-});
-
 test("nothing ships on its own without a change, without GitHub, or once the ticket moved on", () => {
   const s = setup(); // the hooks folder the setup wrote is a change too: remove it
   fs.rmSync(path.join(s.worktree, ".githooks"), { recursive: true });
@@ -425,6 +404,44 @@ test("a conflict with main: the agent resolves the files, the lab commits the me
   assert.equal(await s.rested(), "pr_open");
   assert.match(a.prompts[0], /merged `main` into your branch[\s\S]*- `math.js`[\s\S]*Don't run git/);
   assert.equal(git(s.bare, "rev-list", "--parents", "-n", "1", s.branch).split(" ").length, 3, "a merge commit");
+  assert.equal(git(s.bare, "show", `${s.branch}:math.js`), "export const add = (a, b) => a + b; // both");
+});
+
+/** Someone (CI recording the pictures, you) commits `file` on the PR branch on GitHub; returns that commit. */
+function githubMoves(s: ReturnType<typeof setup>, file: string, text: string): string {
+  const other = path.join(s.root, `other-${file}`);
+  git(s.root, "clone", "-q", "-b", s.branch, s.bare, other);
+  write(other, file, text);
+  git(other, "add", "-A");
+  git(other, "commit", "-qm", "UI screenshots recorded on Linux");
+  git(other, "push", "-q");
+  return git(other, "rev-parse", "HEAD");
+}
+
+test("the PR branch moved on GitHub: the lab merges it in, then pushes, never forced", async () => {
+  const s = await opened();
+  const theirs = githubMoves(s, "theirs.png", "linux\n");
+  write(s.worktree, "mine.md", "mine\n");
+  s.store.updateTicket("t-1", { status: "done" });
+  s.shipper.afterDone("t-1");
+  await s.settled();
+  assert.equal(s.store.getTicket("t-1")!.status, "pr_open", JSON.stringify(s.items));
+  git(s.bare, "merge-base", "--is-ancestor", theirs, s.branch); // throws if their commit was overwritten
+  assert.deepEqual(git(s.bare, "ls-tree", "--name-only", s.branch).split("\n").filter((f) => /theirs|mine/.test(f)).sort(), ["mine.md", "theirs.png"]);
+  assert.ok(s.items.some((i) => i.text === `Merged ${s.branch} into the branch to keep the pull request up to date.`));
+});
+
+test("the PR branch on GitHub conflicts with the ticket's commits: the agent resolves it, the lab pushes the merge", async () => {
+  const a = agent((cwd) => write(cwd, "math.js", "export const add = (a, b) => a + b; // both\n"));
+  const s = await opened({ query: a.query });
+  const theirs = githubMoves(s, "math.js", "export const add = (a, b) => a + b; // github\n");
+  write(s.worktree, "math.js", "export const add = (a, b) => a + b; // mine\n");
+  s.store.updateTicket("t-1", { status: "done" });
+  s.shipper.afterDone("t-1");
+  await s.settled();
+  assert.equal(await s.rested(), "pr_open", JSON.stringify(s.items));
+  assert.match(a.prompts[0], new RegExp(`merged \`${s.branch}\` into your branch[\\s\\S]*- \`math.js\``));
+  git(s.bare, "merge-base", "--is-ancestor", theirs, s.branch);
   assert.equal(git(s.bare, "show", `${s.branch}:math.js`), "export const add = (a, b) => a + b; // both");
 });
 
