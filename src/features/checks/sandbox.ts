@@ -289,6 +289,9 @@ export function buildToolEnv(checkHome: string, env: NodeJS.ProcessEnv): Record<
     // Java takes user.home from the user database, not $HOME, and on macOS its temp folder from the OS, not $TMPDIR:
     // both in checkHome (the Kotlin compiler writes its .alive files to the temp folder).
     JDK_JAVA_OPTIONS: `${env.JDK_JAVA_OPTIONS ?? ""} -Duser.home=${checkHome} -Djava.io.tmpdir=${path.join(checkHome, "tmp")}`.trim(),
+    // No shared Gradle or Kotlin daemon: one started in a ticket's sandbox can read only that ticket's worktree, so
+    // another ticket's build in it fails ("does not contain a Gradle build"). Each run gets its own, in its sandbox.
+    GRADLE_OPTS: `${env.GRADLE_OPTS ?? ""} -Dorg.gradle.daemon=false -Dorg.gradle.project.kotlin.compiler.execution.strategy=in-process`.trim(),
   };
 }
 
@@ -335,7 +338,7 @@ export async function createCheckRunner(opts: { dataDir: string; allowedDomains:
   };
   // On Windows the check starts from the sandbox account's own env: only PATH and the proxy settings come
   // across, not this env. So ours go into the command itself (cmd.exe). HOME stays the account's own profile.
-  const ours = process.platform === "win32" ? (["CI", "GRADLE_USER_HOME", "JDK_JAVA_OPTIONS"] as const).map((k) => `set "${k}=${env[k]}" && `).join("") : "";
+  const ours = process.platform === "win32" ? (["CI", "GRADLE_USER_HOME", "JDK_JAVA_OPTIONS", "GRADLE_OPTS"] as const).map((k) => `set "${k}=${env[k]}" && `).join("") : "";
   return (command, worktree, repo, signal) =>
     runInSandbox({ ...paths, worktree, gitDir: path.join(repo, ".git") }, opts.allowedDomains, ours + command, env, opts.timeoutMs, signal);
 }

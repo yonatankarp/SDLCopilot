@@ -134,6 +134,7 @@ test("the agent's Bash: sandboxed in the build, test files read-only in a fix ru
   assert.ok(build.filesystem?.allowRead?.includes(checkHome));
   assert.equal(calls[0].env?.GRADLE_USER_HOME, path.join(checkHome, ".gradle"));
   assert.equal(calls[0].env?.JDK_JAVA_OPTIONS, `-Duser.home=${checkHome} -Djava.io.tmpdir=${path.join(checkHome, "tmp")}`);
+  assert.match(calls[0].env?.GRADLE_OPTS ?? "", /-Dorg\.gradle\.daemon=false .*kotlin\.compiler\.execution\.strategy=in-process/, "no daemon shared across tickets' sandboxes");
   assert.equal(calls[0].env?.PATH, process.env.PATH, "the rest of the lab's environment stays");
 
   s = settled();
