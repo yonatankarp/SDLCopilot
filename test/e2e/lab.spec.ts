@@ -513,7 +513,7 @@ test("Accept all accepts every suggestion shown, one after another", async ({ pa
   expect(decided).toEqual(["octo/demo#6<octo/demo#5:true", "octo/demo#5<octo/demo#6:true"]);
 });
 
-test("a backlog with no dependencies keeps the Graph button, and the graph says why it's empty", async ({ page }) => {
+test("a backlog with no dependencies still draws its issues as unconnected boxes; one a ticket took is left out", async ({ page }) => {
   await page.route(/\/api\/issues\?repo=/, async (route) => {
     const { github, issues } = await (await route.fetch()).json();
     return route.fulfill({ json: { github, issues: issues.map((i: any) => ({ ...i, blockedBy: [] })) } });
@@ -522,8 +522,11 @@ test("a backlog with no dependencies keeps the Graph button, and the graph says 
   await page.getByRole("navigation", { name: "Screens" }).getByRole("link", { name: /^Backlog/ }).click();
   const backlog = page.getByRole("region", { name: "Backlog" });
   await backlog.getByRole("button", { name: "Graph" }).click();
-  await expect(backlog.getByText("No issue here waits on another, so there's nothing to draw.")).toBeVisible();
-  await expect(backlog.getByRole("group", { name: "Dependency graph" })).toHaveCount(0);
+  const graph = backlog.getByRole("group", { name: "Dependency graph" });
+  await expect(graph.getByRole("link", { name: "#6 Docs: explain mul(): Ready" })).toBeVisible();
+  await expect(graph.getByRole("link", { name: /^#5 / })).toHaveCount(0);
+  await expect(graph.locator("path.edge")).toHaveCount(0);
+  await expect(graph.getByText("Start here")).toBeVisible();
   await backlog.getByRole("button", { name: "List" }).click();
   await expect(backlog.getByRole("link", { name: "#6 Docs: explain mul()" })).toBeVisible();
 });

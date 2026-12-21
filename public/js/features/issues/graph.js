@@ -1,6 +1,6 @@
 import { graphLayout } from "./deps.js";
 
-// The backlog as a graph: a card per issue that waits or is waited on, in columns by how deep it waits, with an
+// The backlog as a graph: a card per issue (one with no link sits in the first column), in columns by how deep it waits, with an
 // arrow from each blocker to what it blocks. Cards are HTML (the board's own look), arrows an SVG under them.
 // Pointing at a card lights its arrows and dims the rest. A card without a ticket has Start, as in the list.
 
@@ -25,10 +25,10 @@ const caption = (col, last) => (col === last ? "Stuck on a cycle" : col === 0 ? 
 
 /**
  * list: issues from orderBacklog. label(i): its short name, like #12. taken(i): a ticket came from it. start(i): opens
- * the new-ticket dialog on it. Null if no links.
+ * the new-ticket dialog on it. Null if there's nothing to place.
  */
 export function dependencyGraph(list, { label, taken, start }) {
-  const { nodes, edges, cols, rows } = graphLayout(list);
+  const { nodes, edges, cols, rows } = graphLayout(list, taken); // an issue a ticket took shows only while it blocks something
   if (!nodes.length) return null;
   const hasCycle = nodes.some((n) => n.cycle);
   const at = new Map(nodes.map((n) => [n.key, { n, x: n.col * (W + GAP_X), y: HEAD + n.row * (H + GAP_Y) }]));

@@ -48,12 +48,17 @@ test("repo names match whatever their case", () => {
   assert.deepEqual(out.map((i: any) => [i.key, i.blockers]), [["o/r#1", []], ["o/r#2", ["o/r#1"]]]);
 });
 
-test("graph: only linked issues, a column per depth, a cycle and what waits on it in a last column", () => {
+test("graph: every issue, a column per depth, a cycle and what waits on it in a last column", () => {
   const g = graphLayout(orderBacklog([issue(1), issue(2, [1]), issue(3, [2, 1]), issue(4), issue(5, [6]), issue(6, [5]), issue(7, [5])]));
   const at = Object.fromEntries(g.nodes.map((n: { key: string; col: number; row: number }) => [keys([n])[0], [n.col, n.row]]));
-  assert.deepEqual(at, { 1: [0, 0], 2: [1, 0], 3: [2, 0], 5: [3, 0], 6: [3, 1], 7: [3, 2] });
+  assert.deepEqual(at, { 1: [0, 0], 2: [1, 0], 3: [2, 0], 4: [0, 1], 5: [3, 0], 6: [3, 1], 7: [3, 2] });
   assert.equal(g.cols, 4);
   assert.equal(g.rows, 3);
   assert.deepEqual(g.edges.filter((e: { to: string }) => e.to === "o/r#3"), [{ from: "o/r#2", to: "o/r#3" }, { from: "o/r#1", to: "o/r#3" }]);
-  assert.deepEqual(graphLayout(orderBacklog([issue(1), issue(2)])), { nodes: [], edges: [], cols: 0, rows: 0 });
+  // No links: each issue on its own in the first column. hide leaves out an unlinked one, never a linked one.
+  const free = graphLayout(orderBacklog([issue(1), issue(2)]));
+  assert.deepEqual(free.nodes.map((n: { col: number; row: number }) => [n.col, n.row]), [[0, 0], [0, 1]]);
+  assert.deepEqual([free.edges, free.cols, free.rows], [[], 1, 2]);
+  const hidden = graphLayout(orderBacklog([issue(1), issue(2, [1]), issue(3)]), () => true);
+  assert.deepEqual(keys(hidden.nodes), [1, 2]);
 });

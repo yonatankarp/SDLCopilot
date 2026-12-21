@@ -37,12 +37,12 @@ export function orderBacklog(list) {
 }
 
 /**
- * Where each issue sits in the dependency graph: issues from orderBacklog, in its order. Only issues with a link
- * (they wait, or something waits on them) are placed. col: how many issues deep it waits (0: on nothing), and an
+ * Where each issue sits in the dependency graph: issues from orderBacklog, in its order. Every issue is placed, except
+ * one hide(i) says to leave out that has no link (it waits on nothing, and nothing waits on it). col: how many issues deep it waits (0: on nothing), and an
  * issue in or behind a cycle goes in a last column of its own; row: its place in that column, in backlog order.
  * edges: blocker → issue.
  */
-export function graphLayout(list) {
+export function graphLayout(list, hide = () => false) {
   const keys = new Set(list.map((i) => i.key));
   const blockers = new Map(list.map((i) => [i.key, i.blockers.filter((b) => keys.has(b))]));
   const linked = new Set();
@@ -58,7 +58,7 @@ export function graphLayout(list) {
     depth.set(k, d);
     return d;
   };
-  const placed = list.filter((i) => linked.has(i.key)).map((i) => ({ ...i, col: col(i.key) }));
+  const placed = list.filter((i) => linked.has(i.key) || !hide(i)).map((i) => ({ ...i, col: col(i.key) }));
   const last = Math.max(-1, ...placed.map((n) => n.col).filter(Number.isFinite)) + 1;
   const rows = [];
   const nodes = placed.map((n) => {
