@@ -665,13 +665,15 @@ test("an open PR's CI is kept per check, with when it was read", async () => {
   assert.equal(detail.ci.readAt, ci.readAt);
 });
 
-test("the detail has no changes and says why once the worktree is removed", async () => {
+test("the changed files load from their own route, not the detail, and say why once the worktree is removed", async () => {
   const s = setup();
   write(s.worktree, "math.js", "fixed\n");
-  const before = s.lab.detail(s.store.getTicket("t-1")!) as { changes: { file: string }[] | null };
-  assert.ok(Array.isArray(before.changes), "a worktree gives a list of files");
+  assert.equal("changes" in s.lab.detail(s.store.getTicket("t-1")!), false, "opening a ticket runs no diff");
+  const route = s.lab.routes().find((r) => r.path instanceof RegExp && r.path.test("/api/tickets/t-1/changes"))!;
+  const before = (await route.handle({ params: ["t-1"] } as never)) as { changes: { file: string }[] | null };
+  assert.ok(before.changes?.some((c) => c.file === "math.js"), "a worktree gives its changed files");
   fs.rmSync(s.worktree, { recursive: true, force: true });
-  const after = s.lab.detail(s.store.getTicket("t-1")!) as { changes: unknown; changesError: string };
+  const after = (await route.handle({ params: ["t-1"] } as never)) as { changes: unknown; changesError: string };
   assert.equal(after.changes, null);
   assert.match(after.changesError, /worktree is removed/);
 });

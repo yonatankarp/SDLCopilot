@@ -28,19 +28,29 @@ async function openDiff() {
   }
 }
 
+// The changed files of the open ticket, asked for once per ticket and status (a status change can mean new commits).
+let changesOf = { key: null, load: null };
+const loadChanges = (t) => {
+  const key = `${t.id}:${t.status}`;
+  if (changesOf.key !== key) changesOf = { key, load: api("GET", `/api/tickets/${t.id}/changes`) };
+  return changesOf.load;
+};
+
 /** The changed files with their line counts, and the two ways to the full diff. */
 function changesList(t) {
-  const { changes, changesError } = state.detail ?? {};
-  const box = el("div", { className: "changes" });
-  if (changes) box.append(changes.length ? el("ul", { className: "changes-list" }, ...changes.map((c) => el("li", {}, el("code", {}, c.file), " ", el("span", { className: "add" }, `+${c.added}`), " ", el("span", { className: "del" }, `−${c.removed}`)))) : el("p", { className: "muted" }, "No changes."));
-  if (changesError) box.append(el("p", { className: "muted" }, `The changes can't be loaded: ${changesError}`));
-  const links = el("p", {}, ...[prLink(t.prUrl ? `${t.prUrl}/files` : null, "Open on GitHub ↗")].filter(Boolean));
-  if (changes) {
-    const open = el("button", { type: "button", className: "link" }, "Open diff");
-    open.onclick = openDiff;
-    links.append(" ", open);
-  }
-  box.append(links);
+  const box = el("div", { className: "changes" }, loading("Loading the changes…"));
+  loadChanges(t).then(({ changes, changesError }) => {
+    box.replaceChildren();
+    if (changes) box.append(changes.length ? el("ul", { className: "changes-list" }, ...changes.map((c) => el("li", {}, el("code", {}, c.file), " ", el("span", { className: "add" }, `+${c.added}`), " ", el("span", { className: "del" }, `−${c.removed}`)))) : el("p", { className: "muted" }, "No changes."));
+    if (changesError) box.append(el("p", { className: "muted" }, `The changes can't be loaded: ${changesError}`));
+    const links = el("p", {}, ...[prLink(t.prUrl ? `${t.prUrl}/files` : null, "Open on GitHub ↗")].filter(Boolean));
+    if (changes) {
+      const open = el("button", { type: "button", className: "link" }, "Open diff");
+      open.onclick = openDiff;
+      links.append(" ", open);
+    }
+    box.append(links);
+  }, (err) => box.replaceChildren(loadFailed("the changes", err)));
   return box;
 }
 

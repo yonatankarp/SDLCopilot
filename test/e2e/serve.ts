@@ -278,6 +278,7 @@ if (process.env.E2E_LONG_TICKET === "1") {
   add("run", "", { run: "spec", model: "claude-opus", costUsd: 0.5, durationMs: 40_000 });
   add("spec", `## Problem\nToo long.\n\n## Acceptance criteria\n${criteria}`, { state: "approved" });
   add("run", "", { run: "plan", model: "claude-opus", costUsd: 1, durationMs: 90_000 });
+  for (let i = 0; i < 60; i++) add("assistant", `Step ${i} of the plan.`); // more than a page of the conversation
   for (let i = 0; i < 250; i++) {
     add("tool", `Read file${i}.ts`, { tool: "Read", toolUseId: `u${i}`, input: { file: `file${i}.ts` } });
     add("tool_result", "ok", { toolUseId: `u${i}` });

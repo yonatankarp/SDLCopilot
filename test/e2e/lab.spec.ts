@@ -880,6 +880,11 @@ test("the long ticket: the decision is in view without scrolling; the conversati
   await expect(earlier).toBeInViewport();
   await earlier.click();
   await expect(page.locator("#items > *").first()).toBeInViewport();
+  // Only the latest page of the conversation is drawn; the older pages come on asking.
+  await expect(page.locator("#items")).not.toContainText("Step 0 of the plan.");
+  await page.getByRole("button", { name: /^Show \d+ earlier of \d+$/ }).click();
+  await expect(page.locator("#items")).toContainText("Step 0 of the plan.");
+  await expect(page.getByRole("button", { name: /^Show \d+ earlier of \d+$/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Show 9 more" })).toBeVisible();
   await expect(page.locator("ol.criteria li:visible")).toHaveCount(5);
   await expect(page.getByLabel("Check command")).toHaveValue("npm test");

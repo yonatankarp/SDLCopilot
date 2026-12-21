@@ -26,6 +26,7 @@ aside[hidden] { display: none; }
 #earlier { align-self: stretch; padding-top: var(--space-3); border-top: .5px solid var(--separator); color: var(--label-2); font-size: var(--text-sm); text-align: left; text-decoration: none; }
 #earlier:hover:not(:disabled) { color: var(--label); text-decoration: underline; }
 #earlier[hidden] { display: none; }
+#items > .earlier-page { align-self: center; color: var(--label-2); font-size: var(--text-sm); }
 #now-body > * { flex-shrink: 0; }
 #now-bar { position: sticky; bottom: 0; padding: var(--space-3) var(--space-5); background: var(--surface); border-top: .5px solid var(--separator); }
 #now-bar[hidden] { display: none; }
