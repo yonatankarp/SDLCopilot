@@ -7,8 +7,9 @@ stylesheet("/css/core/charts.css");
 const div = (cls, ...c) => el("div", { className: cls }, ...c);
 const share = (part, total) => (total > 0 ? `${Math.round((part / total) * 100)}%` : "0%");
 
-/** Headline numbers in a row of tiles: [{ label, value, sub? }]. */
-export const tiles = (items) => div("viz-tiles", ...items.map((t) => div("viz-tile", div("viz-tile-label", t.label), div("viz-tile-value", t.value), t.sub ? div("viz-tile-sub", t.sub) : null)));
+/** Headline numbers in a row of tiles: [{ label, value, sub?, tone?, title? }]. A tone colours the tile's top edge and number. */
+export const tiles = (items) => div("viz-tiles", ...items.map((t) =>
+  el("div", { className: `viz-tile${t.tone ? ` toned tone-${t.tone}` : ""}`, title: t.title ?? "" }, div("viz-tile-label", t.label), div("viz-tile-value", t.value), t.sub ? div("viz-tile-sub", t.sub) : null)));
 
 /** One bar split into parts, coloured by key (s-<key> in charts.css): [{ key, label, ms }]. `fmt` formats a value. */
 export function stack(rows, fmt, total = rows.reduce((s, r) => s + r.ms, 0), cls = "") {

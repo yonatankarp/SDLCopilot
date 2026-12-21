@@ -1,5 +1,5 @@
 import { api, el, report, stylesheet } from "../core/dom.js";
-import { activityNow, focusReply, registerItem, registerNow } from "../core/drawer.js";
+import { activityNow, registerItem, registerNow } from "../core/drawer.js";
 import { state } from "../core/state.js";
 
 // What the agreed checks said about the change.
@@ -26,8 +26,6 @@ registerNow("checks_failed", (t) => {
   const post = (path) => api("POST", `/api/tickets/${t.id}/${path}`).catch(report);
   const retry = el("button", { type: "button" }, "Retry");
   retry.onclick = () => post("checks/retry");
-  const reply = el("button", { className: "primary", type: "button" }, "Reply");
-  reply.onclick = focusReply;
   const cancel = el("button", { className: "danger", type: "button" }, "Cancel");
   cancel.onclick = () => post("cancel");
   const body = [];
@@ -37,5 +35,5 @@ registerNow("checks_failed", (t) => {
     body.push(el("div", { className: "muted" }, "Last 20 lines"), el("pre", { className: "tail" }, it.text.split("\n").slice(-20).join("\n") || "(no output)"));
     body.push(el("details", {}, el("summary", {}, "Full output"), el("pre", {}, it.text || "(no output)")));
   }
-  return { turn: "you", say: "the checks failed", item: it, next: "Reply to send the agent back, or retry", body, bar: el("div", { className: "actions" }, retry, reply, cancel) };
+  return { turn: "you", say: "the checks failed", item: it, next: "reply below to send the agent back, or retry", body, bar: el("div", { className: "actions" }, retry, cancel) };
 });

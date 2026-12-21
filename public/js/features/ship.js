@@ -1,5 +1,5 @@
 import { api, el, loadFailed, loading, report, stylesheet, $ } from "../core/dom.js";
-import { activityNow, costLine, focusReply, registerHead, registerItem, registerNow, select } from "../core/drawer.js";
+import { activityNow, costLine, registerHead, registerItem, registerNow, select } from "../core/drawer.js";
 import { ago } from "../core/board.js";
 import { md } from "../core/markdown.js";
 import { state, status } from "../core/state.js";
@@ -87,11 +87,9 @@ registerNow(["pr_open", "pr_needs_you"], (t) => {
       hold.disabled = false;
     }
   };
-  const ask = el("button", { type: "button" }, "Ask for a change");
-  ask.onclick = focusReply;
   body.push(costLine(t));
   const next = held ? "held, it won't merge until you release it" : noCi ? "merge it on GitHub when you're ready" : t.status === "pr_open" ? (state.detail?.riskyFlag ? "it waits for you when CI is green" : "it merges when CI is green") : "the pull request needs you";
-  return { turn: held || t.status === "pr_open" ? "lab" : "you", say: held ? next : t.status === "pr_open" ? next : "the pull request needs you", next: held ? "" : t.status === "pr_open" ? "" : "", body, bar: el("div", { className: "actions" }, hold, ask) };
+  return { turn: held || t.status === "pr_open" ? "lab" : "you", say: held ? next : t.status === "pr_open" ? next : "the pull request needs you", next: held ? "" : t.status === "pr_open" ? "" : "", body, bar: el("div", { className: "actions" }, hold) };
 });
 
 registerNow(["done", "ship_failed"], (t) => {
@@ -132,9 +130,7 @@ registerNow(["pr_held"], (t) => {
       merge.disabled = false;
     }
   };
-  const ask = el("button", { type: "button" }, "Ask for a change");
-  ask.onclick = focusReply;
-  return { turn: "you", say: "it changes risky paths: merge it when you're ready", next: "", body, bar: el("div", { className: "actions" }, merge, ask) };
+  return { turn: "you", say: "it changes risky paths: merge it when you're ready", next: "", body, bar: el("div", { className: "actions" }, merge) };
 });
 
 registerNow("shipping", activityNow("Ship"));
