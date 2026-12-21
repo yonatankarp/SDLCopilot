@@ -19,4 +19,4 @@ Evidence:
 
 From ticket `t-mxwzquqb-d7c0`: Dependency audit in CI
 
-State: pending
+State: approved
