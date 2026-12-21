@@ -1,5 +1,5 @@
 # Approves a Dependabot PR for a minor or patch update and arms GitHub's auto-merge, which waits for the
-# checks main requires (the test jobs). Major updates are left for you. The workflow is shared:
+# checks main requires (the test jobs and the dependency audit). Major updates are left for you. The workflow is shared:
 # https://github.com/yonatankarp/github-actions/blob/main/.github/workflows/dependabot-auto-merge.md
 name: dependabot
 
