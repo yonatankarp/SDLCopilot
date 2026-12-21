@@ -1,8 +1,10 @@
+import { decisionsBlock } from "../../core/markdown.ts";
 /** What the reviewer judges against: the approved spec (or the request when there was none) and the plan. */
 export interface Handoff {
   spec?: string;
   request: string;
   plan: string;
+  decisions?: string[];
 }
 type Severity = "blocking" | "suggestion";
 export interface FollowUp {
@@ -140,7 +142,7 @@ ${previous}
 <${source}>
 ${h.spec ?? h.request}
 </${source}>
-
+${decisionsBlock(h.decisions)}
 <diff>
 ${diff}
 </diff>`;

@@ -8,7 +8,8 @@ import { followUp, judge, renderReview, REVIEW_SCHEMA, reviewFixPrompt, reviewPr
 import { fixPrompt } from "../../../src/features/checks/prompts.ts";
 import type { CheckResult } from "../../../src/features/checks/sandbox.ts";
 import { securityFixPrompt, type SecurityFinding } from "../../../src/features/security/prompts.ts";
-import { PASS, setup, msg, result, isReview, verdict, BLOCKING, SUGGESTION } from "../../lab.ts";
+import { PASS, setup, msg, result, isReview, isSecurity, verdict, secVerdict, BLOCKING, SUGGESTION } from "../../lab.ts";
+import { SECURITY_PATTERNS } from "../../../src/features/security/patterns.ts";
 
 test("a passing build is reviewed in a new session, read-only, on the review tier; no blocking findings: done", async () => {
   const { store, runner, calls, prompts, statusIs } = setup(async function* (o) {
@@ -325,4 +326,39 @@ test("every fix prompt has the run check a blocker again before listing it under
     security: securityFixPrompt([{ title: "t", file: "f", line: 1, exploit: "e", fix: "x" } as SecurityFinding]),
   };
   for (const [name, p] of Object.entries(prompts)) assert.match(p, /Check each item again in this run before you list it/, name);
+});
+
+test("ticket 7629: a decision you send after the spec reaches the next code review and the security review, and wins over the spec", async () => {
+  const save = (id: string, kind: string, text: string, meta: Record<string, unknown> = {}) => store.saveItem({ id, ticketId: "t-1", kind, text, meta, ts: 0 });
+  const DECISION = "Keep R9 and reword AC4. Don't delete the TypeScript .mp3 clips.";
+  const settled = msg({ type: "result", subtype: "success", result: "", total_cost_usd: 0.03, num_turns: 3, session_id: "s-review", structured_output: {
+    summary: "Done as decided.", findings: [], criteria: [{ id: "AC4", status: "met", evidence: "clips kept, as decided" }], tests: [],
+    followUps: [{ title: BLOCKING.title, status: "no longer applies", severity: "blocking", reason: "the decision settles it" }], security: { relevant: true, reason: "deletes files" },
+  } });
+  let reviews = 0;
+  let builds = 0;
+  const { store, runner, prompts, calls, statusIs } = setup(async function* (o) {
+    if (isSecurity(o)) return yield secVerdict([]);
+    if (isReview(o)) return yield ++reviews === 1 ? verdict([BLOCKING]) : settled;
+    if (++builds === 2) save("msg-2", "user", DECISION, { message: true }); // sent to the agent while the fix ran
+    yield result(0.01);
+  }, "build", { review: { maxRounds: 2, diff: () => "+x" }, security: { maxRounds: 1, diff: () => "+x", patterns: SECURITY_PATTERNS } });
+  save("msg-1", "user", "An answer to the spec's questions, before it was written again.", { message: true });
+  save("spec-1", "spec", "AC4: delete the .mp3 clips.", { state: "approved" });
+  save("note-1", "user", "Approved the plan."); // the lab's own note, not a message: no decision
+  const done = statusIs("done");
+  runner.enqueue("t-1", "build");
+  await done;
+
+  const at = (pred: (o: any) => boolean) => calls.flatMap((o, i) => (pred(o) ? [prompts[i]] : []));
+  const [first, second] = at(isReview);
+  const [sec] = at(isSecurity);
+  assert.doesNotMatch(first, /<decisions>/, "round 1 ran before the decision");
+  for (const p of [second, sec]) {
+    assert.match(p, /<decisions>\n1\. Keep R9 and reword AC4\. Don't delete the TypeScript \.mp3 clips\.\n<\/decisions>/);
+    assert.match(p, /it wins: judge the change against the decision, not the older text/);
+    assert.doesNotMatch(p, /before it was written again/, "a message the spec already took in isn't a decision");
+    assert.doesNotMatch(p, /Approved the plan/, "the lab's notes aren't decisions");
+    assert.ok(p.indexOf("<decisions>") > p.indexOf("AC4: delete the .mp3 clips."), "the decision follows the spec it overrides");
+  }
 });
