@@ -101,7 +101,7 @@ function stats(needs, working, github) {
   const heard = w && ago(w.at);
   const resets = w?.resetsAt && new Date(w.resetsAt).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
   const box = tiles([
-    { label: "Needs you", value: String(needs.length), tone: needs.length ? (by("danger") ? "danger" : "attention") : "neutral", sub: needSub || "nothing waiting" },
+    { label: "Needs you", value: String(needs.length), tone: needs.length ? (by("danger") ? "danger" : "active") : "neutral", sub: needSub || "nothing waiting" },
     { label: "Running", value: String(working.length - queued), tone: "active", sub: queued ? `${queued} queued` : "none queued" },
     { label: "On GitHub", value: String(github.length), tone: "merged", sub: github.length === 1 ? "pull request open" : "pull requests open" },
     {

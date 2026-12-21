@@ -77,8 +77,8 @@ button.link:hover:not(:disabled) { background: none; text-decoration: none; }
 .row > .tone-icon { grid-area: icon; align-self: start; margin-top: 1px; }
 .row > .row-title { grid-area: title; justify-self: start; padding: 0; min-height: 0; background: none; box-shadow: none; color: var(--label); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
 .row > .row-title:hover:not(:disabled) { background: none; }
-.row > .line { grid-area: line; display: flex; align-items: center; gap: 2px; min-width: 0; color: var(--label-2); font-size: var(--text-sm); }
-.repo-tag { flex: none; padding: 0 6px; border-radius: 4px; background: var(--fill); color: var(--label); font-size: var(--text-xs); font-weight: 500; line-height: 18px; }
+.row > .line { grid-area: line; min-width: 0; color: var(--label-2); font-size: var(--text-sm); }
+.repo-tag { display: inline-block; padding: 0 6px; border-radius: 4px; background: var(--fill); color: var(--label); font-size: var(--text-xs); font-weight: 500; line-height: 18px; }
 .row > .action { grid-area: action; }
 .row .when { grid-area: when; color: var(--label-2); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .row .phase { grid-area: phase; margin-top: var(--space-2); }

@@ -81,7 +81,7 @@ test("demo walkthrough", async ({ page }) => {
   await blankTicket(page, await openDialog(page), "Add a sub() helper", "Export sub(a, b) next to add().");
   await page.locator("#d-close").click();
   await expect(page.locator("#drawer")).toBeHidden();
-  const running = async () => Number(/^(\d+) running/.exec((await page.locator("#today").textContent()) ?? "")?.[1] ?? 0);
+  const running = async () => Number(await page.getByRole("group", { name: "Summary" }).locator(".viz-tile", { hasText: "Running" }).locator(".viz-tile-value").textContent());
   await wait(expect.poll(running, { timeout: 15_000 }).toBeGreaterThanOrEqual(2));
   await noPrivate(page);
   await pause(2000);
