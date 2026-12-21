@@ -513,6 +513,21 @@ test("Accept all accepts every suggestion shown, one after another", async ({ pa
   expect(decided).toEqual(["octo/demo#6<octo/demo#5:true", "octo/demo#5<octo/demo#6:true"]);
 });
 
+test("a backlog with no dependencies keeps the Graph button, and the graph says why it's empty", async ({ page }) => {
+  await page.route(/\/api\/issues\?repo=/, async (route) => {
+    const { github, issues } = await (await route.fetch()).json();
+    return route.fulfill({ json: { github, issues: issues.map((i: any) => ({ ...i, blockedBy: [] })) } });
+  });
+  await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
+  await page.getByRole("navigation", { name: "Screens" }).getByRole("link", { name: /^Backlog/ }).click();
+  const backlog = page.getByRole("region", { name: "Backlog" });
+  await backlog.getByRole("button", { name: "Graph" }).click();
+  await expect(backlog.getByText("No issue here waits on another, so there's nothing to draw.")).toBeVisible();
+  await expect(backlog.getByRole("group", { name: "Dependency graph" })).toHaveCount(0);
+  await backlog.getByRole("button", { name: "List" }).click();
+  await expect(backlog.getByRole("link", { name: "#6 Docs: explain mul()" })).toBeVisible();
+});
+
 test("Start from the backlog while the dialog is on another repo: the issue's text survives the forms loading late", async ({ page }) => {
   const dialog = await openDialog(page);
   await dialog.getByLabel("Repository", { exact: true }).selectOption({ label: "local" });

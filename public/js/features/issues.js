@@ -293,14 +293,13 @@ onRender(({ only }) => {
   const multi = new Set(backlog.issues.map((i) => i.github)).size > 1;
   const label = (i) => (multi ? `${i.github.split("/")[1]}#${i.number}` : `#${i.number}`);
   const graph = dependencyGraph(backlog.issues.filter((i) => !only || i.repo === only), { label, taken: (i) => taken.has(`${i.github}#${i.number}`), start: startFrom });
-  if (graph) {
-    const view = (asGraph, text) => {
-      const b = el("button", { type: "button", ariaPressed: String(showGraph === asGraph) }, text);
-      b.onclick = () => ((showGraph = asGraph), renderBoard());
-      return b;
-    };
-    tools.push(el("div", { className: "segmented", role: "group", ariaLabel: "Show the backlog as" }, view(false, "List"), view(true, "Graph")));
-  }
+  // The switch stays on every repo, so a repo with no links says so instead of losing its Graph button.
+  const view = (asGraph, text) => {
+    const b = el("button", { type: "button", ariaPressed: String(showGraph === asGraph) }, text);
+    b.onclick = () => ((showGraph = asGraph), renderBoard());
+    return b;
+  };
+  tools.push(el("div", { className: "segmented", role: "group", ariaLabel: "Show the backlog as" }, view(false, "List"), view(true, "Graph")));
   if (suggested.available && backlog.issues.filter((i) => !only || i.repo === only).length > 1) {
     const button = el("button", { type: "button", disabled: suggested.busy }, suggested.busy ? "Suggesting…" : "Suggest dependencies");
     button.onclick = () => suggest(only);
@@ -310,5 +309,6 @@ onRender(({ only }) => {
   root.replaceChildren(
     el("div", { className: "suggest-bar" }, el("h2", {}, `${open.length} open issue${open.length === 1 ? "" : "s"}`), ...tools),
     ...(links.length ? [el("div", { role: "group", ariaLabel: "Suggested dependencies", className: "backlog-list" }, ...links.map(suggestionRow), acceptAllBar(links))] : []),
-    graph && showGraph ? graph : el("div", { className: "backlog-list" }, ...open.map((i) => backlogRow(i, open.some((o) => o.blockers.length)))));
+    showGraph && !graph ? el("p", { className: "calm" }, "No issue here waits on another, so there's nothing to draw. Mark one \"blocked by\" another on GitHub, or use Suggest dependencies.")
+      : showGraph ? graph : el("div", { className: "backlog-list" }, ...open.map((i) => backlogRow(i, open.some((o) => o.blockers.length)))));
 });
