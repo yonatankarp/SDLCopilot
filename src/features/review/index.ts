@@ -38,7 +38,7 @@ export const review = (s: ReviewSettings): FeatureFactory => (core) => {
    * The checks passed (or there are none): queue the reviewer on the change. Nothing changed: nothing to review, and
    * nothing to ship either, so it waits for you instead of passing as done (green checks on untouched code prove nothing).
    */
-  function start({ ticket, job, next }: StepContext): void | Promise<void> {
+  async function start({ ticket, job, signal, next }: StepContext): Promise<void> {
     let change: string;
     try {
       change = diff(ticket);
@@ -54,8 +54,11 @@ export const review = (s: ReviewSettings): FeatureFactory => (core) => {
     const checkCommand = String(core.view(ticket).checkCommand ?? ""); // the plan's, if there was one
     // The spec and plan to judge against (gates'); without them, the request.
     const docs = core.feature<{ handoff: (id: string) => Handoff }>("gates")?.handoff(ticket.id) ?? { request: ticket.prompt, plan: "" };
+    // The linked issue as GitHub has it now, read here: the reviewer can't run gh.
+    const issue = (await core.feature<{ issueNow?: (id: string) => Promise<string> }>("issues")?.issueNow?.(ticket.id)) ?? "";
+    if (signal.aborted) return void setStatus(ticket.id, "cancelled");
     const visual = core.feature<{ forReview: (id: string) => string }>("visual")?.forReview(ticket.id) ?? "";
-    enqueue(ticket.id, reviewPrompt(docs, change, checkCommand, previousReview(ticket.id, round), visual), { phase: "review", label: `review, round ${round + 1}`, counters: { ...keep(job.counters), reviewRound: round } });
+    enqueue(ticket.id, reviewPrompt({ ...docs, issue }, change, checkCommand, previousReview(ticket.id, round), visual), { phase: "review", label: `review, round ${round + 1}`, counters: { ...keep(job.counters), reviewRound: round } });
   }
 
   /** The reviewer's verdict. Blocking findings go back to the build's session, until maxRounds; then it waits for you. */

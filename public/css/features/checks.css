@@ -4,3 +4,6 @@
 .item.check code { font-size: var(--text-sm); color: var(--label-2); }
 .item.check details { margin-top: var(--space-2); }
 .item.check summary { cursor: pointer; color: var(--label-2); font-size: var(--text-sm); }
+.check-options { margin: var(--space-1) 0 0; padding-left: var(--space-4); color: var(--label-2); font-size: var(--text-sm); }
+.check-options strong { color: var(--label); font-weight: 600; }
+.check-options-head { margin: var(--space-4) 0 0; font-size: var(--text-sm); font-weight: 600; }

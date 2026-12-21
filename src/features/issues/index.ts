@@ -6,7 +6,7 @@ import type { QueryFn } from "../../core/runner.ts";
 import type { StatusInfo } from "../../core/statuses.ts";
 import type { Ticket } from "../../core/store.ts";
 import { READY_LABEL, autoInFlight } from "./auto.ts";
-import { type BacklogIssue, formSections, getIssue, listIssues, renderIssue, TRUSTED } from "./github.ts";
+import { type BacklogIssue, formSections, getIssue, issueNow, listIssues, renderIssue, TRUSTED } from "./github.ts";
 import { prefillFrom, type PrefillForm } from "./prefill.ts";
 import { fingerprint, type Link as Suggestion, SUGGEST_SCHEMA, type SuggestIssue, suggestPrompt, validLinks } from "./suggest.ts";
 
@@ -342,6 +342,11 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
       splitDone: async (t: Ticket, kept: string, made: { title: string; ref: string }[]): Promise<void> => {
         const l = linkOf(t.id);
         if (l) await comment(t, l, `This issue was too big for one ticket, so it was split. Ticket \`${t.id}\` keeps: ${kept}.\n\nThe other parts are new issues:\n${made.map((m) => `- ${m.ref}: ${m.title}`).join("\n")}`);
+      },
+      /** For the code and security reviews: the linked issue's state, labels and latest comments; "" when there is none. */
+      issueNow: async (ticketId: string): Promise<string> => {
+        const l = linkOf(ticketId);
+        return l ? issueNow(gh, l.repo, l.number, store.getTicket(ticketId)!.repo) : "";
       },
     },
   };

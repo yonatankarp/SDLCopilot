@@ -94,7 +94,7 @@ export function setup(
     checkCommand = null as string | null, checks = [] as CheckResult[], runCheck = undefined as RunCheck | undefined, maxFixRounds = 3,
     review = undefined as ReviewSettings | undefined, security = undefined as SecuritySettings | undefined, worktree = "/tmp/wt-t-1",
     maxBuildBudgetUsd = undefined as number | undefined, maxTicketUsd = undefined as number | undefined, costUsd = 0,
-    autoApprove = false, start = undefined as TestLab["start"],
+    autoApprove = false, start = undefined as TestLab["start"], more = [] as FeatureFactory[],
   } = {},
 ) {
   const store = openStore(":memory:");
@@ -114,7 +114,7 @@ export function setup(
   };
   const recorded: string[] = [];
   const record = (_s: unknown, _id: string, milestone: string) => void recorded.push(milestone);
-  const runner = makeLab({ store, events, query, runCheck: runCheck ?? fakeCheck, maxFixRounds, record, review, security, maxBuildBudgetUsd, maxTicketUsd, start });
+  const runner = makeLab({ store, events, query, runCheck: runCheck ?? fakeCheck, maxFixRounds, record, review, security, maxBuildBudgetUsd, maxTicketUsd, start, more });
   const ticket: TestTicket = { statusSince: 0,
     id: "t-1", repo: "/tmp/repo", baseBranch: "main", prUrl: null, title: "t", prompt: "p", models: MODELS, status: "queued", phase, branch: "agent/t-1",
     worktree, sessionId: null, checkCommand, costUsd, priorCostUsd: 0, createdAt: 0, autoApprove,

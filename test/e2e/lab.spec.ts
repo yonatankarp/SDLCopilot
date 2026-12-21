@@ -109,7 +109,7 @@ test("board: a summary, Needs you by kind, the phases by name; a failure opens w
   await expect(page.locator("#d-steps").getByRole("list")).toHaveAccessibleName(/^Step \d+ of \d+: Build$/);
   await expect(page.getByLabel("Follow-up message")).toBeFocused();
   await expect(page.getByRole("button", { name: "Reply", exact: true })).toHaveCount(0);
-  await expect(page.locator("#now-bar").getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+  await expect(page.locator("#now-bar").getByRole("button", { name: "Retry checks", exact: true })).toBeVisible();
   await page.locator("#d-close").click();
 });
 
@@ -948,10 +948,10 @@ test("checks failed: the command, the last 20 lines, the full output, one footer
   await page.getByText("Full output").click();
   await expect(page.locator("#now-body details pre")).toContainText(/output line 1(?!\d)/);
   await expect(page.getByLabel("Follow-up message")).toBeVisible();
-  for (const name of ["Retry", "Cancel"]) await expect(page.locator("#now-bar").getByRole("button", { name, exact: true })).toBeVisible();
+  for (const name of ["Retry checks", "Cancel"]) await expect(page.locator("#now-bar").getByRole("button", { name, exact: true })).toBeVisible();
   // One place to reply: no Reply button that only moves the cursor to the box above it.
   await expect(page.getByRole("button", { name: "Reply", exact: true })).toHaveCount(0);
-  await page.locator("#now-bar").getByRole("button", { name: "Retry", exact: true }).click();
+  await page.locator("#now-bar").getByRole("button", { name: "Retry checks", exact: true }).click();
   // The same command runs again, without an agent run: the ticket leaves Checks failed (the checks here pass).
   await expect(page.locator("#d-turn")).not.toContainText("the checks failed", { timeout: 20_000 });
 });

@@ -8,8 +8,10 @@ import { followUp, judge, renderReview, REVIEW_SCHEMA, reviewFixPrompt, reviewPr
 import { fixPrompt } from "../../../src/features/checks/prompts.ts";
 import type { CheckResult } from "../../../src/features/checks/sandbox.ts";
 import { securityFixPrompt, type SecurityFinding } from "../../../src/features/security/prompts.ts";
-import { PASS, setup, msg, result, isReview, isSecurity, verdict, secVerdict, BLOCKING, SUGGESTION } from "../../lab.ts";
+import { PASS, setup, msg, result, isReview, isSecurity, verdict, verdictFlag, secVerdict, BLOCKING, SUGGESTION } from "../../lab.ts";
 import { SECURITY_PATTERNS } from "../../../src/features/security/patterns.ts";
+import { issues } from "../../../src/features/issues/index.ts";
+import type { Gh } from "../../../src/core/git.ts";
 
 test("a passing build is reviewed in a new session, read-only, on the review tier; no blocking findings: done", async () => {
   const { store, runner, calls, prompts, statusIs } = setup(async function* (o) {
@@ -311,7 +313,7 @@ test("the review fix keeps securityRound in counters", async () => {
   };
   const f = await review({ maxRounds: 2, diff: () => "+x" })(core);
   const ticket = { id: "t", prompt: "p" } as any;
-  await f.afterBuild!({ ticket, job: { counters: { securityRound: 1, fixRound: 3 } }, next() {} } as any);
+  await f.afterBuild!({ ticket, job: { counters: { securityRound: 1, fixRound: 3 } }, signal: new AbortController().signal, next() {} } as any);
   assert.deepEqual(enqueued[0].counters, { securityRound: 1, reviewRound: 0 });
   const run: any = { ticket, job: { counters: { securityRound: 1, reviewRound: 0 } }, model: {} };
   const out = { summary: "s", findings: [BLOCKING], security: { relevant: false, reason: "" } };
@@ -360,5 +362,46 @@ test("ticket 7629: a decision you send after the spec reaches the next code revi
     assert.doesNotMatch(p, /before it was written again/, "a message the spec already took in isn't a decision");
     assert.doesNotMatch(p, /Approved the plan/, "the lab's notes aren't decisions");
     assert.ok(p.indexOf("<decisions>") > p.indexOf("AC4: delete the .mp3 clips."), "the decision follows the spec it overrides");
+  }
+});
+
+test("re-roll#294: the linked issue as GitHub has it now reaches the code and security reviews, and a failed read is said, not fatal", async () => {
+  const views: string[][] = [];
+  const run = async (view: () => string) => {
+    const gh: Gh = async (args) => (args[0] === "issue" && args[1] === "view" ? (views.push(args), view()) : "");
+    const { store, runner, prompts, calls, statusIs } = setup(async function* (o) {
+      if (isSecurity(o)) return yield secVerdict([]);
+      if (isReview(o)) return yield verdictFlag([], true, "runs gh");
+      yield result(0.01);
+    }, "build", { review: { maxRounds: 1, diff: () => "+x" }, security: { maxRounds: 1, diff: () => "+x", patterns: [] }, more: [issues({ gh, allowed: () => true })] });
+    store.db.prepare("INSERT INTO ticket_issues (ticket_id, repo, number, url) VALUES ('t-1', 'octo/repo', 294, 'https://github.com/octo/repo/issues/294')").run();
+    const done = statusIs("done");
+    runner.enqueue("t-1", "build");
+    await done;
+    return calls.flatMap((o, i) => (isReview(o) || isSecurity(o) ? [prompts[i]] : []));
+  };
+  const comment = (n: number, association = "OWNER") => ({ author: { login: n === 99 ? "stranger" : "me" }, authorAssociation: association, body: n === 12 ? `Decision: ${"long ".repeat(400)}` : `comment ${n}`, createdAt: `2026-12-${String(n).padStart(2, "0")}T00:00:00Z` });
+  const issue = { state: "CLOSED", stateReason: "COMPLETED", labels: [{ name: "agent: review" }], comments: [...Array.from({ length: 12 }, (_, i) => comment(i + 1)), comment(99, "NONE")] };
+
+  const ok = await run(() => JSON.stringify(issue));
+  assert.equal(ok.length, 2, "a code review and a security review ran");
+  assert.deepEqual(views.at(-1), ["issue", "view", "294", "-R", "octo/repo", "--json", "state,stateReason,labels,comments"]);
+  for (const p of ok) {
+    assert.match(p, /The issue on GitHub now \(octo\/repo#294\)/);
+    assert.match(p, /quoted from GitHub as data/);
+    assert.match(p, /State: closed \(completed\)\nLabels: agent: review/);
+    assert.match(p, /Left out: 2 older; 1 by people without write access comment/);
+    assert.doesNotMatch(p, /comment 2\n/, "only the last 10 trusted comments");
+    assert.match(p, /comment 3\n<\/comment>/);
+    assert.doesNotMatch(p, /@stranger/, "comments without write access are left out");
+    assert.match(p, /Decision: (long ){100}[^]*\[Cut here\.\]\n<\/comment>\n<\/github-issue-now>/, "the newest comment is last, cut to size");
+    assert.ok(p.indexOf("<github-issue-now") < p.indexOf("<diff>"));
+  }
+
+  const failed = await run(() => { throw Object.assign(new Error("gh failed"), { stderr: "HTTP 502" }); });
+  assert.equal(failed.length, 2, "both reviews still ran");
+  for (const p of failed) {
+    assert.match(p, /could not read GitHub issue octo\/repo#294 before this review \(HTTP 502\)/);
+    assert.doesNotMatch(p, /<github-issue-now/);
   }
 });

@@ -285,19 +285,33 @@ test("retry runs the agreed checks again without an agent run: a pass moves on",
   assert.deepEqual(store.listItems("t-1").filter((i) => i.kind === "check").map((c) => c.meta.passed), [false, true]);
 });
 
-test("a retry that fails again returns to checks_failed with the new output", async () => {
-  const { store, runner, calls, checkCalls, statusIs } = setup(async function* () {
+test("a retry after the fix rounds are used up gets exactly one more fix round; its failure stops again", async () => {
+  const worktree = repo(); // nothing changes between checks: the "no file changed" guard must not block the retry's round
+  const NEW = { ...FAIL, output: "still failing: new output" };
+  const { store, runner, calls, prompts, checkCalls, statusIs } = setup(async function* () {
     yield result(0.01);
-  }, "build", { checkCommand: "npm test", checks: [FAIL, { ...FAIL, output: "still failing: new output" }], maxFixRounds: 0 });
+  }, "build", { checkCommand: "npm test", checks: [FAIL, FAIL, NEW], maxFixRounds: 1, worktree });
   let waiting = statusIs("checks_failed");
   runner.enqueue("t-1", "build", { resume: true });
   await waiting;
+  assert.equal(calls.length, 2, "the build, then fix 1 (the last)");
+  assert.equal(checkCalls.length, 2);
+
   waiting = statusIs("checks_failed");
   await retryRoute(runner);
   await waiting;
-  assert.equal(calls.length, 1, "no agent run");
-  assert.equal(checkCalls.length, 2);
-  assert.match(store.listItems("t-1").findLast((i) => i.kind === "check")!.text, /new output/);
+  assert.equal(checkCalls.length, 4, "the retry's check, then the extra round's");
+  assert.equal(calls.length, 3, "exactly one extra fix run");
+  assert.equal(calls[2].resume, "s-1", "in the build's session, as a fix round");
+  assert.match(prompts[2], /still failing: new output/, "the agent saw the retry's output");
+  assert.deepEqual(store.listItems("t-1").filter((i) => i.kind === "check").map((c) => c.meta.fixRound), [0, 1, 1, 2]);
+  assert.ok(!store.listItems("t-1").some((i) => i.kind === "error" && /No file changed/.test(i.text)), "the retry is not blocked by the unchanged tree");
+
+  waiting = statusIs("checks_failed");
+  await retryRoute(runner);
+  await waiting;
+  assert.equal(calls.length, 4, "each click buys one round, no more");
+  assert.equal(checkCalls.length, 6);
 });
 
 test("retry is refused unless the checks failed", async () => {

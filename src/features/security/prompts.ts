@@ -5,6 +5,8 @@ export interface Handoff {
   request: string;
   plan: string;
   decisions?: string[];
+  /** The linked GitHub issue as it is now (issues' issueNow), quoted; "" or absent without one. */
+  issue?: string;
 }
 type Severity = "blocking" | "suggestion";
 export interface FollowUp {
@@ -142,7 +144,7 @@ ${previous}
 <${source}>
 ${h.spec ?? h.request}
 </${source}>
-${decisionsBlock(h.decisions)}
+${decisionsBlock(h.decisions)}${h.issue ?? ""}
 <diff>
 ${diff}
 </diff>`;
