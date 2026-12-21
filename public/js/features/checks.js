@@ -25,7 +25,7 @@ registerNow("checks_failed", (t) => {
   const it = state.items.findLast((i) => i.kind === "check");
   const post = (path) => api("POST", `/api/tickets/${t.id}/${path}`).catch(report);
   const RETRY_NOTE = "Reruns the checks. If they fail, the agent gets one more fix round with the output.";
-  const retry = el("button", { className: "primary", type: "button", title: RETRY_NOTE }, "Retry checks");
+  const retry = el("button", { type: "button", title: RETRY_NOTE }, "Retry checks");
   retry.onclick = () => post("checks/retry");
   const cancel = el("button", { className: "danger", type: "button" }, "Cancel");
   cancel.onclick = () => post("cancel");
