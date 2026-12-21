@@ -31,7 +31,7 @@ const write = (dir: string, file: string, text: string) => {
  * A repo whose origin reads as GitHub, while pushes land in a local bare repo (insteadOf rewrites the URL). A
  * hooks folder that the repo tracks, like .githooks: once the agent edits it, its files would be the hooks.
  */
-function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrRuns?: number; abortMerge?: (worktree: string) => void; more?: FeatureFactory[]; maxTicketUsd?: number; costUsd?: number; ciWatchMin?: number; riskyPaths?: string[]; prFiles?: { filename: string; previous_filename?: string }[] } = {}) {
+function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrRuns?: number; abortMerge?: (worktree: string) => void; more?: FeatureFactory[]; maxTicketUsd?: number; costUsd?: number; ciWatchMin?: number; riskyPaths?: string[]; mergeMethod?: "merge" | "squash" | "rebase"; prFiles?: { filename: string; previous_filename?: string }[] } = {}) {
   const root = tmp();
   const bare = path.join(root, "github.git");
   git(root, "init", "-q", "--bare", "-b", "main", bare);
@@ -114,7 +114,7 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
   const events = new EventEmitter();
   events.on("item", (it: Item) => items.push(it));
   const lab = makeLab({ store, events, query: opts.query, maxTicketUsd: opts.maxTicketUsd, more: [
-    shipping({ gh, diff: (t) => reviewDiff(t.repo, t.worktree, "HEAD", undefined, [ARTIFACTS_ROOT]), pollMin: 0, maxPrRuns: opts.maxPrRuns, abortMerge: opts.abortMerge, ciWatchMin: opts.ciWatchMin, riskyPaths: opts.riskyPaths, now: () => clock,
+    shipping({ gh, diff: (t) => reviewDiff(t.repo, t.worktree, "HEAD", undefined, [ARTIFACTS_ROOT]), pollMin: 0, maxPrRuns: opts.maxPrRuns, abortMerge: opts.abortMerge, ciWatchMin: opts.ciWatchMin, riskyPaths: opts.riskyPaths, mergeMethod: opts.mergeMethod, now: () => clock,
       open: (x) => {
         opened.push(x);
         const id = `t-fail-${opened.length}`;
@@ -1205,6 +1205,18 @@ test("risky: reverting the risky file lets it auto-merge", async () => {
   assert.equal(status(s), "merged");
 });
 
+test("MERGE_METHOD: the lab's own merge and your Merge of a held PR both use it", async () => {
+  const s = await opened({ mergeMethod: "squash" });
+  s.pr.statusCheckRollup = [PASSED];
+  const sha = head(s);
+  await s.shipper.poll();
+  assert.deepEqual(merges(s)[0].slice(2), ["https://github.com/octo/repo/pull/7", "--squash", "--match-head-commit", sha]);
+  const held = await heldPr(undefined, ["src/core/permissions.ts"], { mergeMethod: "rebase" });
+  await held.shipper.poll();
+  await held.shipper.mergeHeld("t-1");
+  assert.equal(merges(held)[0][3], "--rebase");
+});
+
 test("risky: Merge merges the held head with a human note, watches base CI, ends Merged", async () => {
   const s = await heldPr(undefined, ["src/core/permissions.ts"]);
   await s.shipper.poll();
@@ -1250,6 +1262,13 @@ test("risky: a held PR merged or closed on GitHub is cleaned up", async () => {
     await s.shipper.poll();
     assert.equal(status(s), end);
     assert.equal(merges(s).length, 0);
+    // Merge clicked before the poll saw it: no error, the ticket goes on the same way.
+    const m = await heldPr(undefined, ["src/core/permissions.ts"]);
+    await m.shipper.poll();
+    m.setPrState(state);
+    await m.shipper.mergeHeld("t-1");
+    assert.equal(status(m), end);
+    assert.equal(merges(m).length, 0);
   }
 });
 

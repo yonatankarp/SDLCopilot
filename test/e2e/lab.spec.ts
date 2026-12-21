@@ -85,6 +85,34 @@ async function holdIssue(page: Page, n: number, { fail = false } = {}) {
   };
 }
 
+test("board: a summary, Needs you by kind, the phases by name; a failure opens with the cursor in the reply box; axe passes", async ({ page }) => {
+  await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
+  const summary = page.getByRole("group", { name: "Summary" });
+  for (const label of ["Needs you", "Running", "On GitHub", "Spent today"]) await expect(summary).toContainText(label);
+  await expect(summary).toContainText(/\d+ failed/);
+  // What waits for you, by what it asks: failures, answers, merges, each under its own heading.
+  const group = (name: string) => page.getByRole("region", { name: "Needs you" }).locator(".group", { has: page.locator("h3", { hasText: name }) });
+  await expect(group("Something failed")).toContainText("Seed checks failed");
+  await expect(group("Something failed")).not.toContainText("Seed ready to merge");
+  await expect(group("Waiting for your answer")).toContainText("Long ticket");
+  await expect(group("Ready to merge")).toContainText("Seed ready to merge");
+  // A running ticket names its phase on a track, not "step 4 of 8"; a queued one has no track.
+  await expect(card(page, "Seed running").getByRole("list", { name: /^Step \d+ of \d+: Build$/ })).toBeVisible();
+  await expect(card(page, "Seed running")).not.toContainText(/step \d+ of/);
+  await expect(card(page, "Seed queued").locator(".phase-track")).toHaveCount(0);
+  const axe = await new AxeBuilder({ page }).include("#board").withTags(["wcag2a", "wcag2aa"]).analyze();
+  expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
+
+  // A failure's button opens it with the cursor in the reply box: no Reply button, Retry and Cancel under the box.
+  await card(page, "Seed checks failed").getByRole("button", { name: "See what failed" }).click();
+  await expect(page.locator("#d-turn")).toContainText("Your turn: the checks failed");
+  await expect(page.locator("#d-steps").getByRole("list")).toHaveAccessibleName(/^Step \d+ of \d+: Build$/);
+  await expect(page.getByLabel("Follow-up message")).toBeFocused();
+  await expect(page.getByRole("button", { name: "Reply", exact: true })).toHaveCount(0);
+  await expect(page.locator("#now-bar").getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+  await page.locator("#d-close").click();
+});
+
 test("a browser without the key is told how to get one, not shown an empty page", async ({ page }) => {
   const alerts: string[] = [];
   page.on("dialog", (d) => (alerts.push(d.message()), d.dismiss()));
@@ -886,7 +914,7 @@ test("plan review: the check command is editable and the approved one is kept", 
   await expect(page.locator("#items .item.plan")).toContainText("echo plan-screen");
 });
 
-test("checks failed: the command, the last 20 lines, the full output, the reply box and Retry", async ({ page }) => {
+test("checks failed: the command, the last 20 lines, the full output, one footer with the reply box, Retry and Cancel", async ({ page }) => {
   await open(page, "Seed checks failed");
   await expect(page.locator("#d-turn")).toContainText("Your turn: the checks failed");
   await expect(page.locator("#now-body")).toContainText("npm test");
@@ -897,9 +925,9 @@ test("checks failed: the command, the last 20 lines, the full output, the reply 
   await page.getByText("Full output").click();
   await expect(page.locator("#now-body details pre")).toContainText(/output line 1(?!\d)/);
   await expect(page.getByLabel("Follow-up message")).toBeVisible();
-  for (const name of ["Retry", "Reply", "Cancel"]) await expect(page.locator("#now-bar").getByRole("button", { name, exact: true })).toBeVisible();
-  await page.locator("#now-bar").getByRole("button", { name: "Reply", exact: true }).click();
-  await expect(page.getByLabel("Follow-up message")).toBeFocused();
+  for (const name of ["Retry", "Cancel"]) await expect(page.locator("#now-bar").getByRole("button", { name, exact: true })).toBeVisible();
+  // One place to reply: no Reply button that only moves the cursor to the box above it.
+  await expect(page.getByRole("button", { name: "Reply", exact: true })).toHaveCount(0);
   await page.locator("#now-bar").getByRole("button", { name: "Retry", exact: true }).click();
   // The same command runs again, without an agent run: the ticket leaves Checks failed (the checks here pass).
   await expect(page.locator("#d-turn")).not.toContainText("the checks failed", { timeout: 20_000 });
@@ -924,8 +952,7 @@ test("PR open: the rows, decided, changes, cost; no spec and no raw diff", async
   await expect(page.locator("#now-body")).not.toContainText("Acceptance criteria");
   await expect(page.locator("#now-body pre")).toHaveCount(0);
   await expect(page.getByLabel("Follow-up message")).toBeVisible();
-  await page.getByRole("button", { name: "Ask for a change" }).click();
-  await expect(page.getByLabel("Follow-up message")).toBeFocused();
+  await expect(page.getByRole("button", { name: "Ask for a change" })).toHaveCount(0); // the reply box is the one place to ask
 });
 
 test("PR open: CI not read yet, and no CI at all", async ({ page }) => {
@@ -1005,15 +1032,14 @@ test("the Conversation tab is marked when it becomes your turn while you are on 
   await expect(page.locator("#d-turn")).toContainText("Your turn: approve the plan");
 });
 
-test("review failed: the criteria not met and the blocking findings; Reply and Cancel", async ({ page }) => {
+test("review failed: the criteria not met and the blocking findings; the reply box and Cancel", async ({ page }) => {
   await open(page, "Seed review failed");
   await expect(page.locator("#d-turn")).toContainText("Your turn: the review failed");
   await expect(page.locator(".criteria-open")).toContainText("AC2");
   await expect(page.locator(".criteria-open")).not.toContainText("AC1");
   await expect(page.locator("#now-body")).toContainText("Negatives not handled");
   await expect(page.getByLabel("Follow-up message")).toBeVisible();
-  await page.locator("#now-bar").getByRole("button", { name: "Reply", exact: true }).click();
-  await expect(page.getByLabel("Follow-up message")).toBeFocused();
+  await expect(page.getByRole("button", { name: "Reply", exact: true })).toHaveCount(0);
   await page.locator("#now-bar").getByRole("button", { name: "Cancel", exact: true }).click();
   await showStopped(page);
   await expect(card(page, "Seed review failed")).toHaveClass(/stopped/);
@@ -1090,4 +1116,29 @@ test("a reply being typed keeps focus and cursor through a redraw that changes t
   await expect(reply).toBeFocused();
   await page.keyboard.type("X");
   await expect(reply).toHaveValue("helloX world");
+});
+
+test("settings: sections, search, a save, a refused value shown in place, and back to the default; axe passes", async ({ page }) => {
+  await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
+  await page.getByRole("link", { name: "Settings" }).click();
+  const nav = page.getByRole("navigation", { name: "Settings sections" });
+  await nav.getByRole("tab", { name: /Issues/ }).click();
+  const box = page.getByLabel("Look for ready issues every");
+  await box.fill("0");
+  await box.press("Enter");
+  await expect(page.getByRole("alert")).toContainText("ISSUE_POLL_MIN must be a positive number of minutes");
+  await expect(box).toHaveValue("0"); // kept, to fix
+  await box.fill("7");
+  await box.press("Enter");
+  await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+  await expect(page.locator(".setting", { hasText: "ISSUE_POLL_MIN" }).locator(".pill")).toHaveText("Saved");
+  await expect(nav.getByRole("tab", { name: /Issues/ })).toContainText("1");
+  // Search finds it from another section; the axe scan runs on what's shown.
+  await nav.getByRole("tab", { name: /General/ }).click();
+  await page.getByRole("searchbox", { name: "Search settings" }).fill("ready issues");
+  await expect(page.locator(".setting")).toHaveCount(2); // the switch and the minutes
+  const violations = (await new AxeBuilder({ page }).include("#settings").withTags(["wcag2a", "wcag2aa"]).analyze()).violations.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => `${n.target.join(" ")} ${n.any.map((c) => c.message).join(" ")}`).join(", ")})`);
+  expect(violations).toEqual([]);
+  await page.getByRole("button", { name: "Use default" }).click();
+  await expect(page.locator(".setting", { hasText: "ISSUE_POLL_MIN" })).toContainText("Default");
 });

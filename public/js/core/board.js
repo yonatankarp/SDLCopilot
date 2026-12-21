@@ -1,4 +1,5 @@
-import { $, api, costSpan, el, money, report } from "./dom.js";
+import { $, api, costSpan, el, icon, money, report } from "./dom.js";
+import { tiles } from "./charts.js";
 import { select } from "./drawer.js";
 import { updateTitle } from "./notify.js";
 import { current as currentScreen, registerScreen, renderNav } from "./screens.js";
@@ -10,6 +11,29 @@ export const pill = (t) => el("span", { className: `pill tone-${status(t).tone ?
 // spec → plan → build → review → ship: the phases, then the steps statuses add after them (ship), as the server lists them.
 const allSteps = () => [...new Set([...state.phases, ...Object.values(state.statuses).map((s) => s.step).filter((s) => s && s !== "finished")])];
 const stepOf = (t, all) => (status(t).step === "finished" ? all.length : all.indexOf(status(t).step ?? t.phase));
+const STEP_NAMES = { spec: "Spec", plan: "Plan", plancheck: "Plan check", build: "Build", review: "Review", security: "Security", retro: "Retro", ship: "Ship" };
+
+/** The phases as a track: done, the current one, to come. Its words are for the eye; the label says where it is. */
+export function stepper(t) {
+  const all = allSteps();
+  const i = stepOf(t, all);
+  const failed = status(t).tone === "danger";
+  return el("ol", { className: "phase-track", ariaLabel: i < 0 ? "Not started" : i >= all.length ? "All steps done" : `Step ${i + 1} of ${all.length}: ${STEP_NAMES[all[i]] ?? all[i]}` },
+    ...all.map((s, k) => el("li", { className: k < i ? "done" : k === i ? (failed ? "now failed" : "now") : "", ariaHidden: "true" }, STEP_NAMES[s] ?? s)));
+}
+
+/** Each tone's icon, on a tile of its colour. */
+const ICONS = {
+  danger: ["M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 0 0 0-13z", "M10 6.8v3.7", "M10 13.2v.1"],
+  attention: ["M4 4.5h12v8.5H9.5L6 16v-3H4z", "M7.5 8.75h5"],
+  success: ["M4.5 10.5l3.5 3.5 7.5-8"],
+  active: ["M6.5 4.5v11l9-5.5z"],
+  neutral: ["M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 0 0 0-13z", "M10 6.5V10l2.5 1.5"],
+  merged: ["M6 3.4a1.6 1.6 0 1 0 0 3.2a1.6 1.6 0 0 0 0-3.2z", "M6 13.4a1.6 1.6 0 1 0 0 3.2a1.6 1.6 0 0 0 0-3.2z", "M14 13.4a1.6 1.6 0 1 0 0 3.2a1.6 1.6 0 0 0 0-3.2z", "M6 6.6v6.8", "M14 13.4V8.5A2.5 2.5 0 0 0 11.5 6H9", "M10.5 4.5L9 6l1.5 1.5"],
+};
+// Waiting for you is not a failure: the attention icon in the accent, so red and orange only ever mean something failed.
+const COLOUR = { attention: "active" };
+export const toneIcon = (tone) => el("span", { className: `tone-icon tone-${COLOUR[tone] ?? tone}`, ariaHidden: "true" }, icon(ICONS[tone] ?? ICONS.neutral));
 
 /** How long ago, in plain words. */
 export const ago = (ts) => {
@@ -66,14 +90,31 @@ function renderHeader() {
     return b;
   };
   $("repo-filter").replaceChildren(segment("", "All"), ...repos.map((r) => segment(r, repoName(r))));
-  const running = all.filter((t) => status(t).column === "Running").length;
-  const spent = state.spentToday === null ? "loading today's cost…" : state.spentToday === undefined ? "today's cost unavailable" : `${money(state.spentToday)} today`;
+}
+
+/** Four numbers over the board: what waits for you, what runs, what's on GitHub, and what today cost. */
+function stats(needs, working, github) {
+  const by = (tone) => needs.filter((t) => (status(t).tone ?? "attention") === tone).length;
+  const needSub = [[by("danger"), "failed"], [by("attention"), "to answer"], [by("success"), "to merge"]].filter(([n]) => n).map(([n, w]) => `${n} ${w}`).join(" · ");
+  const queued = working.filter((t) => status(t).column === "Queued").length;
   const w = state.weekly;
-  const week = w ? ` · ${Math.max(0, Math.round((1 - w.used) * 100))}% of weekly plan left` : "";
-  $("today").textContent = `${running} running · ${spent}${week}`;
   const heard = w && ago(w.at);
   const resets = w?.resetsAt && new Date(w.resetsAt).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
-  $("today").title = w ? `As of the last run (${heard === "just now" ? heard : `${heard} ago`})${resets ? `; resets ${resets}` : ""}` : "";
+  const box = tiles([
+    { label: "Needs you", value: String(needs.length), tone: needs.length ? (by("danger") ? "danger" : "active") : "neutral", sub: needSub || "nothing waiting" },
+    { label: "Running", value: String(working.length - queued), tone: "active", sub: queued ? `${queued} queued` : "none queued" },
+    { label: "On GitHub", value: String(github.length), tone: "merged", sub: github.length === 1 ? "pull request open" : "pull requests open" },
+    {
+      label: "Spent today", tone: "success",
+      value: state.spentToday === null ? "…" : state.spentToday === undefined ? "unavailable" : money(state.spentToday),
+      sub: w ? `${Math.max(0, Math.round((1 - w.used) * 100))}% of weekly plan left` : "all repositories",
+      title: w ? `As of the last run (${heard === "just now" ? heard : `${heard} ago`})${resets ? `; resets ${resets}` : ""}` : "",
+    },
+  ]);
+  box.classList.add("stats");
+  box.setAttribute("role", "group");
+  box.ariaLabel = "Summary";
+  return box;
 }
 
 /** A ticket's row: title (the keyboard target), its line, and extras. The row itself opens the ticket on click. */
@@ -83,7 +124,7 @@ function row(t, ...parts) {
   return r;
 }
 const title = (t) => el("button", { type: "button", className: "row-title" }, t.title);
-const line = (text) => el("div", { className: "line" }, text);
+const line = (...parts) => el("div", { className: "line" }, ...parts);
 
 /** "item 3 of 7: title" while an item-by-item build runs, "stopped at item 3 of 7" when it stops; null otherwise. */
 function taskText(t) {
@@ -93,29 +134,31 @@ function taskText(t) {
 }
 
 // Only the oldest-waiting row's button is filled: one clear next thing to do, the others stay quiet.
-function needsRow(t, i) {
-  const parts = [repoName(t.repo), t.issue ? `#${t.issue.number}` : null, t.summary?.line ?? status(t).label, taskText(t), `waiting ${ago(t.statusSince)}`];
-  const act = el("button", { type: "button", className: i === 0 ? "primary action" : "action" }, t.summary?.action ?? "Open");
+const repoTag = (t) => el("span", { className: "repo-tag", title: t.repo }, repoName(t.repo));
+
+// Only the oldest-waiting row's button is filled: one clear next thing to do, the others stay quiet.
+function needsRow(t, primary) {
+  const parts = [t.issue ? `#${t.issue.number}` : null, t.summary?.line ?? status(t).label, taskText(t)];
+  const act = el("button", { type: "button", className: primary ? "primary action" : "action" }, t.summary?.action ?? "Open");
   act.onclick = (e) => {
     e.stopPropagation();
     select(t.id, { decision: true, tab: t.summary?.tab });
   };
-  return row(t, el("span", { className: `dot tone-${status(t).tone ?? "neutral"}`, ariaHidden: "true" }), title(t), line(parts.filter(Boolean).join(" · ")), act);
+  return row(t, toneIcon(status(t).tone ?? "attention"), title(t), line(repoTag(t), " ", parts.filter(Boolean).join(" · ")),
+    el("span", { className: "when" }, `waiting ${ago(t.statusSince)}`), act);
 }
 
 function workingRow(t) {
-  const all = allSteps();
-  const i = stepOf(t, all);
   const queued = status(t).column === "Queued";
-  const phase = (t.summary?.phase ?? status(t).label) + (!queued && i >= 0 ? ` · step ${i + 1} of ${all.length}` : "");
-  // A queued ticket has no bar: an empty one reads as stuck.
-  const bar = queued || i < 0 ? [] : [el("div", { className: "phase" }, el("progress", { className: "thin", max: all.length, value: i + 1, ariaHidden: "true" }))];
-  return row(t, title(t), line([repoName(t.repo), phase, taskText(t)].filter(Boolean).join(" · ")), ...bar, el("span", { className: "when" }, ago(t.statusSince)));
+  const phase = queued ? "Waiting for a free slot" : t.summary?.phase ?? status(t).label;
+  // A queued ticket has no track: an empty one reads as stuck.
+  return row(t, toneIcon(queued ? "neutral" : "active"), title(t), line(repoTag(t), " ", [phase, taskText(t)].filter(Boolean).join(" · ")),
+    el("span", { className: "when" }, ago(t.statusSince)), ...(queued ? [] : [el("div", { className: "phase" }, stepper(t))]));
 }
 
 function githubRow(t) {
   const pr = /\/pull\/(\d+)/.exec(t.prUrl ?? "");
-  return row(t, title(t), line([pr ? `#${pr[1]}` : null, t.summary?.line ?? status(t).label].filter(Boolean).join(" · ")),
+  return row(t, toneIcon(status(t).tone === "danger" ? "danger" : "merged"), title(t), line(repoTag(t), " ", [pr ? `#${pr[1]}` : null, t.summary?.line ?? status(t).label].filter(Boolean).join(" · ")),
     el("span", { className: "when" }, `opened ${ago(t.prOpenedAt ?? t.statusSince)}`));
 }
 
@@ -158,6 +201,15 @@ function movedNote(repo) {
 
 const section = (name, heading, ...body) => el("section", { className: "inbox-section", ariaLabel: name }, el("h2", {}, name, ...heading), ...body);
 
+// What waits for you, by what it asks of you: failures first, then answers, then merges.
+const GROUPS = [["danger", "Something failed"], ["attention", "Waiting for your answer"], ["success", "Ready to merge"]];
+function needsSection(needs) {
+  const groups = GROUPS.map(([tone, name]) => [tone, name, needs.filter((t) => (status(t).tone ?? "attention") === tone || (tone === "attention" && !GROUPS.some(([g]) => g === (status(t).tone ?? "attention"))))]).filter(([, , ts]) => ts.length);
+  const first = needs[0]?.id;
+  return section("Needs you", [],
+    ...groups.map(([g, name, ts]) => el("div", { className: `group tone-${COLOUR[g] ?? g}` }, el("h3", {}, name, el("span", { className: "group-count" }, ts.length)), ...ts.map((t) => needsRow(t, t.id === first)))));
+}
+
 function doneSection(done) {
   const body = [el("div", { className: "chips" }, ...(showAll ? done : done.slice(0, 8)).map(chip))];
   if (done.length > 8) {
@@ -198,12 +250,12 @@ export function renderBoard() {
   if (!state.tickets.size) {
     sections.push(el("p", { className: "calm" }, "No tickets yet. Start one with New ticket."));
   } else {
-    const tone = needs.some((t) => status(t).tone === "danger") ? "danger" : "attention";
-    sections.push(needs.length
-      ? section("Needs you", [el("span", { className: `count tone-${tone}` }, needs.length)], ...needs.map((t, i) => needsRow(t, i)))
-      : section("Needs you", [], el("p", { className: "calm" }, "Nothing needs you")));
-    if (working.length) sections.push(section("Working on it", [], ...working.map(workingRow)));
-    if (github.length) sections.push(section("On GitHub", [], ...github.map(githubRow)));
+    sections.push(stats(needs, working, github));
+    sections.push(needs.length ? needsSection(needs) : section("Needs you", [], el("p", { className: "calm" }, "Nothing needs you")));
+    const cols = [];
+    if (working.length) cols.push(section("Working on it", [el("span", { className: "count" }, working.length)], ...working.map(workingRow)));
+    if (github.length) cols.push(section("On GitHub", [el("span", { className: "count" }, github.length)], ...github.map(githubRow)));
+    if (cols.length) sections.push(el("div", { className: "board-cols" }, ...cols));
     const done = finished.filter((t) => sectionOf(t) === "done");
     const stopped = finished.filter((t) => sectionOf(t) === "stopped");
     if (done.length) sections.push(doneSection(done));
@@ -223,10 +275,10 @@ export async function loadSpend() {
   try {
     state.spentToday = (await api("GET", `/api/spend?since=${midnight()}`)).usd;
     state.weekly = (await api("GET", "/api/plan")).weekly;
-    renderHeader();
+    renderBoard();
   } catch (err) {
     console.error(err);
-    if (state.spentToday === null) (state.spentToday = undefined), renderHeader(); // a later minute tries again
+    if (state.spentToday === null) (state.spentToday = undefined), renderBoard(); // a later minute tries again
   } finally {
     spendLoading = false;
   }

@@ -33,7 +33,13 @@ export interface ShipDeps {
   now?: () => number;
   /** Globs of risky paths: a PR changing one waits for you. Undefined: none. */
   riskyPaths?: string[];
+  /** How the lab merges a PR: GitHub's merge, squash or rebase (default merge). */
+  mergeMethod?: MergeMethod;
 }
+
+/** The MERGE_METHOD setting's values: `gh pr merge --<method>`. A repo may allow only some of them. */
+export const MERGE_METHODS = ["merge", "squash", "rebase"] as const;
+export type MergeMethod = (typeof MERGE_METHODS)[number];
 
 const message = (e: unknown) => String((e as { stderr?: string }).stderr || (e instanceof Error ? e.message : e)).trim();
 
@@ -365,7 +371,7 @@ export function createShipper(deps: ShipDeps) {
     }
     try {
       // Only the commit whose checks passed: a push in between fails it.
-      await gh(["pr", "merge", t.prUrl!, "--merge", "--match-head-commit", sha]);
+      await gh(["pr", "merge", t.prUrl!, `--${deps.mergeMethod ?? "merge"}`, "--match-head-commit", sha]);
     } catch (e) {
       if (watched(t).some((i) => i.meta.watch === "merge" && i.meta.sha === sha)) return;
       note(t, `Could not merge the pull request: ${message(e)}`, { watch: "merge", sha });
@@ -635,12 +641,13 @@ export function createShipper(deps: ShipDeps) {
       } catch (e) {
         throw new HttpError(502, message(e));
       }
-      if (view.state !== "OPEN") throw new HttpError(409, `The pull request is already ${view.state === "MERGED" ? "merged" : "closed"}`);
+      // Merged or closed on GitHub before the poll saw it: the ticket goes on as the poll would take it, no error.
+      if (view.state !== "OPEN") return closed(t, view.state === "MERGED");
       if (view.isDraft) throw new HttpError(409, "The pull request is a draft: release the hold first");
       if (view.headRefOid !== prState(core, id)?.heldSha) throw new HttpError(409, "The pull request changed since it was held: the lab checks it again");
       if (checksOf(view.statusCheckRollup).state !== "passed") throw new HttpError(409, "CI is not passing on the pull request");
       try {
-        await gh(["pr", "merge", t.prUrl, "--merge", "--match-head-commit", view.headRefOid]);
+        await gh(["pr", "merge", t.prUrl, `--${deps.mergeMethod ?? "merge"}`, "--match-head-commit", view.headRefOid]);
       } catch (e) {
         throw new HttpError(502, message(e));
       }
