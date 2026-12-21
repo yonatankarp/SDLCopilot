@@ -2,6 +2,7 @@
 # type-check and the whole test suite, including the real check sandbox, on each.
 # Pull requests and pushes run Linux only: GitHub's macOS runners sometimes never start, and a job left waiting
 # 15 minutes is cancelled, which turned runs red with nothing wrong. All three run nightly (and on demand).
+# The audit job checks the dependencies for known vulnerabilities, once per run.
 name: test
 
 on:
@@ -65,6 +66,30 @@ jobs:
       - run: npm test
         env:
           REQUIRE_SANDBOX: "1" # a sandbox that can't start fails the run instead of skipping its tests
+
+  # Known vulnerabilities in the installed dependencies, dev ones included. High and critical only. On pull
+  # requests it fails only for packages the PR changes and warns about the rest; elsewhere it fails on everything.
+  # Advisories are accepted in .github/audit-allow.yml. A registry outage only warns.
+  audit:
+    name: audit
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Base branch lockfile (pull requests)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --depth=1 origin "$BASE_REF"
+          git show FETCH_HEAD:package-lock.json > "$RUNNER_TEMP/base-lock.json" || echo '{}' > "$RUNNER_TEMP/base-lock.json"
+      - name: Dependency audit
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then node ci/audit.ts --base-lock "$RUNNER_TEMP/base-lock.json"; else node ci/audit.ts; fi
 
   # The real page in a real browser: the lab's core loop with a fake agent, and one ticket on the real Agent SDK
   # with only the model faked (test/e2e/fake-model.ts). No tokens are spent; gh is fake too.

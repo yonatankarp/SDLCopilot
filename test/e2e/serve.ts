@@ -247,6 +247,7 @@ if (process.env.E2E_SEED === "1") {
       add("review", "- **blocking** Negatives not handled: add(-1, 1) must be 0.", { round: 1, blocking: 1, tier: "strong", effort: "high", model: "claude-opus", criteria: [{ id: "AC1", status: "met", evidence: "math.js" }, { id: "AC2", status: "missing", evidence: "no test" }] });
     },
   });
+  seed("blocked", "Seed plan blocked", "plan_review", { items: (add) => add("plan", "## Blocked\n\nThe Kotlin code isn't on main: it lives on claude/kotlin-dnd.\n\n## Goal\nKeep the fields.", { state: "pending", checkCommand: "npm test", tasks: [], blocker: "The Kotlin code isn't on main: it lives on claude/kotlin-dnd." }) });
   seed("failed", "Seed failed", "failed", { items: (add) => add("error", "Something broke in the build", { costUsd: 0.1, turns: 3 }) });
   seed("interrupted", "Seed interrupted", "interrupted");
   seed("merged", "Seed merged", "merged", { prUrl: pr, items: reviewed });

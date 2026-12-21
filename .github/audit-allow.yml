@@ -1,0 +1,9 @@
+# Advisories the dependency audit (ci/audit.ts) accepts. Each entry needs:
+#   id:      the advisory ID, e.g. GHSA-xxxx-xxxx-xxxx (shown in the audit report)
+#   reason:  why it is safe to accept for now (not empty)
+#   expires: YYYY-MM-DD; from that day on the advisory fails the audit again
+# Example:
+#   - id: GHSA-xxxx-xxxx-xxxx
+#     reason: only reachable from a dev script we never run in CI
+#     expires: 2027-03-01
+accepted: []

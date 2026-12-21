@@ -36,6 +36,21 @@ export function createWorktree(repo: string, root: string, ticketId: string, tit
   return { branch, worktree: fs.realpathSync.native(dir) };
 }
 
+/**
+ * Moves the ticket's own commits (those after `from`) onto `to`: the branch then starts from another base. Throws
+ * with git's message, the branch left as it was, when they don't apply there.
+ */
+export function moveBranch(worktree: string, from: string, to: string): void {
+  try {
+    execFileSync("git", ["rebase", "--onto", to, from], { cwd: worktree, stdio: "pipe" });
+  } catch (e) {
+    try {
+      execFileSync("git", ["rebase", "--abort"], { cwd: worktree, stdio: "pipe" });
+    } catch {} // nothing to abort: the rebase never started
+    throw new Error(String((e as { stderr?: Buffer }).stderr ?? (e as Error).message).trim());
+  }
+}
+
 /** The commit the ticket's branch started from: where it left `baseRef` (the repo's HEAD, or a clone's default branch). */
 export function baseCommit(repo: string, worktree: string, baseRef = "HEAD"): string {
   const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();

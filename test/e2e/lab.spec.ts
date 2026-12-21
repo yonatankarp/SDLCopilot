@@ -1060,6 +1060,23 @@ test("review failed: the criteria not met and the blocking findings; the reply b
   await expect(card(page, "Seed review failed")).toHaveClass(/stopped/);
 });
 
+test("a blocked plan: why comes first, there is no Approve, and Start from this branch is the main action; axe passes", async ({ page }) => {
+  await open(page, "Seed plan blocked");
+  await expect(page.locator("#d-turn")).toContainText("Your turn: unblock the plan");
+  const blocked = page.locator("#now-body .blocked");
+  await expect(blocked.getByRole("heading", { name: "Blocked: this plan can't be built as it is" })).toBeVisible();
+  await expect(blocked).toContainText("it lives on claude/kotlin-dnd");
+  await expect(blocked).toContainText("Starts from main");
+  await expect(page.locator("#now-body h3", { hasText: /^Blocked$/ })).toHaveCount(0); // said once, not twice
+  await expect(page.getByRole("button", { name: "Approve and build" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Send back" })).toBeVisible();
+  const move = blocked.getByRole("button", { name: "Start from this branch" });
+  await expect(move).toHaveClass(/primary/);
+  await move.click(); // no branch named: it asks for one at the box, and nothing is sent
+  await expect(blocked.getByLabel("Branch to start from")).toHaveJSProperty("validationMessage", "Name the branch");
+  expect((await new AxeBuilder({ page }).include("#drawer").analyze()).violations).toEqual([]);
+});
+
 test("failed and interrupted say what happened, with the cost line and a reply box", async ({ page }) => {
   await open(page, "Seed failed");
   await expect(page.locator("#d-turn")).toContainText("it failed");

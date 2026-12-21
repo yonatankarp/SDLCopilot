@@ -50,6 +50,7 @@ function docNow(kind) {
     const body = [el("h3", {}, isPlan ? "The plan" : "The spec")];
     const parts = sections(it.text);
     for (const sec of parts) {
+      if (it.meta.blocker && sec.title === "Blocked") continue; // shown first, with what to do about it
       if (/acceptance criteria/i.test(sec.title)) {
         const parts = blocks(sec.text);
         const total = parts.filter((c) => c.id).length;
@@ -99,7 +100,23 @@ function docNow(kind) {
       if (check && !check.meta.approved && !check.meta.passed) body.push(el("div", { className: "plancheck-findings" }, el("strong", {}, "Plan check: needs you"), md(check.text)));
     }
     if (!["pending", "checking"].includes(docState)) return { turn: "you", say, next, item: it, body: [...body, el("p", { className: "muted" }, "Waiting for the plan check")] };
-    const note = el("textarea", { placeholder: "Feedback (required to send back, optional note when approving)", ariaLabel: `${isPlan ? "Plan" : "Spec"} feedback` });
+    const blocker = isPlan ? (it.meta.blocker ?? "") : "";
+    // Moving the ticket to another branch: the answer to a blocked plan, and tucked away otherwise.
+    const branch = el("input", { className: "cmd", placeholder: "Branch name, e.g. feature/kotlin", ariaLabel: "Branch to start from" });
+    const move = el("button", { type: "button", className: blocker ? "primary" : "" }, "Start from this branch");
+    move.onclick = () => {
+      if (!branch.value.trim()) {
+        branch.setCustomValidity("Name the branch");
+        return branch.reportValidity();
+      }
+      api("POST", `/api/tickets/${it.ticketId}/base`, { branch: branch.value.trim() }).catch(report);
+    };
+    branch.oninput = () => branch.setCustomValidity("");
+    const where = `Starts from ${t.baseBranch ?? "your checkout's branch"}. The ${kind} is written again on the branch you name.`;
+    const mover = el("div", { className: "move-base" }, el("p", { className: "muted" }, where), branch, move);
+    if (blocker) body.unshift(el("section", { className: "blocked" }, el("h3", {}, "Blocked: this plan can't be built as it is"), md(blocker), el("p", {}, "Start the ticket from the branch that has the code, or send the plan back with an answer."), mover));
+    else body.push(el("details", { className: "move-base-fold" }, el("summary", {}, "Wrong branch? Start from another one"), mover));
+    const note = el("textarea", { placeholder: blocker ? "Your answer (sends the plan back to be written again)" : "Feedback (required to send back, optional note when approving)", ariaLabel: `${isPlan ? "Plan" : "Spec"} feedback` });
     const approve = el("button", { className: "primary", type: "button" }, isPlan ? "Approve and build" : "Approve and plan");
     const revise = el("button", { type: "button" }, "Send back");
     const send = (yes) => api("POST", `/api/tickets/${it.ticketId}/${kind}`, { approve: yes, feedback: note.value, ...(cmd && { checkCommand: cmd.value }) }).catch(report);
@@ -111,6 +128,8 @@ function docNow(kind) {
       note.reportValidity();
     };
     note.oninput = () => note.setCustomValidity("");
+    // A blocked plan can't be approved: the server refuses it too.
+    if (blocker) return { turn: "you", say: "unblock the plan", next: "then it is planned again", item: it, body, bar: el("div", { className: "actions" }, note, revise) };
     return { turn: "you", say, next, item: it, body, bar: el("div", { className: "actions" }, note, approve, revise) };
   };
 }

@@ -34,7 +34,10 @@ export const review = (s: ReviewSettings): FeatureFactory => (core) => {
     return { findings: arr(last.meta.findings), tests: arr(last.meta.tests) };
   }
 
-  /** The checks passed (or there are none): queue the reviewer on the change. Nothing changed: nothing to review. */
+  /**
+   * The checks passed (or there are none): queue the reviewer on the change. Nothing changed: nothing to review, and
+   * nothing to ship either, so it waits for you instead of passing as done (green checks on untouched code prove nothing).
+   */
   function start({ ticket, job, next }: StepContext): void | Promise<void> {
     let change: string;
     try {
@@ -43,7 +46,10 @@ export const review = (s: ReviewSettings): FeatureFactory => (core) => {
       addItem(ticket.id, { kind: "error", text: `Could not collect the change for review: ${err instanceof Error ? err.message : err}`, meta: {} });
       return void setStatus(ticket.id, "review_failed");
     }
-    if (!change.trim()) return next();
+    if (!change.trim()) {
+      addItem(ticket.id, { kind: "error", text: "The build changed no code, so there is nothing to review or ship. Tell the agent what to do next, or cancel the ticket if nothing needed to change.", meta: {} });
+      return void setStatus(ticket.id, "needs_decision");
+    }
     const round = job.counters.reviewRound ?? 0;
     const checkCommand = String(core.view(ticket).checkCommand ?? ""); // the plan's, if there was one
     // The spec and plan to judge against (gates'); without them, the request.

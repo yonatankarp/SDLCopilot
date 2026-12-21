@@ -68,22 +68,28 @@ export const gates = (): FeatureFactory => (core) => {
         // Each feature's part of the plan is shown with it (plan card, plan.md, plan check, build handoff); the raw value stays in meta.
         const rendered = outputs.map((o) => (o.key in out ? o.render(out[o.key]) : "").trim()).filter(Boolean);
         const planText = (typeof out.plan === "string" ? out.plan : msg.result).trim() || "(The agent returned no plan text.)";
-        const text = [planText, ...rendered].join("\n\n");
+        const blocker = typeof out.blocker === "string" ? out.blocker.trim() : "";
+        const text = [...(blocker ? [`## Blocked\n\n${blocker}`] : []), planText, ...rendered].join("\n\n");
         const extraMeta = Object.fromEntries(outputs.filter((o) => o.key in out).map((o) => [o.key, out[o.key]]));
         const checkCommand = typeof out.checkCommand === "string" ? out.checkCommand.trim() : "";
         // After an approved spec, a fresh reader checks the plan against it instead of you (step 09). Not a plan
         // you sent back: whether your feedback landed is yours to judge. No spec: the plan is all you agree to.
         const spec = approvedSpec(ticketId);
         const youSentBack = store.listItems(ticketId).some((i) => i.kind === "plan" && i.meta.state === "changes_requested" && !i.meta.auto);
-        const check = spec && !youSentBack;
+        const check = spec && !youSentBack && !blocker;
         const tasks = parseTasks(out.tasks);
-        addItem(ticketId, { kind: "plan", text, meta: { ...extraMeta, state: check ? "checking" : "pending", checkCommand, tasks, costUsd: meta.costUsd, turns: meta.turns, ...run.model } });
+        addItem(ticketId, { kind: "plan", text, meta: { ...extraMeta, state: check ? "checking" : "pending", checkCommand, tasks, blocker, costUsd: meta.costUsd, turns: meta.turns, ...run.model } });
+        // Blocked: nothing to check or build until you move the ticket or answer. Auto-approve stops here too.
+        if (blocker) return void setStatus(ticketId, "plan_review");
         if (!check && !run.ticket.autoApprove) return void setStatus(ticketId, "plan_review");
         if (!check) return void decide("plan", ticketId, true, "", undefined, { kind: "auto", text: "Auto-approved the plan: this ticket runs without you, and with no approved spec there is nothing to check it against." });
         enqueue(ticketId, planCheckPrompt(spec.text, spec.note, text, checkCommand, tasks, outputs), { phase: "plancheck", label: "plan check" });
       }
     };
   }
+
+  /** Why the newest plan says it can't be built from this branch; empty when it can. */
+  const blockerOf = (ticketId: string): string => String(store.listItems(ticketId).findLast((i) => i.kind === "plan")?.meta.blocker ?? "");
 
   /** The approved spec and the note you approved it with (the plan check holds the plan to both). */
   const approvedSpec = (ticketId: string): { text: string; note: string } | undefined => {
@@ -134,6 +140,7 @@ export const gates = (): FeatureFactory => (core) => {
     const t = store.getTicket(ticketId);
     // Waiting for a verdict; or approved without you on an auto-approve ticket, which never waits.
     if (t?.status !== `${kind}_review` && !(by && t?.autoApprove)) return false;
+    if (approve && kind === "plan" && blockerOf(ticketId)) return false; // a blocked plan is sent back or moved, never built
     if (!approve) {
       setDocState(ticketId, kind, "changes_requested", feedback);
       addItem(ticketId, { kind: "user", text: feedback, meta: {} });
@@ -172,7 +179,7 @@ export const gates = (): FeatureFactory => (core) => {
     },
     summary: (t) => {
       if (t.status === "plan_checking") return { phase: "Checking the plan" };
-      if (t.status === "plan_review") return { line: "the plan is ready", action: "Review plan" };
+      if (t.status === "plan_review") return blockerOf(t.id) ? { line: "the plan says it's blocked", action: "See why" } : { line: "the plan is ready", action: "Review plan" };
       if (t.status !== "spec_review") return undefined;
       const spec = core.store.listItems(t.id).filter((i) => i.kind === "spec").at(-1);
       const n = spec ? (spec.text.match(/^\s*(?:[-*]\s*)?\**AC\d+\b/gm) ?? []).length : 0;
@@ -192,7 +199,7 @@ export const gates = (): FeatureFactory => (core) => {
     session: (r) => (r.ticket.autoApprove ? (r.phase.name === "spec" || r.phase.name === "plan" ? { instructions: AUTO_NOTE } : undefined) : { instructions: EXPLAIN_NOTE }),
     // Requirements first unless you untick it (small fixes): then the plan.
     begin: (_ticket, { prompt, body }) => (body.specFirst !== false ? { phase: "spec", prompt: specPrompt(prompt) } : { phase: "plan", prompt: planPrompt(prompt, core.planOutputs()) }),
-    routes: approvalRoutes(core, decide),
+    routes: approvalRoutes(core, decide, blockerOf),
     on: {
       cancelling: (ticketId, s) => {
         if (s === "spec_review" || s === "plan_review" || s === "plan_checking") setDocState(ticketId, s === "spec_review" ? "spec" : "plan", "cancelled");

@@ -29,16 +29,8 @@ test("a renamed folder: the ticket list names it, and moving puts its tickets an
   store.db.close();
   fs.renameSync(old, renamed);
 
-  const free = net.createServer().listen(0, "127.0.0.1");
-  await once(free, "listening");
-  env.PORT = String((free.address() as net.AddressInfo).port);
-  await new Promise((done) => free.close(done));
-  const log = console.log;
-  console.log = () => {};
-  const { server, token } = await startServer({ env, query: (() => (async function* () {})()) as unknown as QueryFn, gh: async () => "", runCheck: async () => ({ exitCode: 0, output: "", timedOut: false, durationMs: 0 }) }).finally(() => (console.log = log));
+  const { server, call } = await serve(env);
   try {
-    const call = (method: string, url: string, body?: unknown) =>
-      fetch(`http://127.0.0.1:${env.PORT}${url}`, { method, headers: { "X-SDLCopilot-Token": token!, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
     assert.deepEqual((await (await call("GET", "/api/tickets")).json()).missingRepos, [old]);
     // A folder that is still there is not moved: that would take tickets off a repo that exists.
     assert.equal((await call("POST", "/api/repos/moved", { from: renamed, to: renamed })).status, 409);
@@ -48,6 +40,75 @@ test("a renamed folder: the ticket list names it, and moving puts its tickets an
     assert.deepEqual(after.missingRepos, []);
     assert.equal(after.tickets[0].repo, renamed);
     assert.equal(path.resolve(git(wt.worktree, "rev-parse", "--git-common-dir")), path.join(renamed, ".git")); // the worktree works again
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});
+
+/** The real server on a free port, with a fake agent (`query`, default: one that says nothing), and a caller. */
+async function serve(env: Record<string, string>, query: QueryFn = (() => (async function* () {})()) as unknown as QueryFn) {
+  const free = net.createServer().listen(0, "127.0.0.1");
+  await once(free, "listening");
+  env.PORT = String((free.address() as net.AddressInfo).port);
+  await new Promise((done) => free.close(done));
+  const log = console.log;
+  console.log = () => {};
+  const { server, token } = await startServer({ env, query, gh: async () => "", runCheck: async () => ({ exitCode: 0, output: "", timedOut: false, durationMs: 0 }) }).finally(() => (console.log = log));
+  const call = (method: string, url: string, body?: unknown) =>
+    fetch(`http://127.0.0.1:${env.PORT}${url}`, { method, headers: { "X-SDLCopilot-Token": token!, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { server, call };
+}
+
+test("a ticket whose plan waits for you moves to another branch: its commits go along, and the plan is written again there", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "sdlcopilot-base-")));
+  const repo = path.join(dir, "repos", "game");
+  fs.mkdirSync(repo, { recursive: true });
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+  git(repo, "init", "-q", "-b", "main");
+  git(repo, "commit", "-q", "--allow-empty", "-m", "first");
+  git(repo, "checkout", "-q", "-b", "kotlin");
+  fs.writeFileSync(path.join(repo, "Story.kt"), "class Story\n");
+  git(repo, "add", "Story.kt");
+  git(repo, "commit", "-q", "-m", "kotlin");
+  git(repo, "checkout", "-q", "main");
+  const kotlin = git(repo, "rev-parse", "kotlin");
+  const env: Record<string, string> = { DATA_DIR: path.join(dir, "data"), REPO_ROOTS: path.join(dir, "repos"), PORT: "", PR_POLL_MIN: "60" };
+  fs.mkdirSync(env.DATA_DIR);
+  const store = openStore(path.join(env.DATA_DIR, "lab.db"));
+  const model = { tier: "strong", effort: "high", model: "m" };
+  const ticket = (id: string, status: string) => {
+    const wt = createWorktree(repo, path.join(dir, "worktrees"), id, `Ticket ${id}`);
+    store.createTicket({ id, repo, title: `Ticket ${id}`, prompt: "x", models: { plan: model, build: model }, status, phase: status === "plan_review" ? "plan" : "build", ...wt, sessionId: "s-1", costUsd: 0, priorCostUsd: 0, createdAt: Date.now() } as never);
+    store.saveItem({ id: `p-${id}`, ticketId: id, kind: "plan", text: "## Blocked\n\nNo Kotlin here.", meta: { state: "pending", blocker: "No Kotlin here." }, ts: 1 });
+    return wt;
+  };
+  const wt = ticket("t-1", "plan_review");
+  fs.mkdirSync(path.join(wt.worktree, "docs", "agentic"), { recursive: true });
+  fs.writeFileSync(path.join(wt.worktree, "docs", "agentic", "intent.md"), "# Intent\n");
+  git(wt.worktree, "add", "-A");
+  git(wt.worktree, "commit", "-q", "-m", "sdlcopilot: ticket created");
+  ticket("t-2", "done");
+  store.db.close();
+
+  const prompts: string[] = [];
+  const query = ((o: { prompt: string }) => (prompts.push(o.prompt), (async function* () {})())) as unknown as QueryFn;
+  const { server, call } = await serve(env, query);
+  try {
+    assert.equal((await call("POST", "/api/tickets/t-1/plan", { approve: true })).status, 409, "a blocked plan can't be approved");
+    assert.equal((await call("POST", "/api/tickets/t-1/base", { branch: "nope" })).status, 400, "a branch that isn't there");
+    assert.equal((await call("POST", "/api/tickets/t-2/base", { branch: "kotlin" })).status, 409, "built already: it stays where it is");
+    assert.equal((await call("POST", "/api/tickets/t-1/base", { branch: "kotlin" })).status, 202);
+
+    assert.equal(git(wt.worktree, "rev-parse", "HEAD~1"), kotlin, "the ticket's own commit now sits on kotlin");
+    assert.equal(git(wt.worktree, "log", "-1", "--format=%s"), "sdlcopilot: ticket created");
+    assert.ok(fs.existsSync(path.join(wt.worktree, "Story.kt")), "the code it needs is there");
+    const detail = await (await call("GET", "/api/tickets/t-1")).json();
+    assert.equal(detail.ticket.baseBranch, "kotlin", "its pull request targets kotlin");
+    assert.ok(detail.items.some((i: { kind: string; text: string }) => i.kind === "setup" && /start from kotlin/.test(i.text)));
+    assert.equal(detail.items.find((i: { kind: string }) => i.kind === "plan").meta.state, "changes_requested");
+    for (let i = 0; i < 50 && !prompts.length; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.match(prompts[0] ?? "", /now starts from kotlin[\s\S]*write the plan again/, "planned again, on the new branch");
   } finally {
     server.close();
     server.closeAllConnections();

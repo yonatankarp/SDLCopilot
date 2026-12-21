@@ -72,14 +72,18 @@ test("blocking findings go back to the build's session; a fix may change a test 
   assert.deepEqual(recorded, ["review failed"]);
 });
 
-test("a build that changed nothing isn't reviewed; a reviewer without a findings list stops the ticket for you", async () => {
-  const empty = setup(async function* () {
-    yield result(0.01);
-  }, "build", { review: { maxRounds: 2, diff: () => "" } });
-  const done = empty.statusIs("done");
-  empty.runner.enqueue("t-1", "build");
-  await done;
-  assert.equal(empty.calls.length, 1);
+test("a build that changed nothing isn't reviewed and waits for you, on auto-approve too; a reviewer without a findings list stops the ticket for you", async () => {
+  for (const autoApprove of [false, true]) {
+    const empty = setup(async function* () {
+      yield result(0.01);
+    }, "build", { checkCommand: "npm test", checks: [PASS], review: { maxRounds: 2, diff: () => "" }, autoApprove });
+    const waiting = empty.statusIs("needs_decision");
+    empty.runner.enqueue("t-1", "build");
+    await waiting;
+    assert.equal(empty.calls.length, 1, "no review");
+    assert.match(empty.store.listItems("t-1").at(-1)!.text, /changed no code, so there is nothing to review or ship/);
+    assert.ok(empty.runner.cancel("t-1"), "it rests: you can cancel it");
+  }
 
   const broken = setup(async function* (o) {
     yield isReview(o) ? msg({ type: "result", subtype: "success", result: "LGTM", total_cost_usd: 0.01, num_turns: 1, session_id: "s-r" }) : result(0.01);
