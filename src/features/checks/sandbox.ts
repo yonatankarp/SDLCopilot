@@ -288,7 +288,8 @@ export function buildToolEnv(checkHome: string, env: NodeJS.ProcessEnv): Record<
     GRADLE_USER_HOME: path.join(checkHome, ".gradle"),
     // Java takes user.home from the user database, not $HOME, and on macOS its temp folder from the OS, not $TMPDIR:
     // both in checkHome (the Kotlin compiler writes its .alive files to the temp folder).
-    JDK_JAVA_OPTIONS: `${env.JDK_JAVA_OPTIONS ?? ""} -Duser.home=${checkHome} -Djava.io.tmpdir=${path.join(checkHome, "tmp")}`.trim(),
+    // Headless too: a desktop UI test would otherwise open its windows on your screen while the lab works.
+    JDK_JAVA_OPTIONS: `${env.JDK_JAVA_OPTIONS ?? ""} -Duser.home=${checkHome} -Djava.io.tmpdir=${path.join(checkHome, "tmp")} -Djava.awt.headless=true`.trim(),
     // No shared Gradle or Kotlin daemon: one started in a ticket's sandbox can read only that ticket's worktree, so
     // another ticket's build in it fails ("does not contain a Gradle build"). Each run gets its own, in its sandbox.
     GRADLE_OPTS: `${env.GRADLE_OPTS ?? ""} -Dorg.gradle.daemon=false -Dorg.gradle.project.kotlin.compiler.execution.strategy=in-process`.trim(),
