@@ -7,6 +7,19 @@ export const $ = (id) => document.getElementById(id);
 /** A feature's own stylesheet: it brings it, the page doesn't list it. */
 export const stylesheet = (href) => document.head.append(el("link", { rel: "stylesheet", href }));
 
+/** An icon: SVG path data drawn as strokes in a 20×20 box; CSS sets its size, stroke width and colour. */
+export function icon(paths) {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  for (const [k, v] of Object.entries({ viewBox: "0 0 20 20", width: 18, height: 18, fill: "none", stroke: "currentColor", "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(k, String(v));
+  for (const d of paths) {
+    const p = document.createElementNS(NS, "path");
+    p.setAttribute("d", d);
+    svg.append(p);
+  }
+  return svg;
+}
+
 export function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
   for (const c of children) if (c != null) node.append(c instanceof Node ? c : String(c));

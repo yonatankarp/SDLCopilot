@@ -1,5 +1,5 @@
 import { api, el, money, report, stylesheet } from "../core/dom.js";
-import { activityNow, focusReply, registerItem, registerNow } from "../core/drawer.js";
+import { activityNow, registerItem, registerNow } from "../core/drawer.js";
 import { md } from "../core/markdown.js";
 import { state } from "../core/state.js";
 
@@ -28,9 +28,7 @@ registerNow("review_failed", (t) => {
     if (open.length) body.push(el("h3", {}, "Criteria not met"), el("ul", { className: "criteria-open" }, ...open.map((c) => el("li", {}, el("code", {}, c.id), ` ${c.evidence ?? c.status}`))));
     body.push(el("h3", {}, "Blocking findings"), md(it.text));
   }
-  const reply = el("button", { className: "primary", type: "button" }, "Reply");
-  reply.onclick = focusReply;
   const cancel = el("button", { className: "danger", type: "button" }, "Cancel");
   cancel.onclick = () => api("POST", `/api/tickets/${t.id}/cancel`).catch(report);
-  return { turn: "you", say: "the review failed", item: it, next: "reply to send the agent back", body, bar: el("div", { className: "actions" }, reply, cancel) };
+  return { turn: "you", say: "the review failed", item: it, next: "reply below to send the agent back", body, bar: el("div", { className: "actions" }, cancel) };
 });

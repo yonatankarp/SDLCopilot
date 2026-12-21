@@ -1,4 +1,4 @@
-import { renderBoard } from "./board.js";
+import { renderBoard, stepper, toneIcon } from "./board.js";
 import { $, api, duration, el, loadFailed, loading, money, report } from "./dom.js";
 import { keepDecisions } from "./keep.js";
 import { md } from "./markdown.js";
@@ -56,12 +56,6 @@ function show(id) {
 }
 $("tab-now").onclick = () => show("now");
 
-/** Shows the conversation and puts the cursor in the reply box. */
-export function focusReply() {
-  show("now");
-  $("followup").prompt.focus();
-}
-
 /** Opens a ticket, always on the conversation, scrolled to its end. `decision`: the cursor goes to what waits for you. */
 export async function select(id, { decision = false } = {}) {
   if (id !== state.selectedId) forgetDrafts();
@@ -90,8 +84,10 @@ export async function select(id, { decision = false } = {}) {
   open(id);
   requestAnimationFrame(() => {
     toEnd();
-    // Opened from the home screen's action button: put the cursor on the decision.
-    if (decision) ($("now-bar").querySelector("textarea, button, input") ?? $("now-body").querySelector("input, button, textarea"))?.focus({ preventScroll: true });
+    // Opened from the home screen's action button: put the cursor on the decision: the screen's main button, else the
+    // reply box (a failure is answered there), else the first control.
+    const reply = $("followup").hidden ? null : $("followup").prompt;
+    if (decision) ($("now-bar").querySelector("textarea, button.primary") ?? reply ?? $("now-bar").querySelector("button, input") ?? $("now-body").querySelector("input, button, textarea"))?.focus({ preventScroll: true });
   });
 }
 
@@ -189,10 +185,15 @@ function renderNow() {
     nowItem = now.item?.id ?? null;
     if (tab === "now") renderConversation();
   }
-  $("d-turn").replaceChildren(el("strong", { className: `turn ${now.turn}${status(t).tone === "danger" ? " failed" : ""}` }, `${now.turn === "you" ? "Your turn" : "Nothing for you"}: ${now.say}`));
+  // Whose turn, as a banner in its tone: red only for a failure, the accent for your turn otherwise, grey for the lab's.
+  const tone = now.turn === "lab" ? (status(t).tone === "active" ? "active" : "neutral") : status(t).tone === "danger" ? "danger" : "active";
+  $("d-turn").className = `turn-banner tone-${tone}`;
+  $("d-turn").replaceChildren(toneIcon(now.turn === "you" && tone === "active" ? "attention" : tone),
+    el("div", {}, el("strong", { className: `turn ${now.turn}` }, `${now.turn === "you" ? "Your turn" : "Nothing for you"}: ${now.say}`), ...(now.next ? [el("span", { className: "turn-next" }, now.next)] : [])));
   $("d-title").textContent = t.title;
-  const parts = [el("span", { title: t.repo }, repoName(t.repo)), ...heads.flatMap((h) => h(t)), ...(now.next ? [el("span", {}, now.next)] : [])];
+  const parts = [el("span", { className: "repo-tag", title: t.repo }, repoName(t.repo)), ...heads.flatMap((h) => h(t))];
   $("d-sub").replaceChildren(...parts.flatMap((p, i) => (i ? [" · ", p] : [p])));
+  $("d-steps").replaceChildren(stepper(t));
   if (!same) {
     // A screen that waits for you (a question, a spec or plan, an approval) keeps its nodes while its item is unchanged:
     // its step, what you chose or typed, and the focus survive the redraw.

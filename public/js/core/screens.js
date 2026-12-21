@@ -1,23 +1,10 @@
-import { $, el } from "./dom.js";
+import { $, el, icon } from "./dom.js";
 
 // The side menu: a link per screen (Tickets, Backlog, Report…), the current one marked. A screen is a section of
 // <main> shown alone under the header; its address is #id, so a reload or a bookmark lands on it. Features add
 // their screen with registerScreen; the first one registered is the home screen.
 
-const NS = "http://www.w3.org/2000/svg";
 const screens = [];
-
-/** paths: the icon's SVG path data, drawn as 1.6px strokes in a 20×20 box. */
-function icon(paths) {
-  const svg = document.createElementNS(NS, "svg");
-  for (const [k, v] of Object.entries({ viewBox: "0 0 20 20", width: 18, height: 18, fill: "none", stroke: "currentColor", "stroke-width": 1.6, "stroke-linecap": "round", "stroke-linejoin": "round", "aria-hidden": "true" })) svg.setAttribute(k, String(v));
-  for (const d of paths) {
-    const p = document.createElementNS(NS, "path");
-    p.setAttribute("d", d);
-    svg.append(p);
-  }
-  return svg;
-}
 
 /**
  * id: the address (#id). section: the element's id, if not id. count(repo): a number for the badge, or nothing, in
