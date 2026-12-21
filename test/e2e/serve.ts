@@ -197,7 +197,7 @@ if (realSdk) {
   delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
 }
 const { token } = await startServer({
-  env: { ...process.env, DATA_DIR: path.join(dir, "data"), REPO_ROOTS: path.join(dir, "repos"), PORT: process.env.E2E_PORT, PR_POLL_MIN: demo ? "0.05" : "60", MAX_PARALLEL: "3" },
+  env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(dir, "claude"), DATA_DIR: path.join(dir, "data"), REPO_ROOTS: path.join(dir, "repos"), PORT: process.env.E2E_PORT, PR_POLL_MIN: demo ? "0.05" : "60", MAX_PARALLEL: "3" },
   query: realSdk ? sdkQuery : query,
   gh: demo ? demoGh : gh,
   ...(!realSdk && { runCheck: async () => ({ exitCode: 0, output: "ok", timedOut: false, durationMs: 1 }) }),

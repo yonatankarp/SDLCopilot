@@ -28,6 +28,7 @@ import { gates } from "./features/gates/index.ts";
 import { autoStartSettings } from "./features/issues/auto.ts";
 import { issues } from "./features/issues/index.ts";
 import { report } from "./features/report/index.ts";
+import { claudeCode } from "./features/sessions/index.ts";
 import { readInstructions } from "./features/retro/instructions.ts";
 import { retro } from "./features/retro/index.ts";
 import { review } from "./features/review/index.ts";
@@ -258,6 +259,8 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
       issues({ gh, query, autoStart: { get enabled() { return autoStartSettings(env).enabled; }, get pollMin() { return autoStartSettings(env).pollMin; }, get maxParallel() { return Number(env.MAX_PARALLEL ?? 3); }, offered: () => listRepos(repos).map((r) => r.path), start: (b) => begin(b) }, allowed: (repo) => { try { return !!resolveRepo(repo, repos); } catch { return false; } } }),
       debug(),
       report(),
+      // The Claude Code sessions running on this machine, read-only (CLAUDE_CONFIG_DIR, as Claude Code reads it).
+      claudeCode({ dir: env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude") }),
     ],
   });
   // TIER_<PHASE> needs the phases, which exist once the lab does: a flag for a phase that isn't there, and every tier, are checked now.

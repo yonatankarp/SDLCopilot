@@ -1142,3 +1142,57 @@ test("settings: sections, search, a save, a refused value shown in place, and ba
   await page.getByRole("button", { name: "Use default" }).click();
   await expect(page.locator(".setting", { hasText: "ISSUE_POLL_MIN" })).toContainText("Default");
 });
+
+test("Claude Code: running sessions by what they need, each with its step; steps open on click; idle folded; SDK sessions hidden; axe passes", async ({ page }) => {
+  // serve.ts points CLAUDE_CONFIG_DIR here; this test's own pid is a live process.
+  const claude = path.join(dir, "claude");
+  const plan = (id: string, input: object) => JSON.stringify({ message: { content: [{ type: "tool_use", id, name: "mcp__ccd_turn__update_plan", input }] } }) + "\n";
+  const items = (...s: [string, string][]) => ({ items: s.map(([content, status]) => ({ content, status })) });
+  const add = (n: number, s: object, transcript = "") => {
+    fs.mkdirSync(path.join(claude, "sessions"), { recursive: true });
+    fs.mkdirSync(path.join(claude, "projects", "-p"), { recursive: true });
+    fs.writeFileSync(path.join(claude, "sessions", `${n}.json`), JSON.stringify({ pid: process.pid, statusUpdatedAt: Date.now() - 5 * 60_000, entrypoint: "claude-desktop", ...s }));
+    if (transcript) fs.writeFileSync(path.join(claude, "projects", "-p", `${(s as { sessionId: string }).sessionId}.jsonl`), transcript);
+  };
+  add(1, { sessionId: "w", name: "Release notes", cwd: "/u/the-stack", status: "waiting" }, plan("a", items(["Draft notes", "completed"], ["Ask which PRs", "in_progress"], ["Publish", "pending"])));
+  add(2, { sessionId: "b", name: "Orchestrator", cwd: "/u/re-roll/.claude/worktrees/x", status: "busy" }, plan("b", items(["Set up", "in_progress"], ["Run slice", "pending"])) + plan("c", { advance: true }));
+  add(3, { sessionId: "i", name: "Dashboard", cwd: "/u/scratch", status: "idle" });
+  add(4, { sessionId: "s", name: "A ticket's agent", cwd: "/data/wt", status: "busy", entrypoint: "sdk-ts" });
+  try {
+    await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
+    const cc = page.getByRole("region", { name: "Claude Code" });
+    await expect(cc.locator("h2")).toContainText("Claude Code3");
+    await expect(cc).toContainText("1 hidden: started through the Agent SDK");
+    await expect(cc).not.toContainText("A ticket's agent");
+    // After the live tickets, before the week's finished ones.
+    const order = await page.locator("#board > section").evaluateAll((ss) => ss.map((s) => s.getAttribute("aria-label")));
+    expect(order.indexOf("Claude Code")).toBeLessThan(order.indexOf("Done this week"));
+    expect(order.indexOf("Claude Code")).toBeGreaterThan(order.indexOf("Needs you"));
+    const group = (name: string) => cc.locator(".group", { has: page.locator("h3", { hasText: name }) });
+    await expect(group("Needs you")).toContainText("Release notes");
+    await expect(group("Needs you")).toContainText("the-stack");
+    await expect(group("Needs you")).toContainText("Step 2 of 3 · Ask which PRs");
+    await expect(group("Working")).toContainText("re-roll");
+    await expect(group("Working")).toContainText("Step 2 of 2 · Run slice");
+    await expect(group("Working").getByRole("list", { name: "1 of 2 steps done" })).toBeVisible();
+    // A row's steps open under it, and close again.
+    const title = cc.getByRole("button", { name: "Release notes" });
+    await expect(title).toHaveAttribute("aria-expanded", "false");
+    await title.click();
+    await expect(cc.locator(".cc-steps li")).toHaveText(["Draft notes", "Ask which PRs", "Publish"]);
+    await expect(cc.locator(".cc-steps li.in_progress")).toHaveText("Ask which PRs");
+    // Idle is one line until opened; a session with no task list says so.
+    const idle = cc.getByRole("button", { name: "1 idle" });
+    await expect(idle).toHaveAttribute("aria-expanded", "false");
+    await expect(cc).not.toContainText("Dashboard");
+    await idle.click();
+    await expect(group("idle")).toContainText(/Dashboard\s*scratch\s*No task list/);
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      const axe = await new AxeBuilder({ page }).include(".claude-code").withTags(["wcag2a", "wcag2aa"]).analyze();
+      expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
+    }
+  } finally {
+    fs.rmSync(claude, { recursive: true, force: true });
+  }
+});
