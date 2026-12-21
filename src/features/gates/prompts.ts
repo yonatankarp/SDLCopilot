@@ -59,6 +59,8 @@ export interface TaskItem {
 export interface PlanOutput {
   plan: string;
   checkCommand: string;
+  /** Why the plan can't be built from this branch as it is (wrong branch, access, a decision); empty when it can. */
+  blocker: string;
   tasks: TaskItem[];
 }
 /** The plan's output schema: the plan, check command and task list, plus each feature's own part (its key, required). */
@@ -68,6 +70,7 @@ export function planSchema(extra: { key: string; schema: Record<string, unknown>
     properties: {
       plan: { type: "string", description: "The plan, in Markdown" },
       checkCommand: { type: "string", description: "One shell command that proves the work, or an empty string" },
+      blocker: { type: "string", description: "Empty, or why the work can't be built from this branch as it is" },
       tasks: {
         type: "array",
         description: "The ordered task list: small items, each buildable in one run",
@@ -86,7 +89,7 @@ export function planSchema(extra: { key: string; schema: Record<string, unknown>
       },
       ...Object.fromEntries(extra.map((e) => [e.key, e.schema])),
     },
-    required: ["plan", "checkCommand", "tasks", ...extra.map((e) => e.key)],
+    required: ["plan", "checkCommand", "blocker", "tasks", ...extra.map((e) => e.key)],
     additionalProperties: false,
   };
 }
@@ -97,7 +100,7 @@ const CHECK_SHELL = process.platform === "win32" ? "cmd.exe" : "bash";
 export function planPrompt(task: string, extra: { instructions: string }[] = []): string {
   return `You are in the PLANNING phase. You can read the code but not change it, and a human reviews your plan before any code is written.
 
-Investigate what the task needs, then return three things as structured output: \`plan\`, \`checkCommand\` and \`tasks\`.
+Investigate what the task needs, then return four things as structured output: \`plan\`, \`checkCommand\`, \`blocker\` and \`tasks\`.
 
 The plan is the hand-off to the build, which may run on a smaller, cheaper model. Make every design decision here, so the builder only follows it: name the files, functions, types and test cases, and say how each one behaves. Leave nothing for the builder to choose.
 
@@ -118,6 +121,8 @@ Anything the reviewer should decide or watch out for. Write "None" if there are 
 \`checkCommand\` is one ${CHECK_SHELL} command, run from the repository root, that proves the work: this repo's own tests, lint or build, including tests your plan adds. Find it in the build files, README or CI config; the repo may use any language or build tool. After the build, the server runs it automatically, in a sandbox that reaches only the internet hosts the user allowed (often none), with an empty private HOME: assume it can't install or download anything that isn't already there. Use an empty string if there is nothing meaningful to run, and say so in the plan. Don't write one-off inline scripts as the check.
 
 \`tasks\` is the ordered task list: small items, each buildable in one run, each with its own \`checkCommand\` (one command, run the same way as the full check, that passes once that item is done). Each item has a number, a short title, what it changes (pointing at the plan's Changes) and the acceptance criteria it helps prove (\`criteria\`: AC1, AC2, ...; empty when there is no spec). Every acceptance criterion must be listed by some item. A small change gets one or two items.
+
+\`blocker\` is an empty string, unless the work can't be built from this branch as it is: the code the task changes isn't here (it lives on another branch), or it needs access or a decision only the person has. Then say why in one or two sentences, and name the branch to start from if you know it. The person can't approve a blocked plan: they move the ticket to another branch, or answer, and you plan again. Don't ask to be moved to another branch, and don't plan around a blocker with a "blocked" task.
 
 If the task is ambiguous, ask with AskUserQuestion before planning. Be concrete (names, not ideas) and short where the code makes the change obvious.
 ${extra.map((e) => `\n${e.instructions}\n`).join("")}

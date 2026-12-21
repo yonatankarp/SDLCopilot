@@ -132,8 +132,8 @@ export const result = (cost: number) => msg({ type: "result", subtype: "success"
 
 export const PLAN = "## Goal\nFix add.";
 
-export const planResult = (checkCommand: string, tasks: unknown[] = []) =>
-  msg({ type: "result", subtype: "success", result: "{json}", structured_output: { plan: PLAN, checkCommand, tasks }, total_cost_usd: 0.01, num_turns: 2, session_id: "s-1" });
+export const planResult = (checkCommand: string, tasks: unknown[] = [], blocker = "") =>
+  msg({ type: "result", subtype: "success", result: "{json}", structured_output: { plan: PLAN, checkCommand, blocker, tasks }, total_cost_usd: 0.01, num_turns: 2, session_id: "s-1" });
 
 export const SPEC = "## Problem\nadd() is wrong.\n\n## Acceptance criteria\nAC1: add(2, 3) is 5.";
 
