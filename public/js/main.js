@@ -16,6 +16,7 @@ import "./features/ship.js";
 import "./features/issues.js";
 import "./features/debug.js";
 import "./features/report.js";
+import "./features/claude-code.js";
 import "./core/settings.js";
 import { showScreen } from "./core/screens.js";
 
