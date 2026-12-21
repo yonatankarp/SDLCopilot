@@ -186,7 +186,10 @@ async function startNow(allowedDomains: string[], filesystem?: Filesystem): Prom
       windows: { srtWin: { path: VENDORED_SRT_WIN_EXE } }, // the helper shipped in the npm package
     },
     undefined,
-    true, // watch macOS's sandbox log, so denials can be named in the output
+    // No macOS sandbox-log watcher: its `log stream --predicate` makes diagnosticd filter every log message on the
+    // system, about a core even when idle. Its file denials aren't persisted, so they can't be read after a failure
+    // either. Network refusals, the ones blockedHosts reads, come from the proxy and are still named.
+    false,
   ).then(async () => (await SandboxManager.checkDependenciesAsync()).errors, (e: Error) => [e.message]);
   let errors = await init();
   // Windows: the first check after an install can create the sandbox account's profile and pass the runtime's
@@ -347,7 +350,7 @@ export async function runSandboxed(
   signal: AbortSignal,
 ): Promise<CheckResult> {
   const startedAt = Date.now();
-  const commandId = randomBytes(16).toString("base64url"); // names this run's denials in the sandbox log
+  const commandId = randomBytes(16).toString("base64url"); // names this run's proxy refusals in its output
   // The runtime returns its own env too: a copy of this whole process's environment, secrets included.
   // We use ours. The proxy settings it needs are part of the command line it builds.
   const { argv } = await SandboxManager.wrapWithSandboxArgv(command, undefined, policy, signal, cwd, { commandId });
