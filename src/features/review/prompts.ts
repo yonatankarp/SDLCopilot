@@ -6,6 +6,8 @@ export interface Handoff {
   plan: string;
   /** Your messages to the agent since the spec, oldest first. */
   decisions?: string[];
+  /** The linked GitHub issue as it is now (issues' issueNow), quoted; "" or absent without one. */
+  issue?: string;
 }
 
 
@@ -219,7 +221,7 @@ ${prev ? previousBlock(prev) : ""}
 <${source}>
 ${h.spec ?? h.request}
 </${source}>
-${decisionsBlock(h.decisions)}
+${decisionsBlock(h.decisions)}${h.issue ?? ""}
 <plan>
 ${h.plan}
 </plan>
