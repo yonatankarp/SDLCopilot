@@ -284,8 +284,9 @@ export function createLab(deps: LabDeps) {
           ...(skills.length && { skills, plugins: adds.flatMap((a) => a.plugins ?? []) }),
           // Bash in a sandbox: what it may do runs without asking; a command that leaves it still asks you.
           ...(sandbox && { sandbox }),
-          // The SDK's env replaces the process's whole environment, so ours goes on top of it.
-          ...(Object.keys(addedEnv).length && { env: { ...process.env, ...addedEnv } }),
+          // The SDK's env replaces the process's whole environment, so ours goes on top of it. No background tasks:
+          // the session ends with the agent's turn, so a backgrounded check never reports back and the run is lost.
+          env: { ...process.env, ...addedEnv, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" },
           permissionMode: "default",
           // No user/project settings: their allow-rules would be checked before canUseTool and skip our gate.
           settingSources: [],
