@@ -26,3 +26,8 @@
 
 ## Concurrency
 - When a shared resource (for example the check sandbox) can be reset at runtime, run start/reset one at a time behind a single in-flight promise. Clear the state key before awaiting the reset, and make a caller that arrives mid-reset wait for it. Count a user as busy before it awaits the start.
+
+
+## CI checks
+- A new CI job does not block merging (or Dependabot auto-merge) until it is in the `main` ruleset's required checks. No file in a diff can do that. Put the step under "Needs you" in the handoff, and do not write in code or comments that the check is required before it is.
+- After merge, confirm with `gh api repos/yonatankarp/SDLCopilot/rulesets/<id> --jq '.rules[]|select(.type=="required_status_checks")'`.
