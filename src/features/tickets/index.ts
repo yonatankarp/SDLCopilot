@@ -5,10 +5,10 @@ import { found, HttpError, or, readJson, reply, type Routes, text } from "../../
 import { ticketModels, type PhaseModels } from "../../core/models.ts";
 import type { Lab } from "../../core/runner.ts";
 import type { Ticket } from "../../core/store.ts";
-import { createWorktree } from "../../core/worktree.ts";
+import { baseCommit, createWorktree, moveBranch } from "../../core/worktree.ts";
 import { installCommand, installDeps } from "./deps.ts";
 import { loadForms, renderAnswers } from "./intent.ts";
-import { fetchClone, resolveRepo, startRef, type RepoSettings } from "./repos.ts";
+import { fetchClone, resolveRepo, startRef, ticketBaseRef, type RepoSettings } from "./repos.ts";
 
 export interface TicketDeps {
   lab: Lab;
@@ -164,6 +164,31 @@ export function tickets({ lab, repos, worktreeRoot }: TicketDeps): Routes {
           const prompt = text((await readJson(req)).prompt, "prompt", 20_000);
           lab.addItem(ticket.id, { kind: "user", text: prompt, meta: {} });
           lab.enqueue(ticket.id, prompt, { resume: true, byYou: true });
+          return reply(202, { ok: true });
+        },
+      },
+      {
+        // Start from another branch (the code the ticket needs lives there): only before the build, while the spec or
+        // plan waits for you. Its commits (the audit trail) move over, and the document is written again there.
+        method: "POST",
+        path: /^\/api\/tickets\/([\w-]+)\/base$/,
+        handle: async ({ req, params: [id] }) => {
+          const ticket = ticketOf(id);
+          const kind = ticket.status === "spec_review" ? "spec" : ticket.status === "plan_review" ? "plan" : null;
+          if (!kind) throw new HttpError(409, "Only a ticket whose spec or plan waits for you can move to another branch: after that, code is built on this one");
+          const branch = text((await readJson(req)).branch, "branch", 255);
+          const was = (lab.view(ticket).baseBranch as string | null | undefined) ?? null;
+          if (branch === was) throw new HttpError(409, `The ticket already starts from ${branch}`);
+          await or(502, () => fetchClone(ticket.repo, repos));
+          const start = await or(400, () => startRef(ticket.repo, repos, branch));
+          const from = baseCommit(ticket.repo, ticket.worktree, ticketBaseRef(ticket.repo, repos, was));
+          await or(409, () => moveBranch(ticket.worktree, from, start.ref));
+          // shortcut: node_modules stays the old base's; reinstall here if a moved ticket's checks fail on dependencies.
+          lab.core.feature<{ setBase: (id: string, branch: string | null) => void }>("ship")?.setBase(id, branch);
+          lab.addItem(id, { kind: "setup", text: `Moved the ticket to start from ${branch}${was ? ` (it started from ${was})` : ""}.`, meta: {} });
+          const gates = lab.core.feature<{ reviewSpec: (id: string, ok: boolean, fb: string) => boolean; reviewPlan: (id: string, ok: boolean, fb: string) => boolean }>("gates")!;
+          const feedback = `The ticket's branch now starts from ${branch}${was ? `, not ${was}` : ""}. Read the code again on this branch and write the ${kind} again.`;
+          (kind === "spec" ? gates.reviewSpec : gates.reviewPlan)(id, false, feedback);
           return reply(202, { ok: true });
         },
       },

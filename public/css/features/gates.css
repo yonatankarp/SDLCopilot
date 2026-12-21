@@ -7,3 +7,11 @@
 /* The plan check: passed (the build starts), or handed the plan to you. */
 .item.plancheck.pass { box-shadow: var(--shadow), inset 3px 0 0 var(--tone-success); }
 .item.plancheck.fail { box-shadow: var(--shadow), inset 3px 0 0 var(--accent); }
+
+/* A blocked plan: why, first, with the way out (another branch) right under it. */
+.blocked { padding: var(--space-3); border-radius: var(--r-md); box-shadow: var(--shadow), inset 3px 0 0 var(--tone-danger); background: var(--surface); }
+.blocked h3 { margin-top: 0; }
+.move-base { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; margin-top: var(--space-2); }
+.move-base p { flex-basis: 100%; margin: 0; }
+.move-base input.cmd { flex: 1; min-width: 200px; font-family: var(--mono); font-size: var(--text-sm); }
+.move-base-fold { margin-top: var(--space-3); }

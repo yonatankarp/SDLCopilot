@@ -13,6 +13,10 @@ After you create a ticket: first the spec, then the plan.
 1. **Spec:** what and why, with acceptance criteria. Read it, then **Approve and plan**, or write feedback and **Request changes**; the agent revises.
 2. **Plan:** how, plus the check command to run. After an approved spec, a **plan check** reads it first: one row per acceptance criterion, covered or not. All covered and nothing else wrong: the build starts without you. Otherwise the plan waits for you with the check's findings above it: **Approve and build**, or **Request changes** with feedback. A plan you sent back always comes back to you. The plan shows the list of CI steps the check can't run ("CI only"), and the plan check flags CI steps that are in neither the check command nor that list.
 
+**A blocked plan.** When the plan can't be built from the ticket's branch as it is (the code it changes lives on another branch, or it needs access or a decision only you have), the planner says so instead of planning around it. The plan skips the plan check and waits for you, on auto-approve too, with the reason first and no **Approve and build**: the lab refuses to build it. Either name the branch that has the code under **Start from this branch**, or answer in the feedback box and **Send back**. Both write the plan again.
+
+**Start from another branch.** While the spec or plan waits for you, nothing has been built yet, so the ticket can still move: open **Wrong branch? Start from another one** (it is the main action on a blocked plan) and name a branch. The ticket's commits so far (its audit trail) move onto that branch, its pull request will target it, and the spec or plan is written again there. After the build starts, the ticket stays on its branch. API: `POST /api/tickets/<id>/base` with `{"branch": "..."}`.
+
 Untick "Spec first" in the dialog to skip the spec and start at the plan; with no spec to check it against, the plan always waits for you.
 
 During the build the agent can't ask questions: it decides open details and lists them under "Decided without you" in the pull request.
@@ -29,7 +33,7 @@ Tick **Auto-approve** in the dialog to let one ticket run the whole pipeline wit
 
 - **Fix runs** (after failed checks or a review) are told nobody will read a "Needs you" section. If one writes one anyway, the ticket goes on: the checks and review run again, instead of stopping at "Decision needed".
 
-Failures still stop for you: checks still failing after the fix rounds, a failed review, the cost cap, a PR that needs you. [Instruction proposals](instruction-proposals.md) are tickets of their own and still wait for you. The ticket shows **Auto-approve** in its header, and the conversation says what was approved without you.
+Failures still stop for you: checks still failing after the fix rounds, a failed review, the cost cap, a PR that needs you, a blocked plan, a build that changed no code. [Instruction proposals](instruction-proposals.md) are tickets of their own and still wait for you. The ticket shows **Auto-approve** in its header, and the conversation says what was approved without you.
 
 ## Settings
 

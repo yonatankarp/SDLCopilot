@@ -191,7 +191,7 @@ test("spec first: spec → changes → approved spec → plan (same session) →
   runner.reviewSpec("t-1", true, "Keep it small.");
   await done;
   assert.match(prompts[2], /PLANNING phase[\s\S]*approved spec[\s\S]*Keep it small\./);
-  assert.deepEqual(Object.keys((calls[2].outputFormat as any).schema.properties), ["plan", "checkCommand", "tasks", "ciOnly"]);
+  assert.deepEqual(Object.keys((calls[2].outputFormat as any).schema.properties), ["plan", "checkCommand", "blocker", "tasks", "ciOnly"]);
   assert.equal(calls[2].resume, "s-1", "the planner sees the spec conversation");
   // The plan check: a fresh, read-only reader of the approved spec and the plan.
   assert.deepEqual(calls[3].tools, ["Read", "Glob", "Grep"]);
@@ -273,6 +273,41 @@ test("a plan you sent back comes back to you, not to the plan check", async () =
   assert.deepEqual(store.listItems("t-1").filter((i) => i.kind === "plan").map((p) => p.meta.state), ["changes_requested", "pending"]);
 });
 
+test("a blocked plan skips the plan check and waits for you, on auto-approve too; it can't be approved, only sent back", async () => {
+  const BLOCKER = "The Kotlin code isn't on this branch: it lives on claude/kotlin-dnd.";
+  for (const autoApprove of [false, true]) {
+    let runs = 0;
+    const { store, runner, prompts, statusIs } = setup(async function* () {
+      runs++;
+      if (runs === 1) yield specResult(SPEC);
+      else if (runs === 2) yield planResult("npm test", [], `  ${BLOCKER}  `);
+      else yield planResult("npm test");
+    }, "spec", { autoApprove });
+    let review: Promise<unknown> = statusIs(autoApprove ? "plan_review" : "spec_review");
+    runner.enqueue("t-1", "spec it");
+    await review;
+    if (!autoApprove) {
+      review = statusIs("plan_review");
+      runner.reviewSpec("t-1", true, "");
+      await review;
+    }
+    await new Promise((r) => setImmediate(r));
+    assert.equal(runs, 2, `no plan check and no build (autoApprove: ${autoApprove})`);
+    const plan = store.listItems("t-1").findLast((i) => i.kind === "plan")!;
+    assert.deepEqual([plan.meta.state, plan.meta.blocker], ["pending", BLOCKER]);
+    assert.ok(plan.text.startsWith(`## Blocked\n\n${BLOCKER}\n\n${PLAN}`), "plan.md and the card say why first");
+    assert.deepEqual(runner.view(store.getTicket("t-1")!).summary, { line: "the plan says it's blocked", action: "See why" });
+    assert.equal(runner.reviewPlan("t-1", true, ""), false, "a blocked plan is never built");
+    assert.equal(store.getTicket("t-1")!.status, "plan_review");
+    if (autoApprove) continue; // what comes after sending back is the same with or without it
+    review = statusIs("plan_review");
+    assert.ok(runner.reviewPlan("t-1", false, "It's on claude/kotlin-dnd now."), "sending it back plans again");
+    await review;
+    assert.match(prompts.at(-1)!, /It's on claude\/kotlin-dnd now\./);
+    assert.equal(store.listItems("t-1").findLast((i) => i.kind === "plan")!.meta.blocker, "", "the new plan isn't blocked");
+  }
+});
+
 test("spec_review summary counts the spec's acceptance criteria", () => {
   const store = openStore(":memory:");
   const lab = makeLab({ store });
@@ -301,8 +336,8 @@ test("plan schema and prompt include feature outputs", async () => {
   lab.enqueue("t-1", "plan it");
   for (let i = 0; i < 50 && !calls.length; i++) await new Promise((r) => setTimeout(r, 10));
   const schema = (calls[0].outputFormat as any).schema;
-  assert.deepEqual(Object.keys(schema.properties), ["plan", "checkCommand", "tasks", "ciOnly", "visual"]);
-  assert.deepEqual(schema.required, ["plan", "checkCommand", "tasks", "ciOnly", "visual"]);
+  assert.deepEqual(Object.keys(schema.properties), ["plan", "checkCommand", "blocker", "tasks", "ciOnly", "visual"]);
+  assert.deepEqual(schema.required, ["plan", "checkCommand", "blocker", "tasks", "ciOnly", "visual"]);
   const { planPrompt } = await import("../../../src/features/gates/prompts.ts");
   assert.ok(planPrompt("task", lab.core.planOutputs()).includes("VISUAL-INSTRUCTIONS"));
   assert.ok(!planPrompt("task").includes("VISUAL-INSTRUCTIONS"));
