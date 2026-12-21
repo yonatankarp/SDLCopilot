@@ -133,6 +133,41 @@ function docNow(kind) {
     return { turn: "you", say, next, item: it, body, bar: el("div", { className: "actions" }, note, approve, revise) };
   };
 }
+/** A spec that says the ticket is too big: the parts it proposes, which one this ticket keeps, and your two answers. */
+function splitNow(t) {
+  const it = state.items.findLast((i) => i.kind === "spec");
+  const split = it?.meta.split;
+  const say = "split the ticket, or keep it as one";
+  if (!split) return { turn: "you", say, next: "", body: [] };
+  const where = t.issue ? "new GitHub issues, linked to this one" : "new tickets in the lab";
+  const card = (p, kept) => el("li", { className: `split-part${kept ? " kept" : ""}` },
+    el("h4", {}, p.title), kept ? el("span", { className: "pill tone-success" }, "This ticket") : "", md(p.body || "(no description)"));
+  const kept = split.parts[split.keep];
+  const others = split.parts.filter((_, i) => i !== split.keep);
+  const made = split.made ?? [];
+  const body = [
+    el("section", { className: "split-why" }, el("h3", {}, "This ticket looks too big"), el("p", {}, split.reason || "The spec proposes doing it as separate pieces of work."),
+      el("p", { className: "muted" }, "Smaller tickets cost less and loop less in review. Each part can be built and merged on its own.")),
+    el("section", {}, el("h3", {}, "This ticket keeps"), el("p", { className: "muted" }, "The spec below is written for this part only."), el("ul", { className: "split-parts" }, card(kept, true))),
+    el("section", {}, el("h3", {}, `Split out: ${others.length} ${t.issue ? "issues" : "tickets"}`), el("p", { className: "muted" }, `Each becomes one of ${where}.${made.length ? ` ${made.length} already made: Split again makes the rest.` : ""}`),
+      el("ul", { className: "split-parts" }, ...others.map((p) => card(p, false)))),
+    el("details", { className: "split-spec" }, el("summary", {}, `The spec of the kept part: ${kept.title}`), md(it.text)),
+  ];
+  const yes = el("button", { className: "primary", type: "button" }, `Split into ${split.parts.length}`);
+  const no = el("button", { type: "button" }, "Keep as one");
+  const send = (answer, btn) => {
+    const label = btn.textContent;
+    yes.disabled = no.disabled = true;
+    btn.textContent = answer ? "Splitting…" : "Keeping…";
+    api("POST", `/api/tickets/${it.ticketId}/split`, { split: answer }).catch((e) => { yes.disabled = no.disabled = false; btn.textContent = label; report(e); });
+  };
+  yes.onclick = () => send(true, yes);
+  no.onclick = () => send(false, no);
+  const hint = el("p", { className: "muted" }, "Keep as one: the spec is written again for the whole request.");
+  return { turn: "you", say, next: "then the spec waits for you", item: it, body, bar: el("div", { className: "actions" }, yes, no, hint) };
+}
+registerNow("split_review", splitNow);
+
 registerNow(["spec_review", "plan_review"], (t) => docNow(t.status === "spec_review" ? "spec" : "plan")(t));
 
 // The document repeats the agent's last message: the conversation shows it once, as the document.

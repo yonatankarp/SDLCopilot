@@ -6,7 +6,8 @@ import { ciPlanOutput, renderCiOnly } from "../../../src/features/checks/ci.ts";
 import { planCheckPrompt } from "../../../src/features/gates/prompts.ts";
 import { EXPLAIN_NOTE, PLAN_TOOLS, renderDoc } from "../../../src/features/gates/index.ts";
 import { openStore, type Item, type Ticket } from "../../../src/core/store.ts";
-import { createTicket, makeLab, MODELS, PASS, setup, msg, result, PLAN, planCheck, planResult, SPEC, specResult, verdict } from "../../lab.ts";
+import { createTicket, makeLab, MODELS, PASS, setup, msg, result, PLAN, planCheck, planResult, SPEC, specResult, SPLIT, verdict } from "../../lab.ts";
+import { KEEP_AS_ONE } from "../../../src/features/gates/prompts.ts";
 
 test("plan phase: read-only tools, and the final message becomes a plan waiting for review", async () => {
   const { store, runner, calls, statusIs } = setup(async function* () {
@@ -178,7 +179,7 @@ test("spec first: spec → changes → approved spec → plan (same session) →
   await review;
   assert.ok(String(calls[0].systemPrompt).includes(EXPLAIN_NOTE), "you approve its calls: it says why before each");
   assert.deepEqual(calls[0].tools, PLAN_TOOLS, "the spec run is read-only");
-  assert.deepEqual(Object.keys((calls[0].outputFormat as any).schema.properties), ["spec"]);
+  assert.deepEqual(Object.keys((calls[0].outputFormat as any).schema.properties), ["spec", "split"]);
   assert.equal(runner.reviewPlan("t-1", true, ""), false, "no plan to approve yet");
 
   review = statusIs("spec_review");
@@ -246,6 +247,94 @@ test("cancelling a spec waiting for review", async () => {
   assert.equal(runner.cancel("t-1"), true);
   assert.equal(store.getTicket("t-1")!.status, "cancelled");
   assert.equal(store.listItems("t-1").find((i) => i.kind === "spec")!.meta.state, "cancelled");
+});
+
+// ---- a ticket too big for one: the spec proposes a split ----
+
+test("a proposed split stops the ticket for you, on auto-approve too; a split of fewer than two parts is no split", async () => {
+  for (const autoApprove of [false, true]) {
+    let runs = 0;
+    const { store, runner, calls, statusIs } = setup(async function* () {
+      runs++;
+      yield specResult(SPEC, SPLIT);
+    }, "spec", { autoApprove });
+    const review = statusIs("split_review");
+    runner.enqueue("t-1", "spec it");
+    await review;
+    await new Promise((r) => setImmediate(r));
+    assert.equal(runs, 1, `nothing runs until you answer (autoApprove: ${autoApprove})`);
+    assert.deepEqual(Object.keys((calls[0].outputFormat as any).schema.properties), ["spec", "split"]);
+    const spec = store.listItems("t-1").findLast((i) => i.kind === "spec")!;
+    assert.deepEqual(spec.meta.split, SPLIT);
+    assert.equal(spec.meta.state, "pending");
+    assert.deepEqual(runner.view(store.getTicket("t-1")!).summary, { line: "it looks too big: the spec proposes 3 tickets", action: "Review split" });
+    assert.equal(runner.reviewSpec("t-1", true, ""), false, "the spec can't be approved before the split is answered");
+  }
+  for (const split of [{ reason: "", keep: 0, parts: [] }, { reason: "x", keep: 0, parts: [SPLIT.parts[0]] }, undefined]) {
+    const { store, runner, statusIs } = setup(async function* () { yield specResult(SPEC, split); }, "spec");
+    const review = statusIs("spec_review");
+    runner.enqueue("t-1", "spec it");
+    await review;
+    assert.equal(store.listItems("t-1").findLast((i) => i.kind === "spec")!.meta.split, undefined, "no split proposed: the spec waits as usual");
+  }
+});
+
+test("Split with no GitHub issue: the other parts start as lab tickets, the ticket narrows to its part, and its spec waits for you", async () => {
+  let runs = 0;
+  const started: Record<string, unknown>[] = [];
+  const start = async (body: Record<string, unknown>) => {
+    started.push(body);
+    return { id: `t-new-${started.length}` } as Ticket;
+  };
+  const { store, runner, prompts, statusIs } = setup(async function* () {
+    runs++;
+    if (runs === 1) yield specResult(SPEC, SPLIT);
+    else yield planResult("npm test");
+  }, "spec", { start });
+  let review: Promise<unknown> = statusIs("split_review");
+  runner.enqueue("t-1", "spec it");
+  await review;
+  review = statusIs("spec_review");
+  assert.equal(await runner.reviewSplit("t-1", true), true);
+  await review;
+  assert.equal(runs, 1, "no new spec run: the spec was written for the kept part");
+  assert.deepEqual(started.map((b) => [b.repo, b.title, b.autoApprove]), [["/tmp/repo", "Bot --avoid-endings flag", false], ["/tmp/repo", "Store packing", false]]);
+  assert.match(String(started[0].prompt), /^The flag\.\n\nAC1: the bot avoids endings\.\n\n\(Split from ticket t-1: t\.\)$/);
+  const t = store.getTicket("t-1")!;
+  assert.equal(t.title, "Narration tool");
+  assert.match(t.prompt, /^The tool\.[\s\S]*- Bot --avoid-endings flag: ticket t-new-1\n- Store packing: ticket t-new-2[\s\S]*original request, for context only:\n\np$/);
+  const spec = store.listItems("t-1").findLast((i) => i.kind === "spec")!;
+  assert.equal(spec.meta.state, "pending");
+  assert.equal((spec.meta.split as any).decision, "split");
+  assert.equal(await runner.reviewSplit("t-1", true), false, "answered once");
+  review = statusIs("plan_review");
+  assert.ok(runner.reviewSpec("t-1", true, ""), "the ticket goes on");
+  await review;
+  assert.match(prompts[1], /PLANNING phase/);
+});
+
+test("Keep as one: the spec is written again for the whole request, and a split it proposes again is not asked twice", async () => {
+  let runs = 0;
+  const started: unknown[] = [];
+  const { store, runner, prompts, calls, statusIs } = setup(async function* () {
+    runs++;
+    yield specResult(SPEC, SPLIT);
+  }, "spec", { start: async (b) => (started.push(b), { id: "x" } as Ticket) });
+  let review: Promise<unknown> = statusIs("split_review");
+  runner.enqueue("t-1", "spec it");
+  await review;
+  review = statusIs("spec_review");
+  assert.equal(await runner.reviewSplit("t-1", false), true);
+  await review;
+  assert.equal(runs, 2);
+  assert.ok(prompts[1].includes(KEEP_AS_ONE));
+  assert.equal(calls[1].resume, "s-1");
+  const specs = store.listItems("t-1").filter((i) => i.kind === "spec");
+  assert.deepEqual(specs.map((s) => s.meta.state), ["changes_requested", "pending"]);
+  assert.equal((specs[0].meta.split as any).decision, "keep");
+  assert.equal(specs[1].meta.split, undefined);
+  assert.equal(store.getTicket("t-1")!.title, "t", "the ticket is unchanged");
+  assert.deepEqual(started, [], "no tickets started");
 });
 
 // ---- review (step 04) ----

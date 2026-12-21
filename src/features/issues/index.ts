@@ -330,6 +330,19 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
         store.db.prepare("UPDATE ticket_issues SET pr = 1 WHERE ticket_id = ?").run(t.id);
       },
       pollReady,
+      /** A part split off the ticket (the gates feature's split): a new issue that links back; null when the ticket has no issue. */
+      splitOff: async (t: Ticket, part: { title: string; body: string }): Promise<{ ref: string; url: string } | null> => {
+        const l = linkOf(t.id);
+        if (!l) return null;
+        const body = `${part.body}\n\n---\nSplit from ${l.repo}#${l.number} (${l.url}) by ${PRODUCT_NAME}: that issue was too big for one ticket.`;
+        const url = (await gh(["issue", "create", "-R", l.repo, "--title", part.title, "--body", body], t.repo)).trim().split("\n").at(-1)!;
+        return { ref: `${l.repo}#${url.split("/").at(-1)}`, url };
+      },
+      /** The ticket's issue hears what it was split into. */
+      splitDone: async (t: Ticket, kept: string, made: { title: string; ref: string }[]): Promise<void> => {
+        const l = linkOf(t.id);
+        if (l) await comment(t, l, `This issue was too big for one ticket, so it was split. Ticket \`${t.id}\` keeps: ${kept}.\n\nThe other parts are new issues:\n${made.map((m) => `- ${m.ref}: ${m.title}`).join("\n")}`);
+      },
       /** For the code and security reviews: the linked issue's state, labels and latest comments; "" when there is none. */
       issueNow: async (ticketId: string): Promise<string> => {
         const l = linkOf(ticketId);

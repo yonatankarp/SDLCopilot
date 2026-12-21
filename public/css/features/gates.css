@@ -15,3 +15,12 @@
 .move-base p { flex-basis: 100%; margin: 0; }
 .move-base input.cmd { flex: 1; min-width: 200px; font-family: var(--mono); font-size: var(--text-sm); }
 .move-base-fold { margin-top: var(--space-3); }
+
+/* A proposed split: why, the part this ticket keeps (ringed), then the parts split out. */
+.split-why { padding: var(--space-3); border-radius: var(--r-md); box-shadow: var(--shadow), inset 3px 0 0 var(--accent); background: var(--surface); }
+.split-why h3 { margin-top: 0; }
+.split-parts { list-style: none; padding: 0; margin: var(--space-2) 0 0; display: grid; gap: var(--space-2); }
+.split-part { padding: var(--space-3); border-radius: var(--r-md); background: var(--surface); box-shadow: var(--shadow); }
+.split-part h4 { display: inline; margin: 0 var(--space-2) 0 0; }
+.split-part.kept { box-shadow: var(--shadow), inset 3px 0 0 var(--tone-success); }
+.split-spec { margin-top: var(--space-3); }

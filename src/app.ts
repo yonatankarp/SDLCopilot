@@ -216,7 +216,7 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
     features: [
       // The repo's CLAUDE.md and skills, read at the commit the ticket started from.
       context({ baseOf: (t) => baseCommit(t.repo, t.worktree, baseOf(t)), dir: path.join(dataDir, "context") }),
-      gates(),
+      gates({ start: (b) => begin(b) }),
       checks({
         get allowedDomains() { return allowedDomains(); },
         // Fails closed: no sandbox for this OS (or its dependencies missing) and the server doesn't start.

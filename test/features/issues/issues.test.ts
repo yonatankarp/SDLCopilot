@@ -13,7 +13,7 @@ import { getIssue, renderIssue, type Issue } from "../../../src/features/issues/
 import { autoInFlight, autoStartSettings } from "../../../src/features/issues/auto.ts";
 import { issues, labelFor } from "../../../src/features/issues/index.ts";
 import { CORE_STATUSES, status } from "../../../src/core/statuses.ts";
-import { createTicket, makeLab, MODELS } from "../../lab.ts";
+import { createTicket, makeLab, MODELS, specResult, SPEC, SPLIT } from "../../lab.ts";
 
 const issue = (comments: Issue["comments"] = []): Issue => ({
   number: 12, title: "Search is slow", url: "https://github.com/octo/repo/issues/12", author: "ana", labels: [], body: "Search takes 5s.\n", comments,
@@ -488,4 +488,63 @@ test("polls spend nothing", async () => {
   await r.poll();
   await r.poll();
   assert.equal(r.store.spentSince(0), before);
+});
+
+test("Split on a ticket from an issue: a new issue per other part, linked back; the issue lists them; the ticket narrows to its part", async () => {
+  const store = openStore(":memory:");
+  const events = new EventEmitter();
+  const calls: string[][] = [];
+  let n = 40;
+  const gh: Gh = async (args) => {
+    calls.push(args);
+    return args[0] === "issue" && args[1] === "create" ? `Creating issue\nhttps://github.com/octo/demo/issues/${++n}\n` : "";
+  };
+  const start = mock.fn(async () => { throw new Error("a ticket with an issue makes issues, not tickets"); });
+  const lab = makeLab({ store, events, start, query: () => (async function* () { yield specResult(SPEC, SPLIT); })(), more: [issues({ gh, allowed: () => true })] });
+  createTicket(store, { id: "t-1", repo: "/tmp/repo", title: "Bot, narration and packing", prompt: "Resolve GitHub issue octo/demo#12", models: MODELS, status: "queued", phase: "spec", branch: "agent/t-1", worktree: "/tmp/wt", sessionId: null, costUsd: 0, priorCostUsd: 0, createdAt: 0, autoApprove: false } as any);
+  store.db.prepare("INSERT INTO ticket_issues (ticket_id, repo, number, url) VALUES ('t-1', 'octo/demo', 12, 'https://github.com/octo/demo/issues/12')").run();
+  const statusIs = (s: string) => new Promise<void>((r) => events.on("ticket", (t: { status: string }) => t.status === s && r()));
+  let wait = statusIs("split_review");
+  lab.enqueue("t-1", "spec it");
+  await wait;
+  wait = statusIs("spec_review");
+  assert.equal(await lab.reviewSplit("t-1", true), true);
+  await wait;
+  await flush();
+
+  const created = calls.filter((c) => c[0] === "issue" && c[1] === "create");
+  assert.deepEqual(created.map((c) => [c[3], c[5]]), [["octo/demo", "Bot --avoid-endings flag"], ["octo/demo", "Store packing"]]);
+  assert.match(created[0][7], /^The flag\.\n\nAC1: the bot avoids endings\.\n\n---\nSplit from octo\/demo#12 \(https:\/\/github.com\/octo\/demo\/issues\/12\)/);
+  const comment = calls.find((c) => c[0] === "issue" && c[1] === "comment" && c[2] === "12")!;
+  assert.match(comment[6], /Ticket `t-1` keeps: Narration tool\.[\s\S]*- octo\/demo#41: Bot --avoid-endings flag\n- octo\/demo#42: Store packing$/);
+  assert.equal(start.mock.callCount(), 0);
+  const t = store.getTicket("t-1")!;
+  assert.equal(t.title, "Narration tool");
+  assert.match(t.prompt, /^The tool\.[\s\S]*- Bot --avoid-endings flag: https:\/\/github.com\/octo\/demo\/issues\/41\n[\s\S]*Resolve GitHub issue octo\/demo#12$/);
+  assert.deepEqual((store.listItems("t-1").findLast((i) => i.kind === "spec")!.meta.split as any).made.map((m: any) => m.ref), ["octo/demo#41", "octo/demo#42"]);
+});
+
+test("a split whose second issue fails stays waiting; Split again makes only the missing one", async () => {
+  const store = openStore(":memory:");
+  const events = new EventEmitter();
+  const titles: string[] = [];
+  let fail = true;
+  const gh: Gh = async (args) => {
+    if (args[0] !== "issue" || args[1] !== "create") return "";
+    if (args[5] === "Store packing" && fail) throw Object.assign(new Error("no"), { stderr: "HTTP 502" });
+    titles.push(args[5]);
+    return `https://github.com/octo/demo/issues/${40 + titles.length}`;
+  };
+  const lab = makeLab({ store, events, query: () => (async function* () { yield specResult(SPEC, SPLIT); })(), more: [issues({ gh, allowed: () => true })] });
+  createTicket(store, { id: "t-1", repo: "/tmp/repo", title: "t", prompt: "p", models: MODELS, status: "queued", phase: "spec", branch: "agent/t-1", worktree: "/tmp/wt", sessionId: null, costUsd: 0, priorCostUsd: 0, createdAt: 0, autoApprove: false } as any);
+  store.db.prepare("INSERT INTO ticket_issues (ticket_id, repo, number, url) VALUES ('t-1', 'octo/demo', 12, 'u')").run();
+  const wait = new Promise<void>((r) => events.on("ticket", (t: { status: string }) => t.status === "split_review" && r()));
+  lab.enqueue("t-1", "spec it");
+  await wait;
+  await assert.rejects(lab.reviewSplit("t-1", true), /no/);
+  assert.equal(store.getTicket("t-1")!.status, "split_review");
+  assert.match(store.listItems("t-1").findLast((i) => i.kind === "error")!.text, /Could not split the ticket: HTTP 502/);
+  fail = false;
+  assert.equal(await lab.reviewSplit("t-1", true), true);
+  assert.deepEqual(titles, ["Bot --avoid-endings flag", "Store packing"], "the first issue isn't made twice");
 });

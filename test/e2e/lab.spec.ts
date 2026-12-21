@@ -1085,6 +1085,21 @@ test("a blocked plan: why comes first, there is no Approve, and Start from this 
   expect((await new AxeBuilder({ page }).include("#drawer").analyze()).violations).toEqual([]);
 });
 
+test("a proposed split: why, the part this ticket keeps, the parts split out; Split is the main action; axe passes", async ({ page }) => {
+  await open(page, "Seed split proposed");
+  await expect(page.locator("#d-turn")).toContainText("Your turn: split the ticket, or keep it as one");
+  const body = page.locator("#now-body");
+  await expect(body.getByRole("heading", { name: "This ticket looks too big" })).toBeVisible();
+  await expect(body).toContainText("24 acceptance criteria");
+  await expect(body.locator(".split-part.kept h4")).toHaveText("Narration tool");
+  await expect(body.getByRole("heading", { name: "Split out: 2 tickets" })).toBeVisible();
+  await expect(body.locator(".split-part:not(.kept) h4")).toHaveText(["Bot --avoid-endings flag", "Store packing"]);
+  await expect(page.getByRole("button", { name: "Split into 3" })).toHaveClass(/primary/);
+  await expect(page.getByRole("button", { name: "Keep as one" })).toBeVisible();
+  await page.locator("#drawer").screenshot({ path: test.info().outputPath("split.png") });
+  expect((await new AxeBuilder({ page }).include("#drawer").analyze()).violations).toEqual([]);
+});
+
 test("failed and interrupted say what happened, with the cost line and a reply box", async ({ page }) => {
   await open(page, "Seed failed");
   await expect(page.locator("#d-turn")).toContainText("it failed");
