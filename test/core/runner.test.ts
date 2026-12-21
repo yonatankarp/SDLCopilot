@@ -29,6 +29,7 @@ test("Bash waits for approval, then the run completes and is stored", async () =
   assert.equal(calls[0].allowedTools, undefined, "nothing may skip canUseTool");
   assert.equal(calls[0].strictMcpConfig, true, "no MCP servers from the account or settings");
   assert.deepEqual(calls[0].mcpServers, {});
+  assert.equal(calls[0].env?.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS, "1", "no background tasks: the session ends with the turn");
 
   const req = await request;
   await needs;

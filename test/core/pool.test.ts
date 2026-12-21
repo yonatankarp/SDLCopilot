@@ -145,7 +145,7 @@ test("the agent's Bash: sandboxed in the build, test files read-only in a fix ru
   lab.enqueue("t-1", "plan", { phase: "plan" });
   await s;
   assert.equal(calls[2].sandbox, undefined, "the plan has no Bash");
-  assert.equal(calls[2].env, undefined, "nor the build tools' env");
+  assert.equal(calls[2].env?.GRADLE_USER_HOME, process.env.GRADLE_USER_HOME, "nor the build tools' env");
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
