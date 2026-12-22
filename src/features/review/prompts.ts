@@ -40,6 +40,8 @@ export interface FollowedUp {
 export interface Previous {
   findings: Finding[];
   tests: Row[];
+  /** The commit that review read, when known. */
+  head?: string;
 }
 /** One acceptance criterion of the spec, or one test the plan names, as the reviewer found it in the change. */
 export interface Row {
@@ -177,6 +179,12 @@ export function followUp(prev: Finding[], ups: FollowUp[] | undefined, rows: Row
   return { carried, previous };
 }
 
+/** No progress: every blocking finding was already blocking in the review before, and the fix in between fixed none of those. */
+export function stuck(blocking: Finding[], previous: FollowedUp[]): boolean {
+  const before = previous.filter((p) => p.was === "blocking");
+  return blocking.length > 0 && before.length > 0 && !before.some((p) => p.status === "fixed" || p.status === "no longer applies") && blocking.every((f) => before.some((p) => p.title === f.title));
+}
+
 /** The reviewer's output with the rules applied: rows, follow-ups and severities that carry from round to round. */
 export function judge(spec: string | undefined, out: ReviewOutput, prev?: Previous): ReviewOutput {
   const criteria = out.criteria ?? [];
@@ -198,7 +206,7 @@ export function judge(spec: string | undefined, out: ReviewOutput, prev?: Previo
  * The reviewer starts fresh, like the build: the documents and the diff, nothing from the conversations that
  * produced them. A reviewer who watched the build would share its blind spots.
  */
-export function reviewPrompt(h: Handoff, diff: string, checkCommand: string, prev?: Previous, visual = ""): string {
+export function reviewPrompt(h: Handoff, diff: string, checkCommand: string, prev?: Previous, visual = "", since = ""): string {
   const source = h.spec ? "spec" : "request";
   const checks = checkCommand ? `The agreed checks (\`${checkCommand}\`) pass.` : "No automatic checks were agreed for this ticket.";
   return `You are reviewing a change before it counts as done. You did not write it. Compare it with the ${source} and the plan below, read the surrounding code where you need to, and report findings. You can't change anything.
@@ -217,7 +225,7 @@ ${visual}
 
 Look at the screenshots. A broken layout, a change that doesn't show, or a mismatch with the spec is a blocking finding naming the view, the scheme and the image.
 ` : ""}
-${prev ? previousBlock(prev) : ""}
+${prev ? previousBlock(prev) : ""}${since ? sinceBlock(since) : ""}
 <${source}>
 ${h.spec ?? h.request}
 </${source}>
@@ -245,6 +253,17 @@ This is a later round. The previous round's reviewer, in a session you don't hav
 ${list}
 </previous-findings>
 ${tests}`;
+}
+
+/** A later cycle: only these parts changed since the last review, which already read the rest. */
+function sinceBlock(since: string): string {
+  return `
+The last review already read this change. Since then, only the diff below changed (a follow-up, a CI fix or a merge). Review that part. In the rest, report a new finding only if it blocks: suggestions on code the last review read are not wanted again. The whole change is further down, for context.
+
+<changed-since-last-review>
+${since}
+</changed-since-last-review>
+`;
 }
 
 /** The blocking findings, sent back to the build's session. */

@@ -58,6 +58,21 @@ test("decide: anything under .git asks, because it controls what git runs", () =
   assert.equal(decide("Write", { file_path: "src/.gitignore" }, wt), "allow");
 });
 
+test("decide: reads of the ticket's repo that show no secret run (Glob anywhere, .git but its config); its other files, edits and git's config ask (ticket da21)", () => {
+  const repo = path.join(root, "repo");
+  fs.mkdirSync(path.join(repo, ".git", "worktrees", "t-1", "logs"), { recursive: true });
+  const git = (...p: string[]) => path.join(repo, ".git", ...p);
+  assert.equal(decide("Glob", { path: repo, pattern: "**/*.kt" }, wt, undefined, repo), "allow");
+  assert.equal(decide("Read", { file_path: git("worktrees", "t-1", "logs", "HEAD") }, wt, undefined, repo), "allow");
+  assert.equal(decide("Grep", { path: git("packed-refs"), pattern: "main" }, wt, undefined, repo), "allow");
+  assert.equal(decide("Read", { file_path: git("config") }, wt, undefined, repo), "ask", "a remote URL can hold a token");
+  assert.equal(decide("Read", { file_path: git("worktrees", "t-1", "config.worktree") }, wt, undefined, repo), "ask");
+  assert.equal(decide("Read", { file_path: path.join(repo, ".env") }, wt, undefined, repo), "ask", "the checkout's own files can be secrets");
+  assert.equal(decide("Grep", { path: repo, pattern: "x" }, wt, undefined, repo), "ask");
+  assert.equal(decide("Edit", { file_path: git("worktrees", "t-1", "logs", "HEAD") }, wt, undefined, repo), "ask");
+  assert.equal(decide("Glob", { path: repo }, wt), "ask", "without the repo, as before");
+});
+
 test("isSafeNetwork: fetch from origin, read the PR's CI; one command, nothing riding along", () => {
   for (const ok of [
     "git fetch origin", "git fetch --prune origin main",

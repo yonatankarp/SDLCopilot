@@ -3,7 +3,7 @@ import type { FeatureFactory, Run, StepContext } from "../../core/feature.ts";
 import { status } from "../../core/statuses.ts";
 import type { Item, Ticket } from "../../core/store.ts";
 import { when } from "../../core/markdown.ts";
-import { type Handoff, renderReview, REVIEW_SCHEMA, type ReviewOutput, reviewFixPrompt, reviewPrompt, judge, type Previous } from "./prompts.ts";
+import { type Handoff, renderReview, REVIEW_SCHEMA, type ReviewOutput, reviewFixPrompt, reviewPrompt, judge, type Previous, stuck } from "./prompts.ts";
 
 /** The reviewer reads code and nothing else: no Bash, no questions (it reports, the build fixes). */
 export const REVIEW_TOOLS = ["Read", "Glob", "Grep"];
@@ -12,6 +12,9 @@ export interface ReviewSettings {
   maxRounds: number;
   /** The ticket's change, without the audit trail. */
   diff: (ticket: Ticket) => string;
+  /** The worktree's commit now, and the change since an earlier one: a new cycle reads what changed since the last review. */
+  head?: (ticket: Ticket) => string;
+  diffSince?: (ticket: Ticket, commit: string) => string;
 }
 
 /**
@@ -21,17 +24,31 @@ export interface ReviewSettings {
 export const review = (s: ReviewSettings): FeatureFactory => (core) => {
   const { diff } = s;
   const { addItem, setStatus, enqueue, store } = core;
+  /** The commit each queued review reads (by ticket): its card keeps it, so the next cycle can read only what changed since. */
+  const reviewedAt = new Map<string, string | undefined>();
 
   /** Keep the security round count across the review's own counters. */
   const keep = (c: Record<string, number>): Record<string, number> => (c.securityRound !== undefined ? { securityRound: c.securityRound } : {});
 
-  /** The round just before, in this cycle: round 0 starts every cycle clean. */
+  /**
+   * The review before this one: the round just before in this cycle, or, starting a new cycle (a follow-up, a CI fix,
+   * a merge), the ticket's last review. A new cycle then follows up on its findings instead of reviewing from scratch.
+   */
   function previousReview(ticketId: string, round: number): Previous | undefined {
-    if (round === 0) return undefined;
     const last = store.listItems(ticketId).filter((i) => i.kind === "review").at(-1);
-    if (!last || Number(last.meta.round) !== round) return undefined;
+    if (!last || (round > 0 && Number(last.meta.round) !== round)) return undefined;
     const arr = (v: unknown) => (Array.isArray(v) ? v : []);
-    return { findings: arr(last.meta.findings), tests: arr(last.meta.tests) };
+    return { findings: arr(last.meta.findings), tests: arr(last.meta.tests), head: typeof last.meta.head === "string" ? last.meta.head : undefined };
+  }
+
+  /** What changed since the last review's commit ("" when unknown or nothing). */
+  function changedSince(ticket: Ticket, prev: Previous | undefined): string {
+    if (!prev?.head || !s.diffSince) return "";
+    try {
+      return s.diffSince(ticket, prev.head);
+    } catch {
+      return ""; // its commit is gone (a rebase): the whole change is reviewed, as before
+    }
   }
 
   /**
@@ -58,7 +75,10 @@ export const review = (s: ReviewSettings): FeatureFactory => (core) => {
     const issue = (await core.feature<{ issueNow?: (id: string) => Promise<string> }>("issues")?.issueNow?.(ticket.id)) ?? "";
     if (signal.aborted) return void setStatus(ticket.id, "cancelled");
     const visual = core.feature<{ forReview: (id: string) => string }>("visual")?.forReview(ticket.id) ?? "";
-    enqueue(ticket.id, reviewPrompt({ ...docs, issue }, change, checkCommand, previousReview(ticket.id, round), visual), { phase: "review", label: `review, round ${round + 1}`, counters: { ...keep(job.counters), reviewRound: round } });
+    const prev = previousReview(ticket.id, round);
+    const head = s.head?.(ticket);
+    enqueue(ticket.id, reviewPrompt({ ...docs, issue }, change, checkCommand, prev, visual, changedSince(ticket, prev)), { phase: "review", label: `review, round ${round + 1}`, counters: { ...keep(job.counters), reviewRound: round } });
+    reviewedAt.set(ticket.id, head);
   }
 
   /** The reviewer's verdict. Blocking findings go back to the build's session, until maxRounds; then it waits for you. */
@@ -73,13 +93,20 @@ export const review = (s: ReviewSettings): FeatureFactory => (core) => {
     }
     // The rows' gaps join the reviewer's own findings (09d); against the spec the review saw.
     const spec = core.feature<{ handoff: (id: string) => Handoff }>("gates")?.handoff(ticket.id).spec;
-    const result = judge(spec, out as ReviewOutput, previousReview(ticket.id, round));
+    const prev = previousReview(ticket.id, round);
+    const result = judge(spec, out as ReviewOutput, prev);
     const blocking = result.findings.filter((f) => f.severity === "blocking");
+    const head = reviewedAt.get(ticket.id);
     const security = out.security && typeof out.security.relevant === "boolean" ? { relevant: out.security.relevant, reason: String(out.security.reason ?? "") } : { relevant: false, reason: "" };
     const visual = core.feature<{ forReview: (id: string) => string }>("visual")?.forReview(ticket.id) ?? "";
-    addItem(ticket.id, { kind: "review", text: renderReview(result), meta: { ...meta, security, visual, round: round + 1, findings: result.findings, tests: result.tests, previous: result.previous, blocking: blocking.length, criteria: result.criteria } });
+    addItem(ticket.id, { kind: "review", text: renderReview(result), meta: { ...meta, security, visual, round: round + 1, head, findings: result.findings, tests: result.tests, previous: result.previous, blocking: blocking.length, criteria: result.criteria } });
     if (!blocking.length) return core.continueAfter("review", { ticket: store.getTicket(ticket.id)!, job, signal: run.signal });
     if (round >= s.maxRounds) return void setStatus(ticket.id, "review_failed");
+    // The last fix changed none of them: another fix run would send the same list back. Ask you instead.
+    if (prev && stuck(blocking, result.previous ?? [])) {
+      addItem(ticket.id, { kind: "error", text: `The review found the same blocking problems as the last one, so the lab stopped instead of sending them back again: ${blocking.map((f) => f.title).join("; ")}. Reply with what to do: a fix, or why a finding doesn't apply.`, meta: {} });
+      return void setStatus(ticket.id, "review_failed");
+    }
     enqueue(ticket.id, reviewFixPrompt(blocking), { resume: true, fix: true, label: `fix after review ${round + 1}`, counters: { ...keep(job.counters), reviewRound: round + 1 } });
   }
 

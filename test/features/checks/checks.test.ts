@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { renderVerification, treeOf } from "../../../src/features/checks/index.ts";
 import { ciCheckInstructions, ciInstructions, ciPlanOutput, parseCiOnly, renderCiOnly, type CiOnlyStep } from "../../../src/features/checks/ci.ts";
 import type { Item, Ticket } from "../../../src/core/store.ts";
-import { blockedHosts, type RunCheck } from "../../../src/features/checks/sandbox.ts";
+import { blockedHosts, cantStart, type RunCheck } from "../../../src/features/checks/sandbox.ts";
 import { openStore } from "../../../src/core/store.ts";
 import { createTicket, makeLab, MODELS, PASS, FAIL, setup, result } from "../../lab.ts";
 
@@ -395,6 +395,22 @@ test("a check the sandbox's proxy refused stops for you: no fix run, and the err
   const error = store.listItems("t-1").findLast((i) => i.kind === "error")!;
   assert.match(error.text, /blocked repo\.maven\.apache\.org, which isn't in VERIFY_ALLOWED_DOMAINS/);
   assert.deepEqual(error.meta.hosts, ["repo.maven.apache.org"]);
+});
+
+test("a check command that couldn't start stops for you: no fix run, and the error quotes the line (ticket a34c)", async () => {
+  const output = "Picked up JDK_JAVA_OPTIONS: x\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nDirectory '/w/kotlin' does not contain a Gradle build.\n\nBUILD FAILED in 754ms";
+  const { store, runner, calls, statusIs } = setup(async function* () {
+    yield result(0.01);
+  }, "build", { checkCommand: "cd kotlin && ./gradlew check", checks: [{ exitCode: 1, output, timedOut: false, durationMs: 754 }], maxFixRounds: 3 });
+  const waiting = statusIs("checks_failed");
+  runner.enqueue("t-1", "build", { resume: true });
+  await waiting;
+  assert.equal(calls.length, 1, "the build only: no fix run");
+  const error = store.listItems("t-1").findLast((i) => i.kind === "error")!;
+  assert.match(error.text, /couldn't start[\s\S]*"Directory '\/w\/kotlin' does not contain a Gradle build\."/);
+  for (const ok of ["sh: gradlew: command not found", "npm error Missing script: \"typecheck\"", "cd: kotlin: No such file or directory"]) assert.ok(cantStart(ok), ok);
+  assert.equal(cantStart("FAIL tests/a.test.ts > adds\nexpected 5, got -1"), null, "a test that ran and failed is the code's");
+  assert.equal(cantStart("<sandbox_violations>\nzsh: command not found\n</sandbox_violations>\nFAIL x"), null, "the sandbox's notes don't count");
 });
 
 // ---- CI: what the planner and plan check are told, and what verification.md lists ----

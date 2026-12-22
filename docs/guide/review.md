@@ -29,5 +29,6 @@ From round 2 on, the reviewer still starts a fresh session, but it is given the 
 - A planned test row from the previous round that is missing from this one blocks ("<id> wasn't checked").
 - A planned test is never a suggestion: while its row is not met, it blocks.
 - The review shows each previous finding with its follow-up and any reason.
-- A new cycle (after you follow up on a failed review) starts clean, with no previous findings.
+- If a fix changes none of the blocking findings (each one still open, none fixed), the lab stops at "Review failed" instead of sending the same list back again. Reply with a fix or say why a finding doesn't apply.
+- A new cycle (your follow-up, a CI fix, a merge of the base branch) picks up from the ticket's last review: the reviewer follows up on its findings, and gets what changed since that review alongside the whole change. Suggestions on code the last review already read aren't raised again.
 For a UI ticket the reviewer also looks at before/after images; see [Visual check](visual-check.md).

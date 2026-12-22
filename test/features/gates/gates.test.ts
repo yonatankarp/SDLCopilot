@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { ciPlanOutput, renderCiOnly } from "../../../src/features/checks/ci.ts";
-import { planCheckPrompt } from "../../../src/features/gates/prompts.ts";
+import { planCheckPrompt, specPrompt } from "../../../src/features/gates/prompts.ts";
 import { EXPLAIN_NOTE, PLAN_TOOLS, renderDoc } from "../../../src/features/gates/index.ts";
 import { openStore, type Item, type Ticket } from "../../../src/core/store.ts";
 import { createTicket, makeLab, MODELS, PASS, setup, msg, result, PLAN, planCheck, planResult, SPEC, specResult, SPLIT, verdict } from "../../lab.ts";
@@ -547,4 +547,12 @@ test("plan.md shows the CI-only list", () => {
   assert.match(md, /### CI only/);
   assert.match(md, /windows-latest/);
   assert.equal(ciPlanOutput("linux", []).render(CI_OUT), renderCiOnly(CI_OUT as never));
+});
+
+test("ticket 1a22, a34c: the spec never makes closing the issue a criterion, a request listing several things is a split, and the plan check flags a step that closes an issue", () => {
+  const spec = specPrompt("Fix it");
+  assert.match(spec, /never closing the linked issue \(the pull request's "Closes" line does that when it merges\)/);
+  assert.match(spec, /lists several things \("A, B and C"\) usually bundles several deliverables: propose a split/);
+  assert.doesNotMatch(spec, /When in doubt, keep it as one/);
+  assert.match(planCheckPrompt("spec", "", "plan", "full", []), /posting on or closing an issue/);
 });

@@ -21,20 +21,33 @@ const PATH_FIELD: Record<string, string> = {
 const SAFE_BASH = new Set(["git status", "git diff"]);
 
 /**
- * Policy: file tools inside the ticket's worktree run without asking.
+ * Policy: file tools inside the ticket's worktree run without asking, and so do two reads of the ticket's repo (`repo`):
+ * Glob anywhere in it (names only), and Read, Grep or Glob in its `.git` (the worktree's log, refs, commit message),
+ * except git's config files, where a remote URL can hold a token.
  * Everything else (Bash, questions, paths outside the worktree) waits for the human.
  */
-export function decide(tool: string, input: Record<string, unknown>, worktree: string, branch?: string): "allow" | "ask" {
+export function decide(tool: string, input: Record<string, unknown>, worktree: string, branch?: string, repo?: string): "allow" | "ask" {
   if (tool === "Bash") return SAFE_BASH.has(String(input.command).trim()) || isSafeNetwork(String(input.command), branch) ? "allow" : "ask";
   const field = PATH_FIELD[tool];
   if (!field) return "ask";
   const p = input[field];
   if (p === undefined && (tool === "Glob" || tool === "Grep")) return "allow"; // defaults to cwd, the worktree
   if (typeof p !== "string") return "ask";
+  if (repo && readsRepo(tool, p, repo)) return "allow";
   const rel = relativeInside(p, worktree);
   // git reads its config (hooks, fsmonitor, pager...) through `.git`: whoever writes there can make `git status` run anything.
   // Lowercase because macOS file systems are case-insensitive: `.GIT/config` is the same file.
   return rel !== null && !rel.split(path.sep).some((s) => s.toLowerCase() === ".git") ? "allow" : "ask";
+}
+
+/** A read-only tool reading the ticket's repo where that can't show a secret: names anywhere, or `.git` but its config. */
+function readsRepo(tool: string, p: string, repo: string): boolean {
+  if (!["Read", "Grep", "Glob"].includes(tool)) return false;
+  const rel = relativeInside(p, repo);
+  if (rel === null) return false;
+  if (tool === "Glob") return true;
+  const parts = rel.split(path.sep).map((x) => x.toLowerCase());
+  return parts[0] === ".git" && !parts.some((x) => x.startsWith("config"));
 }
 
 /**
@@ -154,11 +167,11 @@ export const LOOKUP_TIMEOUT_MS = 15_000;
 export async function decideWithLookup(
   tool: string,
   input: Record<string, unknown>,
-  ticket: { worktree: string; branch: string },
+  ticket: { worktree: string; branch: string; repo?: string },
   gh?: Gh,
   timeoutMs = LOOKUP_TIMEOUT_MS,
 ): Promise<"allow" | "ask"> {
-  if (decide(tool, input, ticket.worktree, ticket.branch) === "allow") return "allow";
+  if (decide(tool, input, ticket.worktree, ticket.branch, ticket.repo) === "allow") return "allow";
   if (tool !== "Bash" || !gh || !ticket.branch) return "ask";
   const target = parseRunView(String(input.command));
   if (!target) return "ask";
