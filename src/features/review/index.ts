@@ -47,7 +47,7 @@ export const review = (s: ReviewSettings): FeatureFactory => (core) => {
       return void setStatus(ticket.id, "review_failed");
     }
     if (!change.trim()) {
-      addItem(ticket.id, { kind: "error", text: "The build changed no code, so there is nothing to review or ship. Tell the agent what to do next, or cancel the ticket if nothing needed to change.", meta: {} });
+      addItem(ticket.id, { kind: "error", text: "The build changed no code, so there is nothing to review or ship. Tell the agent what to do next, or mark the ticket done if nothing needed to change.", meta: {} });
       return void setStatus(ticket.id, "needs_decision");
     }
     const round = job.counters.reviewRound ?? 0;

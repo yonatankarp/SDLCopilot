@@ -460,17 +460,25 @@ export function createLab(deps: LabDeps) {
     return true;
   }
 
+  /** A ticket waiting for you, closed without a run: cancelled, or done (nothing needed to change). */
+  function closeResting(ticketId: string, to: "cancelled" | "done"): boolean {
+    const status = store.getTicket(ticketId)?.status;
+    if (!status || !statuses[status]?.resting) return false;
+    held.delete(ticketId);
+    hook("cancelling", ticketId, status);
+    setStatus(ticketId, to);
+    milestone(ticketId, to);
+    hook("settled", ticketId, to);
+    return true;
+  }
+
+  /** Done as it is: a ticket waiting for you where nothing needs to change (the build changed no code). */
+  const markDone = (ticketId: string): boolean => closeResting(ticketId, "done");
+
   function cancel(ticketId: string): boolean {
     const status = store.getTicket(ticketId)?.status;
     // Resting states: nothing runs, so there's nothing to abort.
-    if (status && statuses[status]?.resting) {
-      held.delete(ticketId);
-      hook("cancelling", ticketId, status);
-      setStatus(ticketId, "cancelled");
-      milestone(ticketId, "cancelled");
-      hook("settled", ticketId, "cancelled");
-      return true;
-    }
+    if (closeResting(ticketId, "cancelled")) return true;
     if (active.has(ticketId)) {
       active.get(ticketId)!.abort.abort();
       return true;
@@ -501,6 +509,7 @@ export function createLab(deps: LabDeps) {
     enqueue,
     answer,
     cancel,
+    markDone,
     continueHeld,
     addItem,
     view,
