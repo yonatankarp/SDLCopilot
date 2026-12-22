@@ -1,10 +1,22 @@
 import { loadSpend, loadTickets, renderBoard } from "./board.js";
 import { $, TOKEN } from "./dom.js";
-import { renderHead, renderItems, select } from "./drawer.js";
+import { growLive, renderHead, renderItems, select } from "./drawer.js";
 import { notifyIfWaiting } from "./notify.js";
 import { state } from "./state.js";
 
 // Live updates over server-sent events: tickets, items, and streamed text.
+// A run sends many events a second (each streamed word is one): the open ticket is drawn at most once a frame, so
+// clicks and typing aren't held up behind redraws.
+let queued = false;
+function renderSoon() {
+  if (queued) return;
+  queued = true;
+  requestAnimationFrame(() => {
+    queued = false;
+    renderItems();
+  });
+}
+
 export function connect() {
   const es = new EventSource(`/api/events?token=${encodeURIComponent(TOKEN)}`);
   let reconnecting = false;
@@ -33,13 +45,13 @@ export function connect() {
     if (i >= 0) state.items[i] = it;
     else state.items.push(it);
     if (it.kind !== "user" && it.kind !== "request") state.live = null; // the completed block replaces the streamed text
-    renderItems();
+    renderSoon();
   });
   es.addEventListener("delta", (e) => {
     const d = JSON.parse(e.data);
     if (d.ticketId !== state.selectedId) return;
     if (!state.live || state.live.kind !== d.kind) state.live = { kind: d.kind, text: "" };
     state.live.text += d.text;
-    renderItems();
+    if (!queued && !growLive()) renderSoon(); // the streamed block grows in place; the first word draws it
   });
 }
