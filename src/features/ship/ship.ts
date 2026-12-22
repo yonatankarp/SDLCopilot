@@ -454,6 +454,22 @@ export function createShipper(deps: ShipDeps) {
         return; // an older merge passing never ends a pause: checkHeads sees the branch head (R13a)
       }
       if (checks.state === "failed") {
+        // Cancelled or timed out (a slow runner, a job's time limit) says nothing about the change: rerun once first.
+        const stopped = checks.failed.filter((c) => ["CANCELLED", "TIMED_OUT"].includes(c.conclusion ?? ""));
+        if (stopped.length === checks.failed.length) {
+          const names = stopped.map((c) => c.name ?? "check").join(", ");
+          const jobs = stopped.map(jobId);
+          const rerun = watched(t).some((i) => i.meta.outcome === "rerun" && i.meta.sha === sha);
+          if (!rerun && jobs.every(Boolean)) {
+            for (const id of jobs) await gh(["run", "rerun", "--job", id!]);
+            set("merged_at = ?", clock()); // the watch's time limit starts over for the rerun
+            note(t, `CI on ${row.base} was cancelled after the merge (${names}), most likely a time limit: the lab reran it once.`, { watch: "base-ci", sha, outcome: "rerun" });
+            return;
+          }
+          set("state = 'cancelled'");
+          note(t, `CI on ${row.base} was cancelled ${rerun ? "again " : ""}after the merge (${names}). A cancelled job isn't a failure of this change, so the lab opened no ticket and stopped watching.`, { watch: "base-ci", sha, outcome: "cancelled" });
+          return;
+        }
         if (!deps.open) throw new Error("The lab cannot open tickets here");
         const failed = await failedLogs(gh, { owner: o.owner, name: o.name }, checks.failed);
         let parent: Check[] | null = null;
