@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { parseGitHub } from "../../core/git.ts";
+import { gitAsync, parseGitHub } from "../../core/git.ts";
 import { isInside } from "../../core/permissions.ts";
 
 /**
@@ -158,14 +158,14 @@ const hasRef = (repo: string, ref: string) => {
  * checkout if it is on origin's default branch and not behind it, else origin's default branch after a fetch (a
  * checkout on an old feature branch would start the ticket, and target its PR, there). No origin: the checkout.
  */
-export function startRef(repo: string, s: RepoSettings, branch?: string): { ref: string; branch: string | null; note: string } {
+export async function startRef(repo: string, s: RepoSettings, branch?: string): Promise<{ ref: string; branch: string | null; note: string }> {
   const ref = baseRef(repo, s);
   if (!branch) {
     const open = branchOf(repo, ref);
     if (ref !== "HEAD") return { ref, branch: open, note: `Started from ${open ?? ref} on GitHub, fetched just now.` };
     const fallback = { ref, branch: open, note: `Started from your checkout${open ? `'s branch ${open}` : " (no branch checked out)"}: it has no origin to start from.` };
     if (!gitOk(repo, "remote", "get-url", "origin")) return fallback;
-    gitOk(repo, "fetch", "--quiet", "origin"); // offline: the last fetched copy will do
+    await gitAsync(repo, ["fetch", "--quiet", "origin"], { timeout: 5 * 60_000 }).catch(() => {}); // offline: the last fetched copy will do
     if (!hasRef(repo, "refs/remotes/origin/HEAD")) gitOk(repo, "remote", "set-head", "origin", "--auto"); // a remote added by hand has no HEAD yet
     const main = branchOf(repo, "refs/remotes/origin/HEAD");
     if (!main) return fallback;
@@ -194,8 +194,8 @@ const gitOut = (repo: string, ...args: string[]): string | null => {
 const gitOk = (repo: string, ...args: string[]) => gitOut(repo, ...args) !== null;
 
 /** Brings a clone up to date with GitHub before a ticket branches from it. Local repos: startRef fetches when it needs to. */
-export function fetchClone(repo: string, s: RepoSettings): void {
-  if (baseRef(repo, s) !== "HEAD") execFileSync("git", ["fetch", "--quiet", "origin"], { cwd: repo, stdio: "pipe", timeout: 5 * 60_000 });
+export async function fetchClone(repo: string, s: RepoSettings): Promise<void> {
+  if (baseRef(repo, s) !== "HEAD") await gitAsync(repo, ["fetch", "--quiet", "origin"], { timeout: 5 * 60_000 });
 }
 
 /** The branch name behind `ref` at ticket creation: HEAD's branch (null if detached), or a clone's default branch. */

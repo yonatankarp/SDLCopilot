@@ -197,7 +197,7 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
   const changeOf = (t: Ticket) => reviewDiff(t.repo, t.worktree, baseOf(t), undefined, [ARTIFACTS_ROOT]);
 
   // The retro opens its proposal tickets through the lab it is part of: set once the lab exists.
-  let open: (x: Parameters<typeof openTicket>[1]) => Ticket = () => { throw new Error("The lab is not ready"); };
+  let open: (x: Parameters<typeof openTicket>[1]) => Promise<Ticket> = async () => { throw new Error("The lab is not ready"); };
   // The features, in order: hooks and the after-build steps run in this order (checks before review; the audit
   // commit before ship), and the first permission rule that answers wins.
   let begin: (body: Record<string, unknown>) => Promise<Ticket> = async () => { throw new Error("The lab is not ready"); };
@@ -269,7 +269,7 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
     if (k.startsWith("TIER_") && !phaseDefs.some((p) => `TIER_${p.name.toUpperCase()}` === k)) throw new Error(`Unknown flag --${k.toLowerCase().replace(/_/g, "-")}: there is no setting ${k}`);
   }
   checked(phaseDefs);
-  open = (x) => openTicket({ lab, repos, worktreeRoot }, x).ticket;
+  open = async (x) => (await openTicket({ lab, repos, worktreeRoot }, x)).ticket;
   begin = (b) => startTicket({ lab, repos, worktreeRoot }, b);
   const interrupted = store.markInterrupted(lab.statuses);
   lab.restarted(interrupted);

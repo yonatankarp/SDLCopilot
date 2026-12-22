@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { GIT, labGit } from "../../core/git.ts";
+import { GIT, labGit, labGitAsync } from "../../core/git.ts";
 import type { Ticket } from "../../core/store.ts";
 import type { VisualMeta, VisualShot } from "./index.ts";
 
@@ -29,7 +29,7 @@ function filesOf(item: VisualMeta): Map<string, string> {
  * Commit the item's images on refs/heads/lab-screenshots/<ticket> (a tree of only these files, on top of what GitHub
  * has of that branch) and push it. Never forced: a rejected push throws. Returns the commit's sha.
  */
-export function publishImages(t: Pick<Ticket, "id" | "repo">, item: VisualMeta): string {
+export async function publishImages(t: Pick<Ticket, "id" | "repo">, item: VisualMeta): Promise<string> {
   const ref = `refs/heads/${imageBranch(t)}`;
   const files = filesOf(item);
   if (!files.size) throw new Error("no image files to publish");
@@ -44,7 +44,8 @@ export function publishImages(t: Pick<Ticket, "id" | "repo">, item: VisualMeta):
     // On top of the branch's tip on GitHub (a fast-forward), else our own, else a first commit.
     let parent = "";
     try {
-      git("fetch", "--no-tags", "origin", ref);
+      const net = await labGitAsync(t.repo); // the fetch and push take seconds: the server answers meanwhile
+      await net("fetch", "--no-tags", "origin", ref);
       parent = git("rev-parse", "FETCH_HEAD").trim();
     } catch {
       try {
@@ -53,7 +54,7 @@ export function publishImages(t: Pick<Ticket, "id" | "repo">, item: VisualMeta):
     }
     const sha = git("commit-tree", tree, ...(parent ? ["-p", parent] : []), "-m", `Screenshots for ticket ${t.id}`).trim();
     git("update-ref", ref, sha);
-    git("push", "--no-verify", "origin", `${ref}:${ref}`); // no force
+    await (await labGitAsync(t.repo))("push", "--no-verify", "origin", `${ref}:${ref}`); // no force
     return sha;
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
@@ -95,7 +96,7 @@ export function replaceSection(body: string, sec: string): string {
   return rule >= 0 ? `${body.slice(0, rule)}\n\n${sec}\n${body.slice(rule)}` : `${body}\n\n${sec}`;
 }
 
-/** The ticket's image branch, here and on GitHub. Each step ignores "not found". */
+/** The ticket's image branch, here and on GitHub. Each step ignores "not found". shortcut: its push still blocks the server (once per closed PR with screenshots); make it async if that shows. */
 export function deleteImageBranch(t: Pick<Ticket, "id" | "repo">): void {
   const git = labGit(t.repo);
   for (const args of [["push", "--no-verify", "origin", "--delete", imageBranch(t)], ["branch", "-D", imageBranch(t)]]) {

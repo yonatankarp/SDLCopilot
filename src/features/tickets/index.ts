@@ -5,7 +5,7 @@ import { found, HttpError, or, readJson, reply, type Routes, text } from "../../
 import { ticketModels, type PhaseModels } from "../../core/models.ts";
 import type { Lab } from "../../core/runner.ts";
 import type { Ticket } from "../../core/store.ts";
-import { baseCommit, createWorktree, moveBranch } from "../../core/worktree.ts";
+import { addWorktree, baseCommit, moveBranch } from "../../core/worktree.ts";
 import { installCommand, installDeps } from "./deps.ts";
 import { loadForms, renderAnswers } from "./intent.ts";
 import { fetchClone, resolveRepo, startRef, ticketBaseRef, type RepoSettings } from "./repos.ts";
@@ -32,26 +32,20 @@ export interface OpenInput {
  * one from the form (`first` is its first run, for the caller to enqueue); with it, it just waits there.
  * Throws HttpError 502 when a GitHub clone can't be fetched.
  */
-export function openTicket({ lab, repos, worktreeRoot }: TicketDeps, input: OpenInput): { ticket: Ticket; first: { phase: string; prompt: string } } {
+export async function openTicket({ lab, repos, worktreeRoot }: TicketDeps, input: OpenInput): Promise<{ ticket: Ticket; first: { phase: string; prompt: string } }> {
   const { store } = lab.core;
   const { repo, title, prompt, body } = input;
   const models = input.models ?? ticketModels(undefined, lab.core.models);
   const id = `t-${Date.now().toString(36)}-${randomUUID().slice(0, 4)}`;
   try {
-    fetchClone(repo, repos); // a GitHub clone: branch from what's on GitHub now
+    await fetchClone(repo, repos); // a GitHub clone: branch from what's on GitHub now
   } catch (e) {
     throw new HttpError(502, `Could not fetch ${repo} from GitHub: ${(e as Error).message}`);
   }
   // The branch you chose (body.base), else the clone's default, or a local checkout's if it is origin's default and up to date.
   const chosen = typeof body.base === "string" ? body.base.trim() : "";
-  const start = (() => {
-    try {
-      return startRef(repo, repos, chosen || undefined);
-    } catch (e) {
-      throw new HttpError(400, (e as Error).message);
-    }
-  })();
-  const { branch, worktree } = createWorktree(repo, worktreeRoot, id, title, start.ref);
+  const start = await or(400, () => startRef(repo, repos, chosen || undefined));
+  const { branch, worktree } = await addWorktree(repo, worktreeRoot, id, title, start.ref);
   const now = Date.now();
   const draft: Ticket = {
     id, repo, title, prompt, models, status: input.status ?? "queued", phase: input.phase ?? "build", branch, worktree, sessionId: null, costUsd: 0, priorCostUsd: 0, createdAt: now, statusSince: now,
@@ -86,7 +80,7 @@ export async function startTicket({ lab, repos, worktreeRoot }: TicketDeps, body
   const firstLine = prompt.split("\n").find((l) => l.trim() && !/^(#{1,6} |`{3,})/.test(l)) ?? prompt;
   const title = text(body.title, "title", 200, false) || (titlePrefix + firstLine.trim()).slice(0, 80);
   const models = await or(400, () => ticketModels(body.models, lab.core.models));
-  const { ticket: opened, first } = openTicket({ lab, repos, worktreeRoot }, { repo, title, prompt, body, models });
+  const { ticket: opened, first } = await openTicket({ lab, repos, worktreeRoot }, { repo, title, prompt, body, models });
   const { id, worktree } = opened;
   // A JavaScript repo's dependencies, so the agent's tests and the checks can run: then the first run.
   const install = installCommand(worktree);

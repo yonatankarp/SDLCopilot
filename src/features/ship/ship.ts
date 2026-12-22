@@ -4,7 +4,7 @@ import path from "node:path";
 import type { Core } from "../../core/feature.ts";
 import { HttpError } from "../../core/http.ts";
 import type { Ticket } from "../../core/store.ts";
-import { type Gh, githubOrigin, labGit } from "../../core/git.ts";
+import { type Gh, githubOrigin, labGit, labGitAsync } from "../../core/git.ts";
 import { baseFailurePrompt, baseFailureTitle, beforeOf, checkRunId, checksOf, ciCounts, ciRows, ciFixPrompt, commitChecks, commentsPrompt, conflictPrompt, findingsLog, jobId, newComments, onlyStopped, PR_FIELDS, prRef, type Check, type Comment, type PrView } from "./watch.ts";
 import { filesArgs, heldLine, parseFiles, riskyFiles } from "./risky.ts";
 
@@ -26,7 +26,7 @@ export interface ShipDeps {
   /** Undoes a merge in progress in the worktree (git merge --abort); tests pass one that fails. */
   abortMerge?: (worktree: string) => void;
   /** Opens the ticket for a failed base-branch CI, resting in a status (tickets' openTicket). */
-  open?: (input: { repo: string; title: string; prompt: string; body: Record<string, unknown>; status: string; phase: string }) => Ticket;
+  open?: (input: { repo: string; title: string; prompt: string; body: Record<string, unknown>; status: string; phase: string }) => Ticket | Promise<Ticket>;
   /** Minutes to watch a merge commit's CI before giving up (default 120). */
   ciWatchMin?: number;
   /** The clock (ms). */
@@ -178,8 +178,10 @@ export function createShipper(deps: ShipDeps) {
     try {
       commitWork(t);
       // Commits pushed to the PR branch on GitHub (CI's recorded pictures, your edit) are merged in first, never overwritten.
-      if (behindGitHub(t)) return await updateBranch(t, t.branch);
-      labGit(t.worktree)("push", "--no-verify", "--set-upstream", "origin", `${t.branch}:${t.branch}`);
+      if (await behindGitHub(t)) return await updateBranch(t, t.branch);
+      // Network git runs without blocking the server: a push takes seconds, and every request waited for it.
+      const git = await labGitAsync(t.worktree);
+      await git("push", "--no-verify", "--set-upstream", "origin", `${t.branch}:${t.branch}`);
       let url = t.prUrl;
       // Without the visual feature there is nothing to wait for: no extra tick before the PR is opened.
       const shots = core.feature("visual") ? await screenshots(t) : "";
@@ -198,7 +200,7 @@ export function createShipper(deps: ShipDeps) {
       }
       else {
         // A base GitHub doesn't have (a branch only on your machine, #274's ticket) fails the PR: GitHub's default instead.
-        const onGitHub = !!t.baseBranch && !!labGit(t.worktree)("ls-remote", "--heads", "origin", `refs/heads/${t.baseBranch}`).trim();
+        const onGitHub = !!t.baseBranch && !!(await git("ls-remote", "--heads", "origin", `refs/heads/${t.baseBranch}`)).trim();
         if (t.baseBranch && !onGitHub) addItem(t.id, { kind: "ship", text: `The branch this ticket started from, ${t.baseBranch}, isn't on GitHub, so the pull request targets the repository's default branch.`, meta: {} });
         const base = onGitHub ? ["--base", t.baseBranch!] : []; // none known: GitHub's default branch
         const out = await deps.gh(["pr", "create", "--head", t.branch, ...base, "--title", t.title, "--body", prBody(t, shots)], t.worktree);
@@ -215,16 +217,11 @@ export function createShipper(deps: ShipDeps) {
   }
 
   /** The PR branch on GitHub has commits the worktree doesn't. */
-  function behindGitHub(t: ShipTicket): boolean {
-    const git = labGit(t.worktree);
-    if (!git("ls-remote", "--heads", "origin", `refs/heads/${t.branch}`).trim()) return false;
-    git("fetch", "origin", t.branch);
-    try {
-      git("merge-base", "--is-ancestor", `origin/${t.branch}`, "HEAD");
-      return false;
-    } catch {
-      return true;
-    }
+  async function behindGitHub(t: ShipTicket): Promise<boolean> {
+    const git = await labGitAsync(t.worktree);
+    if (!(await git("ls-remote", "--heads", "origin", `refs/heads/${t.branch}`)).trim()) return false;
+    await git("fetch", "origin", t.branch);
+    return git("merge-base", "--is-ancestor", `origin/${t.branch}`, "HEAD").then(() => false, () => true);
   }
 
   /** Into the branch the ticket started from, in your checkout: only when that checkout is clean and on that branch. */
@@ -486,7 +483,7 @@ export function createShipper(deps: ShipDeps) {
           const p = commit.parents?.[0]?.sha;
           if (p) parent = await checksAt(p);
         } catch {} // unknown
-        const opened = deps.open({
+        const opened = await deps.open({
           repo: row.repo,
           title: baseFailureTitle(row.base, t.title),
           prompt: baseFailurePrompt({
@@ -558,12 +555,14 @@ export function createShipper(deps: ShipDeps) {
 
   /** Merge the PR's base branch into the ticket's: a clean merge is pushed, a conflict goes to the agent. */
   async function updateBranch(t: ShipTicket, base: string): Promise<void> {
-    const git = labGit(t.worktree);
+    // Shipping while git runs (it no longer blocks the server): your follow-up can't start a run in this worktree meanwhile.
+    setStatus(t.id, "shipping");
+    const git = await labGitAsync(t.worktree);
     try {
-      git("fetch", "origin", base);
-      git("merge", "--no-edit", "-m", `Merge origin/${base} into ${t.branch}`, `origin/${base}`);
+      await git("fetch", "origin", base);
+      await git("merge", "--no-edit", "-m", `Merge origin/${base} into ${t.branch}`, `origin/${base}`);
     } catch {
-      const files = git("diff", "--name-only", "--diff-filter=U").trim().split("\n").filter(Boolean);
+      const files = (await git("diff", "--name-only", "--diff-filter=U")).trim().split("\n").filter(Boolean);
       if (!files.length) {
         try {
           abortMerge(t.worktree);
@@ -586,27 +585,26 @@ export function createShipper(deps: ShipDeps) {
       return run(t, conflictPrompt(base, files), "resolve conflicts", `Merging ${base} conflicted in ${files.length} file${files.length === 1 ? "" : "s"}: the agent resolves ${files.length === 1 ? "it" : "them"}.`, { watch: "conflict" });
     }
     note(t, `Merged ${base} into the branch to keep the pull request up to date.`, { watch: "update" });
-    setStatus(t.id, "shipping");
     await pushToGitHub(t);
   }
 
   /** Merged or closed on GitHub: the worktree goes; once merged, the branch too (its work is in the base branch). */
-  function closed(t: ShipTicket, merged: boolean): void {
+  async function closed(t: ShipTicket, merged: boolean): Promise<void> {
     dropImages(t);
     try {
       removeWorktree(t);
     } catch (e) {
       return void addItem(t.id, { kind: "error", text: `Could not remove the worktree: ${message(e)}`, meta: {} });
     }
-    if (merged) {
-      for (const args of [["push", "--no-verify", "origin", "--delete", t.branch], ["branch", "-D", t.branch]]) {
-        try {
-          labGit(t.repo)(...args);
-        } catch {} // already gone (GitHub deleted it, or you did)
-      }
-    }
     addItem(t.id, { kind: "ship", text: merged ? "The pull request was merged; the worktree and the branch are removed." : "The pull request was closed without merging; the worktree is removed (the branch stays).", meta: { url: t.prUrl } });
     setStatus(t.id, merged ? "merged" : "pr_closed");
+    if (!merged) return;
+    // After the ticket moved on, so nothing can start in it while the push runs.
+    try {
+      const git = await labGitAsync(t.repo);
+      await git("push", "--no-verify", "origin", "--delete", t.branch).catch(() => {}); // already gone (GitHub deleted it, or you did)
+      await git("branch", "-D", t.branch).catch(() => {});
+    } catch {}
   }
 
   /** The branch stays: it holds the work and its audit trail. */
@@ -691,7 +689,7 @@ export function createShipper(deps: ShipDeps) {
       }
       note(t, "You approved the merge: the lab merged the pull request.", { watch: "merged", sha: view.headRefOid, by: "you" });
       await recordMerge(t, view.baseRefName, gh);
-      closed(t, true);
+      await closed(t, true);
     },
 
     /** What a held ticket waits on, or null when it isn't held. */

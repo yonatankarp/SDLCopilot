@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { gitAsync } from "./git.ts";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -33,6 +34,14 @@ export function createWorktree(repo: string, root: string, ticketId: string, tit
   const branch = `agent/${ticketName(title, ticketId)}`;
   const dir = path.join(root, ticketId);
   execFileSync("git", ["worktree", "add", "-b", branch, dir, base], { cwd: repo, stdio: "pipe" });
+  return { branch, worktree: fs.realpathSync.native(dir) };
+}
+
+/** createWorktree without blocking the server: checking out a big repo takes seconds. */
+export async function addWorktree(repo: string, root: string, ticketId: string, title: string, base = "HEAD"): Promise<{ branch: string; worktree: string }> {
+  const branch = `agent/${ticketName(title, ticketId)}`;
+  const dir = path.join(root, ticketId);
+  await gitAsync(repo, ["worktree", "add", "-b", branch, dir, base]);
   return { branch, worktree: fs.realpathSync.native(dir) };
 }
 

@@ -332,7 +332,7 @@ export const visual = ({ runCapture, platform = process.platform, baseOf, change
         if (!item) return "";
         const m = item.meta as unknown as VisualMeta;
         if (!m.shots.some((s) => s.before || s.after)) return section(m, origin.owner, origin.name, "");
-        return section(m, origin.owner, origin.name, publishImages(t, m));
+        return section(m, origin.owner, origin.name, await publishImages(t, m));
       },
       /** The PR body with its Screenshots section replaced (removed with ""). */
       replaceSection(body: string, sec: string): string {
