@@ -5,7 +5,7 @@ import type { Core } from "../../core/feature.ts";
 import { HttpError } from "../../core/http.ts";
 import type { Ticket } from "../../core/store.ts";
 import { type Gh, githubOrigin, labGit } from "../../core/git.ts";
-import { baseFailurePrompt, baseFailureTitle, beforeOf, checkRunId, checksOf, ciCounts, ciRows, ciFixPrompt, commitChecks, commentsPrompt, conflictPrompt, findingsLog, jobId, newComments, PR_FIELDS, prRef, type Check, type Comment, type PrView } from "./watch.ts";
+import { baseFailurePrompt, baseFailureTitle, beforeOf, checkRunId, checksOf, ciCounts, ciRows, ciFixPrompt, commitChecks, commentsPrompt, conflictPrompt, findingsLog, jobId, newComments, onlyStopped, PR_FIELDS, prRef, type Check, type Comment, type PrView } from "./watch.ts";
 import { filesArgs, heldLine, parseFiles, riskyFiles } from "./risky.ts";
 
 /**
@@ -357,6 +357,9 @@ export function createShipper(deps: ShipDeps) {
         note(t, "CI still fails on the same commit: the last fix pushed nothing new.", { watch: "stuck", sha });
         return void setStatus(t.id, "pr_needs_you");
       }
+      // Cancelled or timed out only: the lab reruns those jobs once itself, no agent run (one waited 78 minutes for it).
+      if (onlyStopped(checks.failed) && !watched(t).some((i) => i.meta.watch === "ci-rerun" && i.meta.sha === sha) && (await rerunJobs(gh, checks.failed)))
+        return void note(t, `CI was cancelled (${checks.failed.map((c) => c.name ?? "check").join(", ")}), most likely a time limit or no runner free: the lab reran it once.`, { watch: "ci-rerun", sha });
       const failed = await failedLogs(gh, ref, checks.failed);
       if (!still()) return;
       return run(t, ciFixPrompt(failed), "fix CI", `CI failed (${failed.map((f) => f.name).join(", ")}): the agent fixes it.`, { watch: "ci", sha });
@@ -394,6 +397,14 @@ export function createShipper(deps: ShipDeps) {
     note(t, "CI passed and the review passed: the lab merged the pull request.", { watch: "merged", sha });
     await recordMerge(t, view.baseRefName, gh);
     return closed(t, true);
+  }
+
+  /** Reruns the checks' GitHub Actions jobs; false (nothing rerun) when one isn't an Actions job. */
+  async function rerunJobs(gh: (args: string[]) => Promise<string>, checks: Check[]): Promise<boolean> {
+    const jobs = checks.map(jobId);
+    if (!jobs.every(Boolean)) return false;
+    for (const id of jobs) await gh(["run", "rerun", "--job", id!]);
+    return true;
   }
 
   /** The end of each failed check's log or findings; a check whose log can't be read says so. */
@@ -455,13 +466,10 @@ export function createShipper(deps: ShipDeps) {
       }
       if (checks.state === "failed") {
         // Cancelled or timed out (a slow runner, a job's time limit) says nothing about the change: rerun once first.
-        const stopped = checks.failed.filter((c) => ["CANCELLED", "TIMED_OUT"].includes(c.conclusion ?? ""));
-        if (stopped.length === checks.failed.length) {
-          const names = stopped.map((c) => c.name ?? "check").join(", ");
-          const jobs = stopped.map(jobId);
+        if (onlyStopped(checks.failed)) {
+          const names = checks.failed.map((c) => c.name ?? "check").join(", ");
           const rerun = watched(t).some((i) => i.meta.outcome === "rerun" && i.meta.sha === sha);
-          if (!rerun && jobs.every(Boolean)) {
-            for (const id of jobs) await gh(["run", "rerun", "--job", id!]);
+          if (!rerun && (await rerunJobs(gh, checks.failed))) {
             set("merged_at = ?", clock()); // the watch's time limit starts over for the rerun
             note(t, `CI on ${row.base} was cancelled after the merge (${names}), most likely a time limit: the lab reran it once.`, { watch: "base-ci", sha, outcome: "rerun" });
             return;

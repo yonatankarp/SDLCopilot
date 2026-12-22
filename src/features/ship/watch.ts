@@ -75,6 +75,9 @@ export function checksOf(rollup: Check[]): { state: "none" | "pending" | "failed
   return { state: ran ? "passed" : "none", failed };
 }
 
+/** Every failed check was cancelled or timed out (a job's time limit, no runner free): nothing says the change is at fault. */
+export const onlyStopped = (failed: Check[]) => failed.length > 0 && failed.every((c) => ["CANCELLED", "TIMED_OUT"].includes(c.conclusion ?? ""));
+
 /** How many of the PR's checks have passed, for the home screen's "CI 3 of 4". */
 export function ciCounts(rollup: Check[]): { passed: number; total: number } {
   const ok = (c: Check) => (c.__typename === "StatusContext" ? c.state === "SUCCESS" : c.status === "COMPLETED" && PASSED.has(c.conclusion ?? ""));
