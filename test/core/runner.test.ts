@@ -110,7 +110,7 @@ test("mark done closes a ticket waiting for your decision as done; a running tic
   await rest();
   store.updateTicket("t-1", { status: "needs_decision" });
   assert.equal(runner.markDone("t-1"), true);
-  assert.equal(store.getTicket("t-1")!.status, "done");
+  assert.equal(store.getTicket("t-1")!.status, "no_change"); // not "done": with the ship feature that is "Ready to merge"
 });
 
 test("a run that throws is marked failed with the error", async () => {

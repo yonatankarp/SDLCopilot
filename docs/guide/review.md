@@ -6,7 +6,7 @@ A reviewer agent with fresh context checks the diff against the spec and plan.
 
 ## When it happens
 
-After the checks pass. A build that changed no code isn't reviewed: there is nothing to review or ship, and passing checks on untouched code prove nothing. The ticket stops at **Decision needed** (on auto-approve too). Tell the agent what to do next, or press **Mark done** if nothing needed to change: the ticket closes as Done, not Cancelled. Mark done shows on any ticket at "Decision needed".
+After the checks pass. A build that changed no code isn't reviewed: there is nothing to review or ship, and passing checks on untouched code prove nothing. The ticket stops at **Decision needed** (on auto-approve too). Tell the agent what to do next, or press **Mark done** if nothing needed to change: the ticket closes as "Nothing to change" under Done, not Cancelled, and nothing ships. Mark done shows on any ticket at "Decision needed".
 
 ## What you see and do
 
