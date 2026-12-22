@@ -43,7 +43,7 @@ import { openTicket, startTicket, tickets } from "./features/tickets/index.ts";
 import { repoPicker } from "./features/tickets/repo-routes.ts";
 import { baseRef, listRepos, repoRoots, resolveRepo, ticketBaseRef, type RepoSettings } from "./features/tickets/repos.ts";
 import { hasApiToken, isAllowedRequest, loadOrCreateTokenHash, openInBrowser, tokenLink } from "./core/web/guard.ts";
-import type { Gh } from "./core/git.ts";
+import { type Gh, labGit } from "./core/git.ts";
 import { assertGitRepo, baseCommit, changedFiles, reviewDiff } from "./core/worktree.ts";
 import { isInside } from "./core/permissions.ts";
 import { parseRiskyPaths } from "./features/ship/risky.ts";
@@ -247,7 +247,7 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
         changedFiles: (t) => changedFiles(t.repo, t.worktree, baseOf(t), [ARTIFACTS_ROOT]),
         dataDir,
       }),
-      review({ get maxRounds() { return Number(env.MAX_REVIEW_ROUNDS ?? 2); }, diff: changeOf }),
+      review({ get maxRounds() { return Number(env.MAX_REVIEW_ROUNDS ?? 2); }, diff: changeOf, head: (t) => labGit(t.worktree)("rev-parse", "HEAD").trim(), diffSince: (t, commit) => reviewDiff(t.repo, t.worktree, commit, undefined, [ARTIFACTS_ROOT]) }),
       security({ get maxRounds() { return Number(env.MAX_SECURITY_ROUNDS ?? 2); }, diff: changeOf, get patterns() { return parsePatterns(env.SECURITY_PATTERNS); } }),
       artifacts(),
       shipping({ gh, diff: changeOf, get pollMin() { return Number(env.PR_POLL_MIN ?? 3); }, get maxPrRuns() { return Number(env.MAX_PR_RUNS ?? 3); }, get ciWatchMin() { return Number(env.MAIN_CI_WATCH_MIN ?? 120); }, get riskyPaths() { return parseRiskyPaths(env.RISKY_PATHS); }, get mergeMethod() { return (env.MERGE_METHOD ?? "merge") as MergeMethod; }, open: (x) => open(x) }),

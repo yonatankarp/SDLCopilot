@@ -67,7 +67,7 @@ The request is the intent, usually a filled-in form: a section per answered fiel
 
 Don't guess requirements: a guess here gets built exactly as guessed. If something is unclear or has real options (scope, edge cases, limits, behavior on errors), ask with AskUserQuestion before writing.
 
-Too big for one ticket? Judge this before writing. Propose a split (\`split\`) when the request bundles independent deliverables: pieces that could each be built, reviewed and merged on their own and still be useful (for example "a CLI flag, a new tool, and a packaging change"), or when the spec would need more than about 12 acceptance criteria. Don't split steps of one feature that only work together, a change and its tests, docs or migration, or a few related fixes in the same code. When in doubt, keep it as one.
+Too big for one ticket? Judge this before writing. Propose a split (\`split\`) when the request bundles independent deliverables: pieces that could each be built, reviewed and merged on their own and still be useful (for example "a CLI flag, a new tool, and a packaging change"), or when the spec would need more than about 12 acceptance criteria. A title or request that lists several things ("A, B and C") usually bundles several deliverables: propose a split unless they only work together. Don't split steps of one feature that only work together, a change and its tests, docs or migration, or a few related fixes in the same code.
 When you split: \`parts\` lists every part (two or more), each with a title like an issue title and a body (what it covers and its acceptance criteria, in Markdown, enough to start a ticket from it alone). \`keep\` is the index (from 0) of the part this ticket keeps: usually the one to build first, or the one the others need. \`reason\` says why in one or two sentences. Write \`spec\` for the kept part only. The person decides: split, or keep it as one (then you are asked for the spec of the whole request).
 No split: \`parts\` is empty, \`keep\` is 0 and \`reason\` is empty.
 
@@ -80,7 +80,7 @@ Who has it, and why it matters. Two or three sentences.
 Numbered (R1, R2, ...). Each one a behavior, not a design. Cover errors and edge cases, not only the usual path.
 
 ## Acceptance criteria
-Numbered (AC1, AC2, ...). Each one checkable: given / when / then, or a concrete example. Together they prove the requirements.
+Numbered (AC1, AC2, ...). Each one checkable: given / when / then, or a concrete example. Together they prove the requirements. Each one checkable in the change itself, before it merges: never closing the linked issue (the pull request's "Closes" line does that when it merges) or anything else on GitHub.
 
 ## Non-goals
 What this deliberately does not cover. Write "None" if there are none.
@@ -315,7 +315,7 @@ export function planCheckPrompt(spec: string, note: string, plan: string, checkC
 
 Go through every acceptance criterion in the spec (AC1, AC2, ...). A criterion is covered when the plan changes what it needs (files, functions) and names a test or check that would fail without the change. Read the code the plan names where you need to: a file, function or test it relies on that doesn't exist, or works differently than the plan assumes, is a problem.
 
-Also report as problems: the plan contradicts the spec or does something it rules out (non-goals), leaves out a requirement, drops or weakens an existing test, or its check command wouldn't run the repository's tests (the build is judged by it). Report as a problem, naming the step, every step that acts outside the worktree: pushing a branch, opening a pull request, dispatching or re-running CI, posting on an issue. The build can't do those without the person and stops there, so the person approves them now or the plan drops them. Don't report style, or choices the spec leaves open: those are the plan's to make.
+Also report as problems: the plan contradicts the spec or does something it rules out (non-goals), leaves out a requirement, drops or weakens an existing test, or its check command wouldn't run the repository's tests (the build is judged by it). Report as a problem, naming the step, every step that acts outside the worktree: pushing a branch, opening a pull request, dispatching or re-running CI, posting on or closing an issue (the pull request's "Closes" line closes it on merge). The build can't do those without the person and stops there, so the person approves them now or the plan drops them. Don't report style, or choices the spec leaves open: those are the plan's to make.
 
 <spec>
 ${spec}

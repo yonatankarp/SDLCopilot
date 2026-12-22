@@ -75,6 +75,38 @@ test("blocking findings go back to the build's session; a fix may change a test 
   assert.deepEqual(recorded, ["review failed"]);
 });
 
+test("a fix that changes none of the blocking findings stops for you, instead of sending the same list back again (ticket 1a22)", async () => {
+  const same = { summary: "s", findings: [BLOCKING], followUps: [{ title: BLOCKING.title, status: "still open", severity: "blocking", reason: "" }] };
+  const { store, calls, runner, statusIs } = setup(async function* (o) {
+    yield isReview(o) ? msg({ type: "result", subtype: "success", result: "", total_cost_usd: 0.03, num_turns: 3, session_id: "s-r", structured_output: same }) : result(0.01);
+  }, "build", { checkCommand: "npm test", checks: [PASS], review: { maxRounds: 5, diff: () => "+change" } });
+  const failed = statusIs("review_failed");
+  runner.enqueue("t-1", "build");
+  await failed;
+  assert.equal(calls.length, 4, "build, review, one fix, review again: then it stops, rounds left or not");
+  const err = store.listItems("t-1").findLast((i) => i.kind === "error")!;
+  assert.match(err.text, /same blocking problems as the last one[\s\S]*Negatives not handled/);
+});
+
+test("a new cycle (a follow-up after the review) follows up on the last review and reads what changed since it", async () => {
+  let head = "c1";
+  const { store, runner, prompts, statusIs } = setup(async function* (o) {
+    yield isReview(o) ? verdict([SUGGESTION]) : result(0.01);
+  }, "build", { checkCommand: "npm test", checks: [PASS], review: { maxRounds: 2, diff: () => "+whole", head: () => head, diffSince: (_t, c) => `+since ${c}` } });
+  let done = statusIs("done");
+  runner.enqueue("t-1", "build");
+  await done;
+  assert.doesNotMatch(prompts[1], /changed-since-last-review|previous-findings/, "the first review reads it all");
+  assert.equal(store.listItems("t-1").find((i) => i.kind === "review")!.meta.head, "c1");
+  head = "c2";
+  done = statusIs("done");
+  runner.enqueue("t-1", "one more thing", { resume: true });
+  await done;
+  assert.match(prompts[3], /<previous-findings>[\s\S]*Name the constant/);
+  assert.match(prompts[3], /<changed-since-last-review>\n\+since c1\n<\/changed-since-last-review>/);
+  assert.match(prompts[3], /<diff>\n\+whole\n<\/diff>/, "the whole change is still there, for context");
+});
+
 test("a build that changed nothing isn't reviewed and waits for you, on auto-approve too; a reviewer without a findings list stops the ticket for you", async () => {
   for (const autoApprove of [false, true]) {
     const empty = setup(async function* () {

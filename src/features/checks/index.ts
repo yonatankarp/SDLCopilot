@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { agentSandbox, blockedHosts, buildToolEnv, commitPaths, type RunCheck } from "./sandbox.ts";
+import { agentSandbox, blockedHosts, buildToolEnv, cantStart, commitPaths, type RunCheck } from "./sandbox.ts";
 import { changesTest, TEST_PATTERNS } from "./tests.ts";
 
 export interface CheckSettings {
@@ -61,6 +61,12 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
     if (hosts) {
       const which = hosts.length ? `${hosts.join(", ")}, which ${hosts.length === 1 ? "isn't" : "aren't"}` : "a host that isn't";
       addItem(ticket.id, { kind: "error", text: `The check failed because the sandbox blocked ${which} in VERIFY_ALLOWED_DOMAINS. This is the lab's setup, not the code, so no fix run started. Add the host${hosts.length === 1 ? "" : "s"} to VERIFY_ALLOWED_DOMAINS, restart the server, then retry the checks.`, meta: { hosts } });
+      return void setStatus(ticket.id, "checks_failed");
+    }
+    // The command couldn't start (a34c: "kotlin does not contain a Gradle build"): the check command or the machine, so a fix run on the code is a guess.
+    const start = cantStart(r.output);
+    if (start) {
+      addItem(ticket.id, { kind: "error", text: `The check command couldn't start, so no test ran and no fix run started: "${start}". This is usually the check command or the machine, not the code. Fix that and retry the checks, or reply to send it to the agent if the change caused it.`, meta: { cantStart: start } });
       return void setStatus(ticket.id, "checks_failed");
     }
     if (fixRound >= maxFixRounds() && !retried) return void setStatus(ticket.id, "checks_failed");

@@ -418,6 +418,15 @@ export function blockedHosts(output: string): string[] | null {
   return [...hosts];
 }
 
+/** Lines that say the check command couldn't start at all, before any test ran. */
+const CANT_START = [/does not contain a Gradle build/, /command not found/, /npm (?:ERR!|error) Missing script/, /cd: .*no such file or directory/i, /Unable to locate a Java Runtime|JAVA_HOME is not set/];
+
+/** The line saying the check command couldn't start (a missing build, script or program), or null: it ran and failed. */
+export function cantStart(output: string): string | null {
+  const lines = output.replace(/<sandbox_violations>[\s\S]*?<\/sandbox_violations>/g, "").split("\n");
+  return lines.find((l) => CANT_START.some((re) => re.test(l)))?.trim() ?? null;
+}
+
 /**
  * Gradle's HTTP client takes proxy credentials only from system properties, not from the Authenticator the
  * sandbox's Java agent installs, so dependency downloads would get "407 Proxy Authentication Required".
