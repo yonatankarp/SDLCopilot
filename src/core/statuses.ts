@@ -43,6 +43,8 @@ export const CORE_STATUSES: Record<string, StatusInfo> = {
   // The lab held back a run (or a run used what was left) because the ticket reached MAX_TICKET_USD. It survives a restart.
   cost_cap: status("Needs you", "Cost cap reached", "attention", { followUp: true, resting: true, cancellable: true, recorded: true }),
   done: status("Done", "Done", "success", { followUp: true, recorded: true }),
+  // You marked it done: nothing needed to change (Mark done). Nothing ships; a reply starts a new run.
+  no_change: status("Done", "Nothing to change", "success", { followUp: true, recorded: true }),
   failed: status("Stopped", "Failed", "danger", { followUp: true, recorded: true }),
   interrupted: status("Stopped", "Interrupted", "neutral", { followUp: true }),
   cancelled: status("Stopped", "Cancelled", "neutral", { followUp: true, recorded: true }),

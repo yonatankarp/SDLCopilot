@@ -340,7 +340,9 @@ test("Mark done on a ticket whose build changed nothing closes it as done, not c
     const res = await fetch("/api/tickets", { headers: { "X-SDLCopilot-Token": localStorage.token } });
     return (await res.json()).tickets.find((x: { title: string }) => x.title === t)?.status;
   }, title);
-  await expect.poll(status).toBe("done");
+  await expect.poll(status).toBe("no_change");
+  // Done, not "Ready to merge": nothing ships.
+  await expect(page.getByRole("region", { name: "Needs you" })).not.toContainText(title);
 });
 
 test("keyboard only: Enter on a row's title opens the ticket; its button, with Space, brings the decision into view", async ({ page }) => {

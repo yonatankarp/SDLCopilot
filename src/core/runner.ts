@@ -461,19 +461,19 @@ export function createLab(deps: LabDeps) {
   }
 
   /** A ticket waiting for you, closed without a run: cancelled, or done (nothing needed to change). */
-  function closeResting(ticketId: string, to: "cancelled" | "done"): boolean {
+  function closeResting(ticketId: string, to: "cancelled" | "no_change"): boolean {
     const status = store.getTicket(ticketId)?.status;
     if (!status || !statuses[status]?.resting) return false;
     held.delete(ticketId);
     hook("cancelling", ticketId, status);
     setStatus(ticketId, to);
-    milestone(ticketId, to);
+    milestone(ticketId, to.replace("_", " "));
     hook("settled", ticketId, to);
     return true;
   }
 
   /** Done as it is: a ticket waiting for you where nothing needs to change (the build changed no code). */
-  const markDone = (ticketId: string): boolean => closeResting(ticketId, "done");
+  const markDone = (ticketId: string): boolean => closeResting(ticketId, "no_change"); // not "done": that is "built, ship it"
 
   function cancel(ticketId: string): boolean {
     const status = store.getTicket(ticketId)?.status;
