@@ -30,6 +30,27 @@ export function labGit(cwd: string): (...args: string[]) => string {
   return (...args) => run(["-c", `core.hooksPath=${noHooks}`, ...args]);
 }
 
+const execFileAsync = promisify(execFile);
+
+/**
+ * git without blocking the server: a fetch, push or worktree add takes seconds on a big repo, and the server answers
+ * nothing while a synchronous one runs. Errors carry git's stderr, as execFileSync's do.
+ */
+export async function gitAsync(cwd: string, args: string[], opts: { timeout?: number } = {}): Promise<string> {
+  return (await execFileAsync("git", args, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, ...opts })).stdout;
+}
+
+/** labGit, run without blocking the server: the same settings, hooks off, and the same check of HEAD. */
+export async function labGitAsync(cwd: string): Promise<(...args: string[]) => Promise<string>> {
+  const run = (args: string[]) => gitAsync(cwd, [...GIT, ...args]);
+  const noHooks = path.resolve(cwd, (await run(["rev-parse", "--git-common-dir"])).trim(), "lab-no-hooks");
+  const head = async (...a: string[]) => (await run(["symbolic-ref", "-q", ...a, "HEAD"]).catch(() => "")).trim();
+  const branch = await head("--no-recurse");
+  const target = await head();
+  if (branch !== target) throw new Error(`${branch} points at another branch (${target}), so git won't run in ${cwd}`);
+  return (...args) => run(["-c", `core.hooksPath=${noHooks}`, ...args]);
+}
+
 /**
  * owner/name from "owner/name", "https://github.com/owner/name(.git)" or "git@github.com:owner/name.git"; null
  * otherwise. Neither part may start with "-": it reaches `gh repo clone` as an argument, where it would be an option.
@@ -51,5 +72,4 @@ export function githubOrigin(repo: string): { owner: string; name: string } | nu
 
 /** GitHub's CLI, with your gh login (ship opens PRs, issues reads them). Tests pass a fake. */
 export type Gh = (args: string[], cwd: string) => Promise<string>;
-const execFileAsync = promisify(execFile);
 export const gh: Gh = async (args, cwd) => (await execFileAsync("gh", args, { cwd, timeout: 2 * 60_000 })).stdout;

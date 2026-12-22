@@ -46,6 +46,37 @@ test("a renamed folder: the ticket list names it, and moving puts its tickets an
   }
 });
 
+test("the server answers while git is slow: creating a ticket doesn't hold up other requests", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "sdlcopilot-slowgit-")));
+  const repo = path.join(dir, "repos", "big");
+  fs.mkdirSync(repo, { recursive: true });
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: "pipe" }).trim();
+  git("init", "-q");
+  git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "first");
+  // A checkout that takes a second, as a big repo's worktree add does (re-roll: about 2 s).
+  fs.mkdirSync(path.join(dir, "hooks"));
+  fs.writeFileSync(path.join(dir, "hooks", "post-checkout"), "#!/bin/sh\nsleep 1\n", { mode: 0o755 });
+  git("config", "core.hooksPath", path.join(dir, "hooks"));
+  const env = { DATA_DIR: path.join(dir, "data"), REPO_ROOTS: path.join(dir, "repos"), PORT: "", PR_POLL_MIN: "60" };
+  fs.mkdirSync(env.DATA_DIR);
+  const { server, call } = await serve(env);
+  try {
+    // The server runs in this process: the longest gap between ticks of a 5 ms timer is how long it answered nothing.
+    let last = Date.now();
+    let stalled = 0;
+    const tick = setInterval(() => ((stalled = Math.max(stalled, Date.now() - last)), (last = Date.now())), 5);
+    const started = Date.now();
+    assert.equal((await call("POST", "/api/tickets", { repo, prompt: "Fix add" })).status, 201);
+    clearInterval(tick);
+    assert.ok(Date.now() - started >= 1000, "the checkout took its second");
+    // Blocking, it stalls for the whole checkout (1 s and more). Small local git calls (the audit commit) still run in line.
+    assert.ok(stalled < 900, `the server stalled ${stalled} ms while git ran`);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});
+
 /** The real server on a free port, with a fake agent (`query`, default: one that says nothing), and a caller. */
 async function serve(env: Record<string, string>, query: QueryFn = (() => (async function* () {})()) as unknown as QueryFn) {
   const free = net.createServer().listen(0, "127.0.0.1");

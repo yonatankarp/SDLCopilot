@@ -15,7 +15,7 @@ export interface RetroSettings {
   enabled: boolean;
   query: QueryFn;
   /** Opens a proposal ticket resting in a status (tickets' openTicket). */
-  open: (input: { repo: string; title: string; prompt: string; body: Record<string, unknown>; status: string; phase: string }) => Ticket;
+  open: (input: { repo: string; title: string; prompt: string; body: Record<string, unknown>; status: string; phase: string }) => Ticket | Promise<Ticket>;
   readInstructions: (repo: string, ref: string) => Instructions;
   /** The ref the repo's instructions are read at: its default branch. */
   baseRef: (repo: string) => string;
@@ -134,7 +134,7 @@ export const retro = (s: RetroSettings): FeatureFactory => (core) => {
       addItem(source.id, { kind: "retro", text: clean(out.summary) || (changes.length ? `Proposed ${changes.length} change(s).` : "Proposed nothing."), meta: { costUsd: cost, proposed: changes.length, signals: signals.length } });
       if (!changes.length) return;
       const proposal = renderProposal(changes, source.title, source.id);
-      const t = s.open({ repo: source.repo, title: `Instructions from: ${source.title}`.slice(0, 80), prompt: proposal, body: { retro: source.id }, status: "proposal_review", phase: "build" });
+      const t = await s.open({ repo: source.repo, title: `Instructions from: ${source.title}`.slice(0, 80), prompt: proposal, body: { retro: source.id }, status: "proposal_review", phase: "build" });
       store.db.prepare("INSERT INTO retro_proposal (ticket_id, source_id, repo, changes) VALUES (?, ?, ?, ?)").run(t.id, source.id, source.repo, JSON.stringify(changes));
       addItem(t.id, { kind: "proposal", text: proposal, meta: { state: "pending", changes } });
       milestone(t.id, "proposal ready");

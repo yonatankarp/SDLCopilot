@@ -286,7 +286,7 @@ test("a ticket from an issue: the PR closes it, and the issue hears when the tic
   s.shipper.afterDone("t-1");
   await s.settled();
   assert.equal(s.store.getTicket("t-1")!.status, "pr_open");
-  const create = s.calls.find((c) => c[1] === "create")!;
+  const create = s.calls.find((c) => c[0] === "pr" && c[1] === "create")!;
   assert.match(create[create.indexOf("--body") + 1], /^Closes octo\/repo#12\n\n---\nOpened by SDLCopilot/, "the issue, not the request quoting it");
   await new Promise((r) => setImmediate(r));
   const comments = s.calls.filter((c) => c[0] === "issue" && c[1] === "comment");
@@ -405,6 +405,24 @@ test("a conflict with main: the agent resolves the files, the lab commits the me
   assert.match(a.prompts[0], /merged `main` into your branch[\s\S]*- `math.js`[\s\S]*Don't run git/);
   assert.equal(git(s.bare, "rev-list", "--parents", "-n", "1", s.branch).split(" ").length, 3, "a merge commit");
   assert.equal(git(s.bare, "show", `${s.branch}:math.js`), "export const add = (a, b) => a + b; // both");
+});
+
+test("the server answers while the push is slow: shipping doesn't stall it", async () => {
+  const s = setup();
+  // GitHub taking a second to take the push (a big change, a slow network): a hook on the receiving side.
+  fs.writeFileSync(path.join(s.bare, "hooks", "pre-receive"), "#!/bin/sh\nsleep 1\n", { mode: 0o755 });
+  write(s.worktree, "math.js", "export const add = (a, b) => a + b;\n");
+  let last = Date.now();
+  let stalled = 0;
+  const tick = setInterval(() => ((stalled = Math.max(stalled, Date.now() - last)), (last = Date.now())), 5);
+  const started = Date.now();
+  s.shipper.afterDone("t-1");
+  await s.settled();
+  clearInterval(tick);
+  assert.equal(s.store.getTicket("t-1")!.status, "pr_open", JSON.stringify(s.items));
+  assert.ok(Date.now() - started >= 1000, "the push took its second");
+  // Blocking, it stalls for the whole push. Small local git calls (the commit) still run in line.
+  assert.ok(stalled < 900, `the server stalled ${stalled} ms while git pushed`);
 });
 
 /** Someone (CI recording the pictures, you) commits `file` on the PR branch on GitHub; returns that commit. */
@@ -821,7 +839,7 @@ function shotsFeature(opts: { ui?: () => boolean } = {}) {
       publish: async (t: { id: string; repo: string }) => {
         if (opts.ui && !opts.ui()) return "";
         const meta = { base: "b", notes: ["a note"], shots: [{ surface: "web", view: "Home", scheme: "light", status: "new" as const, after: file }] };
-        return section(meta, "octo", "repo", publishImages(t, meta));
+        return section(meta, "octo", "repo", await publishImages(t, meta));
       },
       replaceSection,
       cleanup: (t: { id: string; repo: string }) => (deleted.push(t.id), deleteImageBranch(t)),

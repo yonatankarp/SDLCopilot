@@ -17,7 +17,7 @@ export interface ShipSettings {
   /** Undoes a merge in progress (git merge --abort); tests pass one that fails. */
   abortMerge?: (worktree: string) => void;
   /** Opens the ticket for a failed base-branch CI, resting in a status (tickets' openTicket). */
-  open?: (input: { repo: string; title: string; prompt: string; body: Record<string, unknown>; status: string; phase: string }) => Ticket;
+  open?: (input: { repo: string; title: string; prompt: string; body: Record<string, unknown>; status: string; phase: string }) => Ticket | Promise<Ticket>;
   /** Minutes to watch a merge commit's CI before giving up (default 120). */
   ciWatchMin?: number;
   /** The clock (ms); tests pass one. */
