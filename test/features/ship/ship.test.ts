@@ -948,6 +948,44 @@ test("a failed base CI opens no second ticket on later polls or a new shipper on
   assert.equal(watchRows(s)[0].failure_ticket, "t-fail-1");
 });
 
+test("a cancelled base CI job is rerun once; a real failure on the rerun opens the ticket", async () => {
+  const s = await labMerged();
+  s.commits.m1.runs = [run("test (windows)", "cancelled"), run("test (linux)", "success")];
+  await s.shipper.poll();
+  assert.equal(s.opened.length, 0, "no ticket for a cancelled job");
+  assert.deepEqual(s.calls.filter((c) => c[0] === "run" && c[1] === "rerun"), [["run", "rerun", "--job", "77"]]);
+  assert.match(noteOf(s, "rerun")[0].text, /CI on main was cancelled after the merge \(test \(windows\)\), most likely a time limit: the lab reran it once/);
+  assert.equal(watchRows(s)[0].state, "watching");
+  s.commits.m1.runs = [run("test (windows)", null), run("test (linux)", "success")];
+  await s.shipper.poll();
+  assert.equal(s.calls.filter((c) => c[1] === "rerun").length, 1, "rerun once");
+  s.commits.m1.runs = [run("test (windows)", "failure"), run("test (linux)", "success")];
+  await s.shipper.poll();
+  assert.equal(s.opened.length, 1, "a real failure on the rerun opens the ticket");
+});
+
+test("a base CI job timed out then cancelled again, or cancelled with no Actions job to rerun, opens no ticket and stops watching", async () => {
+  const s = await labMerged();
+  s.commits.m1.runs = [run("test (windows)", "timed_out")];
+  await s.shipper.poll();
+  s.commits.m1.runs = [run("test (windows)", "cancelled")];
+  await s.shipper.poll();
+  assert.equal(s.opened.length, 0);
+  assert.equal(s.calls.filter((c) => c[1] === "rerun").length, 1);
+  assert.match(noteOf(s, "cancelled")[0].text, /cancelled again after the merge \(test \(windows\)\)\. A cancelled job isn't a failure of this change, so the lab opened no ticket/);
+  assert.equal(watchRows(s)[0].state, "cancelled");
+  const before = s.calls.length;
+  await s.shipper.poll();
+  assert.ok(!s.calls.slice(before).some((c) => c[0] === "api"), "no longer looked at");
+
+  const other = await labMerged();
+  other.commits.m1.runs = [{ ...run("code scanning", "cancelled"), details_url: "https://github.com/octo/repo/runs/5" }];
+  await other.shipper.poll();
+  assert.equal(other.opened.length, 0);
+  assert.equal(other.calls.filter((c) => c[1] === "rerun").length, 0, "not an Actions job: nothing to rerun");
+  assert.match(noteOf(other, "cancelled")[0].text, /was cancelled after the merge \(code scanning\)/);
+});
+
 test("pending checks hold the decision even when one has failed", async () => {
   const s = await labMerged();
   s.commits.m1.runs = [run("test (windows)", "failure"), run("test (linux)", null)];
