@@ -493,6 +493,33 @@ test("CI failed: a fix run with the failed job's log; once per commit, then it w
   assert.equal(merges(s).length, 0);
 });
 
+test("CI cancelled or timed out on the PR: the lab reruns the jobs once with no agent run; cancelled again, the agent gets the log", async () => {
+  const a = agent();
+  const s = await opened({ query: a.query });
+  const timedOut: Check = { ...FAILED, name: "kotlin (macos-latest)", conclusion: "TIMED_OUT", detailsUrl: "https://github.com/octo/repo/actions/runs/1/job/23" };
+  s.pr.statusCheckRollup = [PASSED, { ...FAILED, conclusion: "CANCELLED" }, timedOut];
+  await s.shipper.poll();
+  assert.equal(await s.rested(), "pr_open");
+  assert.equal(a.prompts.length, 0, "no agent run for a cancelled job");
+  assert.deepEqual(s.calls.filter((c) => c[1] === "rerun"), [["run", "rerun", "--job", "22"], ["run", "rerun", "--job", "23"]]);
+  assert.ok(s.items.some((i) => i.meta.watch === "ci-rerun" && /CI was cancelled \(windows-latest, kotlin \(macos-latest\)\), most likely a time limit or no runner free: the lab reran it once/.test(i.text)));
+  await s.shipper.poll(); // the rerun was cancelled too, same commit
+  assert.equal(await s.rested(), "pr_open");
+  assert.equal(s.calls.filter((c) => c[1] === "rerun").length, 2, "rerun once only");
+  assert.equal(a.prompts.length, 1, "then the fix run");
+  assert.match(a.prompts[0], /<job name="windows-latest">/);
+});
+
+test("CI cancelled next to a real failure: the agent fixes it, nothing is rerun", async () => {
+  const a = agent();
+  const s = await opened({ query: a.query });
+  s.pr.statusCheckRollup = [{ ...FAILED, conclusion: "CANCELLED", detailsUrl: "https://github.com/octo/repo/actions/runs/1/job/23" }, FAILED];
+  await s.shipper.poll();
+  assert.equal(await s.rested(), "pr_open");
+  assert.equal(s.calls.filter((c) => c[1] === "rerun").length, 0);
+  assert.equal(a.prompts.length, 1);
+});
+
 test("CI failed on a check that isn't an Actions job (code scanning): the fix run gets its findings", async () => {
   const a = agent();
   const s = await opened({ query: a.query });
