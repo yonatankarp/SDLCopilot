@@ -269,6 +269,17 @@ function renderConversation() {
   placeEarlier();
 }
 
+/** Streamed text grows in its block, without drawing the conversation again. False: no block to grow (none drawn yet, another kind, another tab). */
+export function growLive() {
+  const node = $("items").querySelector(".item.live");
+  if (!node || !state.live || !node.classList.contains(state.live.kind)) return false;
+  const scroller = $("chat");
+  const nearBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
+  node.textContent = state.live.text;
+  if (nearBottom) scroller.scrollTop = scroller.scrollHeight;
+  return true;
+}
+
 /** The next page of earlier messages, above what shows; the view stays on the message you were reading. */
 function showEarlier() {
   const chat = $("chat");

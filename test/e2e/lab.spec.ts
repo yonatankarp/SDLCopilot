@@ -253,6 +253,33 @@ test("the agent's requests: the spec asks questions, the build asks to run a com
   await expect(page.locator("#items .request", { hasText: "Which operator?" })).toHaveCount(1); // the spec's only
 });
 
+test("a pressed button is locked until the lab answers: a slow Create makes one ticket, not two", async ({ page }) => {
+  const title = unique("Pressed once");
+  const dialog = await openDialog(page);
+  await dialog.getByRole("button", { name: "Blank" }).click();
+  await dialog.getByLabel("Title", { exact: true }).fill(title);
+  await dialog.getByLabel("Intent").fill("add() subtracts.");
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  let posts = 0;
+  await page.route(/\/api\/tickets$/, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    posts++;
+    await held;
+    await route.continue();
+  });
+  const create = dialog.getByRole("button", { name: "Create ticket" });
+  await create.click();
+  await expect(create).toBeDisabled();
+  await expect(create).toHaveAttribute("aria-busy", "true");
+  await create.click({ force: true }); // pressed again while it waits
+  await create.press("Enter");
+  release();
+  await expect(page.getByRole("button", { name: "Approve and plan" })).toBeVisible();
+  expect(posts).toBe(1);
+  await expect(card(page, title)).toHaveCount(1);
+});
+
 test("Cancel on a ticket waiting for you closes it", async ({ page }) => {
   const title = unique("Cancel me");
   const dialog = await openDialog(page);

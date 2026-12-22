@@ -80,6 +80,11 @@ button.danger { background: transparent; color: var(--tone-danger); box-shadow: 
 button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--tone-danger) 10%, transparent); }
 button.icon { width: 30px; height: 30px; min-height: 0; padding: 0; border-radius: 50%; color: var(--label-2); font-size: 14px; }
 button:disabled, input:disabled, textarea:disabled { opacity: .45; cursor: default; }
+/* Sent, waiting for the lab: the pressed button spins until the answer comes. */
+button[aria-busy="true"] { cursor: progress; }
+button[aria-busy="true"]::after { content: ""; display: inline-block; width: .8em; height: .8em; margin-left: .45em; vertical-align: -.1em; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: busy-spin .7s linear infinite; }
+@keyframes busy-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { button[aria-busy="true"]::after { animation: none; border-right-color: currentColor; opacity: .5; } }
 :is(button, input, textarea, select, summary, .card, a):focus-visible {
   outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
 }

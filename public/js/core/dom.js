@@ -35,16 +35,42 @@ if (fromLink) {
 }
 export const TOKEN = localStorage.getItem("token") ?? "";
 
+// The button you just pressed (or the one that sent a form): the request it starts locks it, and the buttons beside it,
+// until the lab answers, so a slow answer can't be sent twice. Set while the click or submit is handled, then cleared.
+let pressed = null;
+const press = (b) => {
+  pressed = b;
+  setTimeout(() => (pressed = null));
+};
+document.addEventListener("click", (e) => press(e.target.closest?.("button") ?? null), true);
+document.addEventListener("submit", (e) => press(e.submitter ?? e.target.querySelector("button[type=submit], button:not([type])")), true);
+
+/** Disables the pressed button and the enabled buttons in its row or form; returns them, to enable again. */
+function lock(button) {
+  if (!button || button.disabled) return [];
+  const row = button.closest(".actions, form") ?? button.parentElement;
+  const all = [button, ...[...row.querySelectorAll("button")].filter((b) => b !== button && !b.disabled)];
+  for (const b of all) b.disabled = true;
+  button.setAttribute("aria-busy", "true");
+  return all;
+}
+
 export async function api(method, url, body) {
-  const res = await fetch(url, {
-    method,
-    headers: { "X-SDLCopilot-Token": TOKEN, ...(body ? { "Content-Type": "application/json" } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (res.status === 401) noKey();
-  if (!res.ok) throw new Error(data.error || res.statusText);
-  return data;
+  const locked = method === "GET" ? [] : lock(pressed);
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: { "X-SDLCopilot-Token": TOKEN, ...(body ? { "Content-Type": "application/json" } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (res.status === 401) noKey();
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  } finally {
+    for (const b of locked) b.disabled = false; // a screen redrawn meanwhile has new buttons: these are gone
+    locked[0]?.removeAttribute("aria-busy");
+  }
 }
 
 let keyless = false;
