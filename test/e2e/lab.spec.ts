@@ -313,6 +313,36 @@ test("Cancel on a ticket waiting for you closes it", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Approve and plan" })).toHaveCount(0);
 });
 
+test("Mark done on a ticket whose build changed nothing closes it as done, not cancelled", async ({ page }) => {
+  const title = unique("Nothing to change");
+  const dialog = await openDialog(page);
+  await dialog.getByRole("button", { name: "Blank" }).click();
+  await dialog.getByLabel("Title", { exact: true }).fill(title);
+  await dialog.getByLabel("Intent").fill("add() subtracts.");
+  await dialog.getByRole("button", { name: "Create ticket" }).click();
+  await expect(page.getByRole("button", { name: "Approve and plan" })).toBeVisible();
+  // The page as it is when a build changed no code: the ticket waits for your decision (the fake build always changes code).
+  await page.route(/\/api\/tickets\/[^/?]+$/, async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    if (route.request().method() === "GET" && json.ticket?.title === title) json.ticket.status = "needs_decision";
+    await route.fulfill({ response: res, json });
+  });
+  await page.locator("#d-close").click();
+  await card(page, title).locator(".row-title").click();
+  const done = page.getByRole("button", { name: "Mark done" });
+  await expect(done).toBeVisible();
+  await page.unroute(/\/api\/tickets\/[^/?]+$/);
+  await done.click();
+  await expect(card(page, title)).not.toHaveClass(/stopped/);
+  await expect(page.getByRole("button", { name: "Mark done" })).toHaveCount(0);
+  const status = () => page.evaluate(async (t) => {
+    const res = await fetch("/api/tickets", { headers: { "X-SDLCopilot-Token": localStorage.token } });
+    return (await res.json()).tickets.find((x: { title: string }) => x.title === t)?.status;
+  }, title);
+  await expect.poll(status).toBe("done");
+});
+
 test("keyboard only: Enter on a row's title opens the ticket; its button, with Space, brings the decision into view", async ({ page }) => {
   const title = unique("Keys only");
   const dialog = await openDialog(page);

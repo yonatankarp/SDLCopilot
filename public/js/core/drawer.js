@@ -189,7 +189,9 @@ function renderNow() {
   const tone = now.turn === "lab" ? (status(t).tone === "active" ? "active" : "neutral") : status(t).tone === "danger" ? "danger" : "active";
   $("d-turn").className = `turn-banner tone-${tone}`;
   $("d-turn").replaceChildren(toneIcon(now.turn === "you" && tone === "active" ? "attention" : tone),
-    el("div", {}, el("strong", { className: `turn ${now.turn}` }, `${now.turn === "you" ? "Your turn" : "Nothing for you"}: ${now.say}`), ...(now.next ? [el("span", { className: "turn-next" }, now.next)] : [])));
+    el("div", {}, el("strong", { className: `turn ${now.turn}` }, `${now.turn === "you" ? "Your turn" : "Nothing for you"}: ${now.say}`), ...(now.next ? [el("span", { className: "turn-next" }, now.next)] : [])),
+    // Nothing needed to change (the build changed no code): close it as done, not cancelled.
+    ...(t.status === "needs_decision" ? [el("button", { type: "button", className: "mark-done", title: "Nothing needs to change: close the ticket as done", onclick: () => api("POST", `/api/tickets/${t.id}/done`).catch(report) }, "Mark done")] : []));
   $("d-title").textContent = t.title;
   const parts = [el("span", { className: "repo-tag", title: t.repo }, repoName(t.repo)), ...heads.flatMap((h) => h(t))];
   $("d-sub").replaceChildren(...parts.flatMap((p, i) => (i ? [" · ", p] : [p])));

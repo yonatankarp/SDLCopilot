@@ -98,7 +98,7 @@ export async function startTicket({ lab, repos, worktreeRoot }: TicketDeps, body
 }
 
 /**
- * Tickets: the board's list, one ticket's detail, a new ticket, a follow-up message, cancel. Not a lab feature but
+ * Tickets: the board's list, one ticket's detail, a new ticket, a follow-up message, cancel, mark done. Not a lab feature but
  * the lab's front door: it uses the lab (how a ticket begins, every feature's fields) and the repos you can pick.
  */
 export function tickets({ lab, repos, worktreeRoot }: TicketDeps): Routes {
@@ -200,6 +200,15 @@ export function tickets({ lab, repos, worktreeRoot }: TicketDeps): Routes {
         method: "POST",
         path: /^\/api\/tickets\/([\w-]+)\/cancel$/,
         handle: ({ params: [id] }) => (ticketOf(id), reply(lab.cancel(id) ? 202 : 409, { ok: true })),
+      },
+      {
+        method: "POST",
+        path: /^\/api\/tickets\/([\w-]+)\/done$/,
+        handle: ({ params: [id] }) => {
+          ticketOf(id);
+          if (!lab.markDone(id)) throw new HttpError(409, "Only a ticket waiting for you, with nothing running, can be marked done");
+          return reply(202, { ok: true });
+        },
       },
     ],
   };

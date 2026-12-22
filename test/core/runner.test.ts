@@ -96,6 +96,23 @@ test("cancel settles a pending request and marks the ticket cancelled", async ()
   assert.equal(store.listItems("t-1")[0].meta.state, "expired");
 });
 
+test("mark done closes a ticket waiting for your decision as done; a running ticket can't be marked done", async () => {
+  let release!: () => void;
+  const { store, runner } = setup(async function* () {
+    await new Promise<void>((r) => (release = r));
+    yield result(0);
+  });
+  runner.enqueue("t-1", "p");
+  await rest();
+  assert.equal(runner.markDone("t-1"), false);
+  assert.equal(store.getTicket("t-1")!.status, "running");
+  release();
+  await rest();
+  store.updateTicket("t-1", { status: "needs_decision" });
+  assert.equal(runner.markDone("t-1"), true);
+  assert.equal(store.getTicket("t-1")!.status, "done");
+});
+
 test("a run that throws is marked failed with the error", async () => {
   const { store, runner, statusIs } = setup(async function* () {
     throw new Error("auth failed");
