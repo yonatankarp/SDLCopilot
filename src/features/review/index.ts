@@ -1,10 +1,10 @@
 import { type Settings, whole } from "../../core/settings.ts";
-import type { SDKResultSuccess } from "@anthropic-ai/claude-agent-sdk";
-import type { FeatureFactory, Run, StepContext } from "../../core/feature.ts";
+import type { FeatureFactory, StepContext } from "../../core/feature.ts";
+import { reviewStep } from "../../core/review-step.ts";
 import { status } from "../../core/statuses.ts";
 import type { Item, Ticket } from "../../core/store.ts";
 import { when } from "../../core/markdown.ts";
-import { type Handoff, renderReview, REVIEW_SCHEMA, type ReviewOutput, reviewFixPrompt, reviewPrompt, judge, type Previous, stuck } from "./prompts.ts";
+import { type Finding, renderReview, REVIEW_SCHEMA, type ReviewOutput, reviewFixPrompt, reviewPrompt, judge, type Previous, stuck } from "./prompts.ts";
 
 /** The reviewer reads code and nothing else: no Bash, no questions (it reports, the build fixes). */
 export const REVIEW_TOOLS = ["Read", "Glob", "Grep"];
@@ -27,14 +27,33 @@ export interface ReviewSettings {
  * Step 04: after the checks pass, a reviewer in a session of its own reads the change. Blocking findings go back to
  * the build's session, at most maxRounds times; then the ticket waits for you. Not installed: a passing build is done.
  */
-/** The review's counts on a job: the review round of this cycle. */
-type ReviewCounts = { round: number };
-
 export const review = (s: ReviewSettings): FeatureFactory => (core) => {
   const { diff } = s;
-  const { addItem, setStatus, enqueue, store } = core;
+  const { addItem, setStatus, store } = core;
   /** The commit each queued review reads (by ticket): its card keeps it, so the next cycle can read only what changed since. */
   const reviewedAt = new Map<string, string | undefined>();
+
+  /** The reviewer's verdict. Blocking findings go back to the build's session, until maxRounds; then it waits for you. */
+  const step = reviewStep<ReviewOutput, Finding>(core, {
+    name: "review", failed: "review_failed", label: "review", who: "reviewer", maxRounds: () => s.maxRounds, fixPrompt: reviewFixPrompt,
+    judge: ({ ticket }, out, round) => {
+      // The rows' gaps join the reviewer's own findings (09d); against the spec the review saw.
+      const ctx = core.reviewContext(ticket);
+      const prev = previousReview(ticket.id, round);
+      const result = judge(ctx.docs?.spec, out, prev);
+      const blocking = result.findings.filter((f) => f.severity === "blocking");
+      const security = out.security && typeof out.security.relevant === "boolean" ? { relevant: out.security.relevant, reason: String(out.security.reason ?? "") } : { relevant: false, reason: "" };
+      return {
+        text: renderReview(result),
+        meta: { security, visual: ctx.screens ?? "", head: reviewedAt.get(ticket.id), findings: result.findings, tests: result.tests, previous: result.previous, criteria: result.criteria },
+        blocking,
+        // The last fix changed none of them: another fix run would send the same list back. Ask you instead.
+        stuck: prev && stuck(blocking, result.previous ?? [])
+          ? `The review found the same blocking problems as the last one, so the lab stopped instead of sending them back again: ${blocking.map((f) => f.title).join("; ")}. Reply with what to do: a fix, or why a finding doesn't apply.`
+          : undefined,
+      };
+    },
+  });
 
   /**
    * The review before this one: the round just before in this cycle, or, starting a new cycle (a follow-up, a CI fix,
@@ -85,7 +104,7 @@ export const review = (s: ReviewSettings): FeatureFactory => (core) => {
       addItem(ticket.id, { kind: "error", text: "The build changed no code, so there is nothing to review or ship. Tell the agent what to do next, or press Mark done if nothing needed to change.", meta: {} });
       return void setStatus(ticket.id, "needs_decision");
     }
-    const round = core.counters<ReviewCounts>(job).round ?? 0;
+    const round = step.round(job);
     if (round === 0 && (await unchangedOnPr(ticket))) {
       addItem(ticket.id, { kind: "ship", text: "The run changed no code since the last review passed, so nothing was reviewed or pushed: pushing would only start CI over. The lab keeps watching the pull request.", meta: {} });
       return core.feature("ship")!.watchAgain(ticket.id); // unchangedOnPr: ship is installed
@@ -100,38 +119,8 @@ export const review = (s: ReviewSettings): FeatureFactory => (core) => {
     const visual = ctx.screens ?? "";
     const prev = previousReview(ticket.id, round);
     const head = s.head?.(ticket);
-    enqueue(ticket.id, reviewPrompt({ ...docs, issue }, change, checkCommand, prev, visual, await changedSince(ticket, prev)), { phase: "review", label: `review, round ${round + 1}`, counters: core.withCounters(job, { round }) });
+    step.queue(ticket, job, reviewPrompt({ ...docs, issue }, change, checkCommand, prev, visual, await changedSince(ticket, prev)));
     reviewedAt.set(ticket.id, head);
-  }
-
-  /** The reviewer's verdict. Blocking findings go back to the build's session, until maxRounds; then it waits for you. */
-  function reviewed(run: Run, msg: SDKResultSuccess): void | Promise<void> {
-    const { ticket, job } = run;
-    const round = core.counters<ReviewCounts>(job).round ?? 0;
-    const meta = { costUsd: msg.total_cost_usd, turns: msg.num_turns, ...run.model };
-    const out = msg.structured_output as Partial<ReviewOutput> | undefined;
-    if (typeof out?.summary !== "string" || !Array.isArray(out.findings)) {
-      addItem(ticket.id, { kind: "error", text: "The reviewer returned no findings list.", meta });
-      return void setStatus(ticket.id, "review_failed");
-    }
-    // The rows' gaps join the reviewer's own findings (09d); against the spec the review saw.
-    const ctx = core.reviewContext(ticket);
-    const spec = ctx.docs?.spec;
-    const prev = previousReview(ticket.id, round);
-    const result = judge(spec, out as ReviewOutput, prev);
-    const blocking = result.findings.filter((f) => f.severity === "blocking");
-    const head = reviewedAt.get(ticket.id);
-    const security = out.security && typeof out.security.relevant === "boolean" ? { relevant: out.security.relevant, reason: String(out.security.reason ?? "") } : { relevant: false, reason: "" };
-    const visual = ctx.screens ?? "";
-    addItem(ticket.id, { kind: "review", text: renderReview(result), meta: { ...meta, security, visual, round: round + 1, head, findings: result.findings, tests: result.tests, previous: result.previous, blocking: blocking.length, criteria: result.criteria } });
-    if (!blocking.length) return core.continueAfter("review", { ticket: store.getTicket(ticket.id)!, job, signal: run.signal });
-    if (round >= s.maxRounds) return void setStatus(ticket.id, "review_failed");
-    // The last fix changed none of them: another fix run would send the same list back. Ask you instead.
-    if (prev && stuck(blocking, result.previous ?? [])) {
-      addItem(ticket.id, { kind: "error", text: `The review found the same blocking problems as the last one, so the lab stopped instead of sending them back again: ${blocking.map((f) => f.title).join("; ")}. Reply with what to do: a fix, or why a finding doesn't apply.`, meta: {} });
-      return void setStatus(ticket.id, "review_failed");
-    }
-    enqueue(ticket.id, reviewFixPrompt(blocking), { resume: true, fix: true, label: `fix after review ${round + 1}`, counters: core.withCounters(job, { round: round + 1 }) });
   }
 
   return {
@@ -146,7 +135,7 @@ export const review = (s: ReviewSettings): FeatureFactory => (core) => {
       : undefined,
     phases: [{
       name: "review", order: 40, tools: REVIEW_TOOLS, maxTurns: 40, model: { tier: "strong", effort: "high" }, modelFallback: "plan", // tickets from 03e: the plan's, the other strong-model reader
-      schema: REVIEW_SCHEMA, ownSession: true, running: "reviewing", failed: "review_failed", onSuccess: reviewed,
+      schema: REVIEW_SCHEMA, ownSession: true, running: "reviewing", failed: "review_failed", onSuccess: step.reviewed,
     }],
     afterBuild: start,
     api: {
