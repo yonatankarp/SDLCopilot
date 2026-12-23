@@ -176,3 +176,6 @@ export const SEC_BLOCKING = { severity: "blocking", file: "math.js", line: 3, ti
 
 export const verdictFlag = (findings: unknown[], relevant: boolean, reason: string) =>
   msg({ type: "result", subtype: "success", result: "", structured_output: { summary: "Checked against the plan.", findings, security: { relevant, reason } }, total_cost_usd: 0.03, num_turns: 3, session_id: "s-review" });
+
+/** An env's PATH whatever its case: on Windows process.env's entries spell it Path. */
+export const envPath = (env: object): string | undefined => Object.entries(env).find(([k]) => k.toUpperCase() === "PATH")?.[1];

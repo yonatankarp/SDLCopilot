@@ -74,9 +74,16 @@ function setup(o: { github?: boolean; claude?: string | null; enabled?: boolean;
   createTicket(store, { id: "t-src", repo, title: "Fix add", prompt: "add() subtracts.", models: MODELS, status: "done", phase: "build", branch: "b", worktree: path.join(root, "gone"), sessionId: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
   const add = (kind: string, text: string, meta: Record<string, unknown> = {}, id = "t-src") => lab.addItem(id, { kind, text, meta });
   const ci = () => add("ship", "CI failed (windows): the agent fixes it.", { watch: "ci", sha: "abc123", run: true });
+  // A retro ends with a retro or error item on its ticket, then a proposal item if it proposed something. One that
+  // started is waited for to its end: opening the proposal's worktree takes seconds on Windows or a loaded machine.
+  const ends = (id: string) => store.listItems(id).filter((i) => i.kind === "retro" || (i.kind === "error" && i.meta.retro));
+  const proposalItems = () => store.listTickets().flatMap((t) => store.listItems(t.id)).filter((i) => i.kind === "proposal").length;
   const merge = async (id = "t-src", wait = 150) => {
+    const [asked, ended, proposed] = [prompts.length, ends(id).length, proposalItems()];
     lab.core.setStatus(id, "merged");
     for (let i = 0; i < wait / 10; i++) await sleep(10);
+    const done = () => ends(id).length > ended && (!ends(id).at(-1)!.meta.proposed || proposalItems() > proposed);
+    for (let i = 0; i < 1000 && prompts.length > asked && !done(); i++) await sleep(10);
   };
   const proposals = () => store.listTickets().filter((t) => t.id !== "t-src");
   const proposal = () => proposals()[0];
@@ -243,7 +250,7 @@ test("revise with \"drop change 2\" → new proposal item without it, back in pr
 test("approve on GitHub repo → only instruction files changed, PR body contains evidence, base unchanged (AC13)", async () => {
   const s = setup({ github: true });
   s.ci();
-  await s.merge(undefined, 400);
+  await s.merge();
   const p = s.proposal();
   await s.post(p.id, { decision: "approve" });
   for (let i = 0; i < 100 && s.store.getTicket(p.id)!.status !== "pr_open"; i++) await sleep(20);

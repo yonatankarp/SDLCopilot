@@ -2,6 +2,7 @@
 # type-check and the whole test suite, including the real check sandbox, on each.
 # Pull requests and pushes run Linux only: GitHub's macOS runners sometimes never start, and a job left waiting
 # 15 minutes is cancelled, which turned runs red with nothing wrong. All three run nightly (and on demand).
+# A red nightly opens an issue (the nightly-report job below), so it gets seen.
 # The audit job checks the dependencies for known vulnerabilities, once per run.
 name: test
 
@@ -10,7 +11,7 @@ on:
     branches: [main]
   pull_request:
   schedule:
-    - cron: "0 3 * * *"
+    - cron: "17 3 * * *" # off the hour, where GitHub delays scheduled runs most
   workflow_dispatch:
 
 permissions:
@@ -20,14 +21,15 @@ jobs:
   test:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    # The sandbox runtime's Windows support is alpha: a red Windows run is reported, but doesn't fail the PR.
-    continue-on-error: ${{ matrix.os == 'windows-latest' }}
+    timeout-minutes: 30 # Linux takes about 2 minutes, Windows about 10
     strategy:
       fail-fast: false
       matrix:
         # ubuntu-24.04, not -latest: on the 26.04 image bubblewrap's nested user namespace gets no
         # capabilities even with the sysctl below. 24.04 is what the sandbox runtime's own CI uses.
-        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-24.04","macos-latest","windows-latest"]' || '["ubuntu-24.04"]') }}
+        # macos-15-intel, not -latest: in December 2026 GitHub's arm64 macOS runners were short, and the job was
+        # cancelled before any step ran ("not acquired by Runner"). Move back once arm64 jobs start again.
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-24.04","macos-15-intel","windows-latest"]' || '["ubuntu-24.04"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -73,6 +75,7 @@ jobs:
   audit:
     name: audit
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -96,6 +99,7 @@ jobs:
   e2e:
     name: e2e
     runs-on: ubuntu-24.04
+    timeout-minutes: 20 # about 2 minutes
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -103,6 +107,14 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Playwright version
+        id: playwright
+        run: echo "version=$(node -p 'require("@playwright/test/package.json").version')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      # With the browser cached this only installs its system packages.
       - run: npx playwright install --with-deps chromium
       # The real-SDK test runs its check in the real sandbox: the same setup as the test job's.
       - run: |
@@ -119,3 +131,29 @@ jobs:
         with:
           name: playwright-traces
           path: test-results/
+
+  # A nightly run that fails, or has a job that never started, opens one issue and adds a comment to it each night it
+  # stays red. The first green nightly closes it.
+  nightly-report:
+    name: nightly report
+    if: ${{ always() && github.event_name == 'schedule' }}
+    needs: [test, audit, e2e]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+      RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - run: |
+          title="The nightly test run is red"
+          open=$(gh issue list --state open --search "in:title \"$title\"" --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -n1)
+          if [ "$RED" = true ]; then
+            if [ -n "$open" ]; then gh issue comment "$open" --body "Still red: $RUN"
+            else gh issue create --title "$title" --body "A job of the nightly run (Linux, macOS, Windows, e2e, audit) failed or never started: $RUN"; fi
+          elif [ -n "$open" ]; then
+            gh issue close "$open" --comment "Green again: $RUN"
+          fi

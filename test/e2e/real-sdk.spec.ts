@@ -1,12 +1,12 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
+import { serverDir } from "./servers.ts";
 
 // Everything real but the model: the Agent SDK and its CLI, the agent's tools and canUseTool, the check sandbox,
 // git, the push. The model is test/e2e/fake-model.ts. One ticket, from the dialog to an open pull request.
-const dir = path.join(os.tmpdir(), "sdlcopilot-e2e-real-sdk"); // playwright.config.ts
+const dir = serverDir("real-sdk"); // playwright.config.ts
 
 test("a ticket runs on the real SDK: its sandboxed Bash runs unasked, its Write edits the worktree, the sandboxed check passes, the branch is pushed", async ({ page }) => {
   test.setTimeout(120_000); // the SDK's CLI starts once per run: spec, plan, build, review

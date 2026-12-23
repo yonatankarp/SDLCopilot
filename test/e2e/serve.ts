@@ -16,7 +16,6 @@ import { startFakeModel } from "./fake-model.ts";
 // Nothing here may reach your GitHub. The lab's gh is the fake below; this makes any real gh the agent might run
 // (its Bash) fail its login instead of acting as you. Pushes go to the local bare repo (insteadOf, below).
 Object.assign(process.env, { GH_TOKEN: "e2e-no-access", GITHUB_TOKEN: "e2e-no-access" });
-fs.rmSync(process.env.E2E_DIR!, { recursive: true, force: true });
 fs.mkdirSync(process.env.E2E_DIR!, { recursive: true });
 // The resolved path (macOS: /var is /private/var), as the lab stores a repo picked in the dialog: one repo, one path.
 const dir = fs.realpathSync.native(process.env.E2E_DIR!);

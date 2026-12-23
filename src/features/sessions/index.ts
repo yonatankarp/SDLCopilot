@@ -35,7 +35,8 @@ export function applyPlan(tasks: Task[], input: any): Task[] {
 }
 
 /** The repo a session works in: a Claude Code worktree counts as the repo it was cut from. */
-export const repoOf = (cwd: string) => path.basename(cwd.split(`${path.sep}.claude${path.sep}worktrees${path.sep}`)[0]);
+// Either separator: on Windows a session's cwd can come with / or \.
+export const repoOf = (cwd: string) => path.basename(cwd.split(/[\\/]\.claude[\\/]worktrees[\\/]/)[0]);
 
 const alive = (pid: number) => {
   try {
