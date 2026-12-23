@@ -1531,5 +1531,5 @@ test("a CI-fix run gets at most 30k characters of the failed jobs' logs in all, 
   const jobs = [...a.prompts[0].matchAll(/<job name="[^"]*">\n([\s\S]*?)\n<\/job>/g)].map((m) => m[1]);
   assert.equal(jobs.length, 5);
   assert.ok(jobs.join("").length <= 30_000, `${jobs.join("").length} characters of logs`);
-  assert.ok(jobs.every((j) => j.endsWith("Error: expected 5, got -1")), "each job keeps its end, where the failure is");
+  assert.ok(jobs.every((j) => j.trimEnd().endsWith("Error: expected 5, got -1")), "each job keeps its end, where the failure is");
 });
