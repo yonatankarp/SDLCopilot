@@ -45,6 +45,9 @@ export interface PrView {
   changedFiles?: number;
 }
 
+/** A gh or git failure as one line: its stderr when it has one. */
+export const message = (e: unknown) => String((e as { stderr?: string }).stderr || (e instanceof Error ? e.message : e)).trim();
+
 export const PR_FIELDS = "state,isDraft,mergeable,mergeStateStatus,headRefOid,baseRefName,statusCheckRollup,reviewDecision,comments,reviews,changedFiles";
 
 /** Comments the agent may act on: people with write access, like the issues feature's (anyone can comment). */
