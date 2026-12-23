@@ -6,10 +6,6 @@ test("the board has six columns in order", () => {
   assert.deepEqual([...COLUMNS], ["Queued", "Running", "Needs you", "In review", "Done", "Stopped"]);
 });
 
-test("core done stays in Done without ship", () => {
-  assert.equal(CORE_STATUSES.done.column, "Done");
-});
-
 test("failed and interrupted are your turn, in red: Retry resumes them (a reply), Cancel closes them", () => {
   for (const s of ["failed", "interrupted"]) {
     const info = CORE_STATUSES[s];

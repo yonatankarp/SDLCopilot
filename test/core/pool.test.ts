@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import type { QueryFn } from "../../src/core/runner.ts";
 import { openStore, type Ticket } from "../../src/core/store.ts";
-import { createTicket, envPath, makeLab, MODELS, msg, result } from "../lab.ts";
+import { createTicket, envPath, makeLab, msg, result, until } from "../lab.ts";
 import { commitPaths } from "../../src/features/checks/sandbox.ts";
 
 /** A lab whose runs each wait until the test lets them finish (or ask you something). */
@@ -28,7 +28,7 @@ function pool(maxParallel: number, n: number) {
   const lab = makeLab({ store, events, query, maxParallel });
   const ids = Array.from({ length: n }, (_, i) => `t-${i + 1}`);
   for (const id of ids) {
-    createTicket(store, { id, repo: "/tmp/repo", baseBranch: "main", prUrl: null, title: id, prompt: "p", models: MODELS, status: "queued", phase: "build", branch: `agent/${id}`, worktree: `/tmp/wt/${id}`, sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+    createTicket(store, { id, title: id, branch: `agent/${id}`, worktree: `/tmp/wt/${id}` });
   }
   const statusIs = (id: string, s: string) => new Promise<void>((resolve) => events.on("ticket", (t: Ticket) => t.id === id && t.status === s && resolve()));
   const tick = () => new Promise((r) => setTimeout(r, 10));
@@ -38,7 +38,7 @@ function pool(maxParallel: number, n: number) {
 test("runs up to maxParallel tickets at once; finishing one starts the next", async () => {
   const { lab, ids, started, asks, finish, statusIs, tick, store } = pool(3, 4);
   for (const id of ids) lab.enqueue(id, "p");
-  await tick();
+  await until(() => started.length === 3, "3 started");
   assert.deepEqual(started, ["t-1", "t-2", "t-3"]);
   assert.equal(store.getTicket("t-4")!.status, "queued");
 
@@ -47,29 +47,29 @@ test("runs up to maxParallel tickets at once; finishing one starts the next", as
   await tick();
   finish.get("t-2")!();
   await done;
-  await tick();
+  await until(() => started.length === 4, "4 started");
   assert.deepEqual(started, ["t-1", "t-2", "t-3", "t-4"]);
 });
 
 test("a run waiting for your answer frees its slot", async () => {
   const { lab, started, asks, statusIs, tick, store } = pool(1, 0);
   for (const id of ["t-ask", "t-2"]) {
-    createTicket(store, { id, repo: "/tmp/repo", baseBranch: "main", prUrl: null, title: id, prompt: "p", models: MODELS, status: "queued", phase: "build", branch: `agent/${id}`, worktree: `/tmp/wt/${id}`, sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+    createTicket(store, { id, title: id, branch: `agent/${id}`, worktree: `/tmp/wt/${id}` });
     lab.enqueue(id, "p");
   }
-  await tick();
+  await until(() => started.length === 1, "1 started");
   assert.deepEqual(started, ["t-ask"]);
   const needs = statusIs("t-ask", "needs_input");
   asks.get("t-ask")!();
   await needs;
-  await tick();
+  await until(() => started.length === 2, "2 started");
   assert.deepEqual(started, ["t-ask", "t-2"]);
 });
 
 test("cancel stops only its own ticket", async () => {
-  const { lab, ids, asks, finish, statusIs, tick, store } = pool(2, 2);
+  const { lab, ids, started, asks, finish, statusIs, tick, store } = pool(2, 2);
   for (const id of ids) lab.enqueue(id, "p");
-  await tick();
+  await until(() => started.length === 2, "2 started");
   const cancelled = statusIs("t-1", "cancelled");
   assert.ok(lab.cancel("t-1"));
   asks.get("t-1")!();
@@ -109,7 +109,7 @@ test("the agent's Bash: sandboxed in the build, test files read-only in a fix ru
   const [own, gradle] = [path.join(checkHome, "homes", "wt"), path.join(checkHome, ".gradle")]; // the ticket's own home (its worktree's folder)
   const gradleScripts = ["init.d", "init.gradle", "init.gradle.kts", "gradle.properties"].map((f) => path.join(gradle, f));
   const lab = makeLab({ store, events, query, agentSandbox: { allowedDomains: ["registry.npmjs.org"], env: { PATH: "" }, home: "/Users/me", checkHome } });
-  createTicket(store, { id: "t-1", repo, baseBranch: "main", prUrl: null, title: "t", prompt: "p", models: MODELS, status: "queued", phase: "build", branch: "agent/t-1", worktree: wt, sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  createTicket(store, { repo, worktree: wt });
   const settled = () => new Promise<void>((resolve) => events.on("ticket", (t: Ticket) => ["done", "failed", "plan_review"].includes(t.status) && resolve()));
 
   let s = settled();
@@ -170,7 +170,7 @@ test("a sandboxed command the SDK's own check flagged (a sed with `\\]`) runs wi
     yield result(0);
   })();
   const lab = makeLab({ store, events, query, agentSandbox: { allowedDomains: [], env: { PATH: "" }, home: "/Users/me" } });
-  createTicket(store, { id: "t-1", repo: wt, baseBranch: "main", prUrl: null, title: "t", prompt: "p", models: MODELS, status: "queued", phase: "build", branch: "agent/t-1", worktree: wt, sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  createTicket(store, { repo: wt, worktree: wt });
   const asked = new Promise<string>((resolve) => events.on("item", (i: { kind: string; id: string }) => i.kind === "request" && resolve(i.id)));
   lab.enqueue("t-1", "p");
   lab.answer(await asked, { allow: false });

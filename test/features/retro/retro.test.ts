@@ -14,14 +14,13 @@ import { frictionOf, redact } from "../../../src/features/retro/record.ts";
 import { shipping } from "../../../src/features/ship/index.ts";
 import { openTicket } from "../../../src/features/tickets/index.ts";
 import { baseRef } from "../../../src/features/tickets/repos.ts";
-import { createTicket, makeLab, MODELS, msg } from "../../lab.ts";
+import { createTicket, makeLab, msg, until } from "../../lab.ts";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { cwd, encoding: "utf8", stdio: "pipe" }).trim();
 const write = (dir: string, file: string, text: string) => {
   fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
   fs.writeFileSync(path.join(dir, file), text);
 };
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const change = (over: Record<string, unknown> = {}) => ({
   file: "CLAUDE.md", action: "append", find: "", text: "- Build test paths with path.join: Windows CI failed on a slash.", reason: "Windows paths broke CI",
@@ -71,20 +70,23 @@ function setup(o: { github?: boolean; claude?: string | null; enabled?: boolean;
     retro({ enabled: o.enabled ?? true, query, open: (x) => open(x), readInstructions, baseRef: (r) => baseRef(r, repos) }),
   ] });
   open = async (x) => (await openTicket({ lab, repos, worktreeRoot: wts }, x)).ticket;
-  createTicket(store, { id: "t-src", repo, title: "Fix add", prompt: "add() subtracts.", models: MODELS, status: "done", phase: "build", branch: "b", worktree: path.join(root, "gone"), sessionId: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  createTicket(store, { id: "t-src", repo, title: "Fix add", prompt: "add() subtracts.", status: "done", branch: "b", worktree: path.join(root, "gone") });
   const add = (kind: string, text: string, meta: Record<string, unknown> = {}, id = "t-src") => lab.addItem(id, { kind, text, meta });
   const ci = () => add("ship", "CI failed (windows): the agent fixes it.", { watch: "ci", sha: "abc123", run: true });
-  // A retro ends with a retro or error item on its ticket, then a proposal item if it proposed something. One that
-  // started is waited for to its end: opening the proposal's worktree takes seconds on Windows or a loaded machine.
+  // A retro ends with a retro or error item on its ticket, then a proposal item if it proposed something. Its model
+  // call starts as the status changes; one that started is waited for to its end, however long opening the
+  // proposal's worktree takes (seconds on Windows or a loaded machine).
   const ends = (id: string) => store.listItems(id).filter((i) => i.kind === "retro" || (i.kind === "error" && i.meta.retro));
   const proposalItems = () => store.listTickets().flatMap((t) => store.listItems(t.id)).filter((i) => i.kind === "proposal").length;
-  const merge = async (id = "t-src", wait = 150) => {
+  const merge = async (id = "t-src") => {
     const [asked, ended, proposed] = [prompts.length, ends(id).length, proposalItems()];
     lab.core.setStatus(id, "merged");
-    for (let i = 0; i < wait / 10; i++) await sleep(10);
-    const done = () => ends(id).length > ended && (!ends(id).at(-1)!.meta.proposed || proposalItems() > proposed);
-    for (let i = 0; i < 1000 && prompts.length > asked && !done(); i++) await sleep(10);
+    await new Promise((r) => setImmediate(r));
+    if (prompts.length === asked) return; // no retro started
+    await until(() => ends(id).length > ended && (!ends(id).at(-1)!.meta.proposed || proposalItems() > proposed), `${id}'s retro`, 30_000);
   };
+  /** After a revise: the proposal is back for your decision. */
+  const revised = (id: string) => until(() => store.getTicket(id)!.status === "proposal_review", "the revised proposal", 30_000);
   const proposals = () => store.listTickets().filter((t) => t.id !== "t-src");
   const proposal = () => proposals()[0];
   const itemsOf = (id: string) => store.listItems(id);
@@ -92,7 +94,7 @@ function setup(o: { github?: boolean; claude?: string | null; enabled?: boolean;
     const route = lab.routes().find((r) => r.method === "POST" && (r.path as RegExp).test(`/api/tickets/${id}/proposal`))!;
     return route.handle({ req: (async function* () { yield Buffer.from(JSON.stringify(body)); })() as never, params: [id], url: new URL("http://x") } as never);
   };
-  return { root, bare, repo, store, lab, prompts, options, bodies, add, ci, merge, proposals, proposal, itemsOf, post, setAnswer: (f: () => unknown) => (answer = f), git };
+  return { root, bare, repo, store, lab, prompts, options, bodies, add, ci, merge, revised, proposals, proposal, itemsOf, post, setAnswer: (f: () => unknown) => (answer = f), git };
 }
 
 const item = (kind: string, meta: Record<string, unknown> = {}, text = "t"): Item => ({ id: Math.random().toString(), ticketId: "x", kind, text, meta, ts: 0 });
@@ -156,7 +158,7 @@ test("pr_closed / cancelled: no retro (AC4)", async () => {
   const s = setup();
   s.ci();
   for (const st of ["pr_closed", "cancelled", "failed", "interrupted"]) s.lab.core.setStatus("t-src", st);
-  await sleep(100);
+  await new Promise((r) => setImmediate(r)); // a retro's model call starts as the status changes
   assert.equal(s.prompts.length, 0);
 });
 
@@ -240,7 +242,7 @@ test("revise with \"drop change 2\" → new proposal item without it, back in pr
   assert.equal(s.store.getTicket(p.id)!.status, "proposal_review");
   s.setAnswer(() => ({ summary: "", changes: [change({ text: "- one" })] }));
   await s.post(p.id, { decision: "revise", feedback: "drop change 2" });
-  for (let i = 0; i < 50 && s.store.getTicket(p.id)!.status !== "proposal_review"; i++) await sleep(10);
+  await s.revised(p.id);
   assert.equal(s.store.getTicket(p.id)!.status, "proposal_review");
   const last = s.itemsOf(p.id).findLast((i) => i.kind === "proposal")!;
   assert.ok(last.text.includes("- one") && !last.text.includes("- two"));
@@ -253,7 +255,7 @@ test("approve on GitHub repo → only instruction files changed, PR body contain
   await s.merge();
   const p = s.proposal();
   await s.post(p.id, { decision: "approve" });
-  for (let i = 0; i < 100 && s.store.getTicket(p.id)!.status !== "pr_open"; i++) await sleep(20);
+  await until(() => s.store.getTicket(p.id)!.status === "pr_open", "the proposal's PR", 30_000);
   assert.equal(s.store.getTicket(p.id)!.status, "pr_open");
   const branch = s.store.getTicket(p.id)!.branch;
   assert.equal(git(s.bare, "diff", "--name-only", "main", branch), "CLAUDE.md");
@@ -303,4 +305,48 @@ test("no CLAUDE.md → append creates it (R19)", async () => {
   const p = s.proposal();
   await s.post(p.id, { decision: "approve" });
   assert.match(fs.readFileSync(path.join(p.worktree, "CLAUDE.md"), "utf8"), /^- Build test paths/);
+});
+
+test("a proposal ticket builds like any ticket: a later ship run is a build run, not the tool-less retro phase", async () => {
+  const s = setup();
+  s.ci();
+  await s.merge();
+  const p = s.proposal();
+  assert.equal(p.phase, "build");
+  await s.post(p.id, { decision: "approve" });
+  assert.equal(s.store.getTicket(p.id)!.phase, "build");
+  const before = s.options.length;
+  s.lab.enqueue(p.id, "CI failed: fix it", { resume: true, label: "fix CI" }); // as ship's CI run does
+  const run = await until(() => s.options[before], "the fix run");
+  assert.ok(Array.isArray(run.tools) && run.tools.length > 0, "with tools");
+  assert.equal(run.outputFormat, undefined, "no retro JSON output");
+});
+
+test("a revision that proposes nothing keeps the previous changes, pending with buttons, in proposal_review", async () => {
+  const s = setup();
+  s.ci();
+  await s.merge();
+  const p = s.proposal();
+  s.setAnswer(() => ({ summary: "", changes: [] }));
+  await s.post(p.id, { decision: "revise", feedback: "drop everything" });
+  await s.revised(p.id);
+  const items = s.itemsOf(p.id);
+  assert.match(items.findLast((i) => i.kind === "error")!.text, /proposed nothing/);
+  const last = items.findLast((i) => i.kind === "proposal")!;
+  assert.equal(last.meta.state, "pending", "the UI shows the buttons on a pending item");
+  assert.match(last.text, /path\.join/);
+  // and the user can still decide
+  await s.post(p.id, { decision: "reject" });
+  assert.equal(s.store.getTicket(p.id)!.status, "proposal_rejected");
+});
+
+test("a model failure during revision also returns to a pending proposal", async () => {
+  const s = setup();
+  s.ci();
+  await s.merge();
+  const p = s.proposal();
+  s.setAnswer(() => { throw new Error("boom"); });
+  await s.post(p.id, { decision: "revise", feedback: "x" });
+  await s.revised(p.id);
+  assert.equal(s.itemsOf(p.id).findLast((i) => i.kind === "proposal")!.meta.state, "pending");
 });

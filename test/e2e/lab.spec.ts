@@ -4,28 +4,15 @@ import path from "node:path";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { serverDir } from "./servers.ts";
+import { card, openDialog } from "./page.ts";
 
 // The core loop through the real page: a ticket made in the dialog goes spec → plan → build → review → PR.
 const dir = serverDir("lab"); // playwright.config.ts
 const ghCalls = (): string[][] => fs.readFileSync(path.join(dir, "gh-calls.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
 
-async function openDialog(page: Page) {
-  await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
-  await page.getByRole("button", { name: "New ticket" }).click();
-  const dialog = page.getByRole("dialog", { name: "New ticket" });
-  // The repo's forms and issues load after it's picked; a form clicked before would be replaced.
-  await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/api/intent-forms")),
-    page.waitForResponse((r) => r.url().includes("/api/issues?")),
-    dialog.getByLabel("Repository", { exact: true }).selectOption({ label: "demo" }),
-  ]);
-  return dialog;
-}
-
 /** Cancel asks first, in the page: this says yes. */
 const confirmCancel = (page: Page) => page.getByRole("alertdialog", { name: "Cancel this ticket?" }).getByRole("button", { name: "Cancel ticket" }).click();
 
-const card = (page: Page, title: string) => page.locator("#board .row, #board .chip", { hasText: title });
 
 /** Stopped tickets are chips that show on request. */
 async function showStopped(page: Page) {
@@ -61,7 +48,7 @@ const redraw = (page: Page) =>
 
 async function askedTicket(page: Page) {
   const title = unique("Asked, half-answered");
-  const dialog = await openDialog(page);
+  const dialog = await openDialog(page, dir);
   await dialog.getByRole("button", { name: "Blank" }).click();
   await dialog.getByLabel("Title", { exact: true }).fill(title);
   await dialog.getByLabel("Intent").fill("[asks] add() subtracts.");
@@ -89,8 +76,10 @@ async function holdIssue(page: Page, n: number, { fail = false } = {}) {
   };
 }
 
-test("board: a summary, Needs you by kind, the phases by name; a failure opens with the cursor in the reply box; axe passes", async ({ page }) => {
+test("board: titled SDLCopilot, a summary, Needs you by kind, the phases by name; a failure opens with the cursor in the reply box; axe passes", async ({ page }) => {
   await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
+  await expect(page).toHaveTitle(/^(\(\d+\) )?SDLCopilot$/); // the count of tickets waiting for you comes first
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("SDLCopilot");
   const summary = page.getByRole("group", { name: "Summary" });
   for (const label of ["Needs you", "Running", "On GitHub", "Spent today"]) await expect(summary).toContainText(label);
   await expect(summary).toContainText(/\d+ failed/);
@@ -155,15 +144,9 @@ test("each part shows while its data loads, and says so in place when it fails",
   await expect(page.locator("#debug").getByRole("alert")).toHaveText("Couldn't load the runs: detail down");
 });
 
-test("the page is titled SDLCopilot", async ({ page }) => {
-  await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
-  await expect(page).toHaveTitle(/^(\(\d+\) )?SDLCopilot$/); // the count of tickets waiting for you comes first
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("SDLCopilot");
-});
-
 test("Blank, spec first: approve the spec and the plan, the ticket ends as an open PR; its change, its record, a follow-up", async ({ page }) => {
   const title = unique("Fix add from Blank");
-  const dialog = await openDialog(page);
+  const dialog = await openDialog(page, dir);
   await dialog.getByRole("button", { name: "Blank" }).click();
   await dialog.getByLabel("Title", { exact: true }).fill(title);
   await dialog.getByLabel("Intent").fill("add() subtracts; it should add.");
@@ -197,7 +180,7 @@ test("Blank, spec first: approve the spec and the plan, the ticket ends as an op
 });
 
 test("Send back on the spec: the feedback goes back, and the revised spec comes up for approval", async ({ page }) => {
-  const dialog = await openDialog(page);
+  const dialog = await openDialog(page, dir);
   await dialog.getByRole("button", { name: "Blank" }).click();
   await dialog.getByLabel("Intent").fill("add() subtracts.");
   await dialog.getByRole("button", { name: "Create ticket" }).click();
@@ -219,7 +202,7 @@ test("Send back on the spec: the feedback goes back, and the revised spec comes 
 test("the agent's requests: the spec asks questions, the build asks to run a command", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 420 });
   const title = unique("Fix add, asking first");
-  const dialog = await openDialog(page);
+  const dialog = await openDialog(page, dir);
   await dialog.getByRole("button", { name: "Blank" }).click();
   await dialog.getByLabel("Title", { exact: true }).fill(title);
   await dialog.getByLabel("Intent").fill("[asks] add() subtracts.");
@@ -259,7 +242,7 @@ test("the agent's requests: the spec asks questions, the build asks to run a com
 
 test("a pressed button is locked until the lab answers: a slow Create makes one ticket, not two", async ({ page }) => {
   const title = unique("Pressed once");
-  const dialog = await openDialog(page);
+  const dialog = await openDialog(page, dir);
   await dialog.getByRole("button", { name: "Blank" }).click();
   await dialog.getByLabel("Title", { exact: true }).fill(title);
   await dialog.getByLabel("Intent").fill("add() subtracts.");
@@ -286,7 +269,7 @@ test("a pressed button is locked until the lab answers: a slow Create makes one 
 
 test("Cancel on a ticket waiting for you closes it", async ({ page }) => {
   const title = unique("Cancel me");
-  const dialog = await openDialog(page);
+  const dialog = await openDialog(page, dir);
   await dialog.getByRole("button", { name: "Blank" }).click();
   await dialog.getByLabel("Title", { exact: true }).fill(title);
   await dialog.getByLabel("Intent").fill("add() subtracts.");
@@ -320,7 +303,7 @@ test("Cancel on a ticket waiting for you closes it", async ({ page }) => {
 
 test("Mark done on a ticket whose build changed nothing closes it as done, not cancelled", async ({ page }) => {
   const title = unique("Nothing to change");
-  const dialog = await openDialog(page);
+  const dialog = await openDialog(page, dir);
   await dialog.getByRole("button", { name: "Blank" }).click();
   await dialog.getByLabel("Title", { exact: true }).fill(title);
   await dialog.getByLabel("Intent").fill("add() subtracts.");
@@ -352,7 +335,7 @@ test("Mark done on a ticket whose build changed nothing closes it as done, not c
 
 test("keyboard only: Enter on a row's title opens the ticket; its button, with Space, brings the decision into view", async ({ page }) => {
   const title = unique("Keys only");
-  const dialog = await openDialog(page);
+  const dialog = await openDialog(page, dir);
   await dialog.getByRole("button", { name: "Blank" }).click();
   await dialog.getByLabel("Title", { exact: true }).fill(title);
   await dialog.getByLabel("Intent").fill("add() subtracts.");
@@ -386,7 +369,7 @@ test("keyboard only: Enter on a row's title opens the ticket; its button, with S
 
 test("accessibility: the board, the dialog, the drawer (Debug too) and the Report screen pass axe's WCAG A/AA rules", async ({ page }) => {
   const scan = async (include: string) => (await new AxeBuilder({ page }).include(include).withTags(["wcag2a", "wcag2aa"]).analyze()).violations.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(" ")).join(", ")})`);
-  const dialog = await openDialog(page);
+  const dialog = await openDialog(page, dir);
   expect(await scan("#new-dialog")).toEqual([]);
   await dialog.getByRole("button", { name: "Blank" }).click();
   await dialog.getByLabel("Intent").fill("add() subtracts.");
@@ -415,7 +398,7 @@ test("accessibility: the board, the dialog, the drawer (Debug too) and the Repor
 
 test("Bug form without the spec: the answers are the request, and it goes straight to the plan", async ({ page }) => {
   const title = unique("Fix add from the Bug form");
-  const dialog = await openDialog(page);
+  const dialog = await openDialog(page, dir);
   await dialog.getByRole("button", { name: "Bug" }).click();
   await dialog.getByLabel("Title", { exact: true }).fill(title);
   await dialog.getByLabel("What happens").fill("add(2, 3) returns -1.");
@@ -434,7 +417,7 @@ test("Bug form without the spec: the answers are the request, and it goes straig
 
 test("How this ticket runs: three settings in one section; Auto-approve locks Planner decides; a Planner asks pill", async ({ page }) => {
   const title = unique("Planner asks");
-  const dialog = await openDialog(page);
+  const dialog = await openDialog(page, dir);
   const section = dialog.getByRole("region", { name: "How this ticket runs" });
   await expect(section).toBeVisible();
   await expect(section).toContainText("What stops for you, and what the agent decides on its own.");
@@ -474,7 +457,7 @@ test("How this ticket runs: three settings in one section; Auto-approve locks Pl
 
 test("Auto-approve: off by default; ticked, the ticket goes to its PR without stopping for you", async ({ page }) => {
   const title = unique("Auto");
-  let dialog = await openDialog(page);
+  let dialog = await openDialog(page, dir);
   const box = () => dialog.getByLabel("Auto-approve");
   await expect(box()).not.toBeChecked();
   await dialog.getByRole("button", { name: "Blank" }).click();
@@ -494,12 +477,12 @@ test("Auto-approve: off by default; ticked, the ticket goes to its PR without st
   await expect(page.locator("#items")).toContainText("Auto-approved the spec");
   await expect(page.locator("#items")).toContainText("Auto-approve builds the plan as it is");
   // The next ticket starts without it again.
-  dialog = await openDialog(page);
+  dialog = await openDialog(page, dir);
   await expect(box()).not.toBeChecked();
 });
 
 test("from an issue: the Bug form is filled, the issue hears about it and gets the step's label", async ({ page }) => {
-  const dialog = await openDialog(page);
+  const dialog = await openDialog(page, dir);
   await dialog.getByRole("button", { name: "Start from an issue" }).click();
   await dialog.getByRole("button", { name: "#5 Fix: add() subtracts" }).click();
   await expect(dialog.getByText("From #5 Fix: add() subtracts")).toBeVisible();
@@ -647,7 +630,7 @@ test("a repo with no ticket yet offers the setup ticket first; one with tickets 
     execFileSync("git", ["init", "-q", "-b", "main"], { cwd: fresh });
     execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"], { cwd: fresh });
   }
-  const dialog = await openDialog(page);
+  const dialog = await openDialog(page, dir);
   const setup = dialog.getByRole("region", { name: "New to SDLCopilot" });
   await expect(setup).toBeHidden(); // demo has tickets
   await Promise.all([page.waitForResponse((r) => r.url().includes("/api/intent-forms")), dialog.getByLabel("Repository", { exact: true }).selectOption({ label: "fresh" })]);
@@ -657,25 +640,35 @@ test("a repo with no ticket yet offers the setup ticket first; one with tickets 
 });
 
 test("Start from the backlog while the dialog is on another repo: the issue's text survives the forms loading late", async ({ page }) => {
-  const dialog = await openDialog(page);
+  const dialog = await openDialog(page, dir);
   await dialog.getByLabel("Repository", { exact: true }).selectOption({ label: "local" });
   await dialog.getByRole("button", { name: "Close" }).click();
-  await page.route(/\/api\/intent-forms/, async (route) => (await new Promise((r) => setTimeout(r, 800)), route.continue()));
+  // The demo repo's forms are held until the page asks for the issue: a page that fills the issue in first gets them after it.
+  // The 300 ms only lets a page that waits for the forms go on; the order checked below doesn't depend on it.
+  const order: string[] = [];
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  const timer = setTimeout(() => release(), 300);
+  page.on("request", (r) => /\/api\/issues\/6\?/.test(r.url()) && (order.push("issue asked"), release()));
+  await page.route(/\/api\/intent-forms/, async (route) => (await held, await route.continue(), order.push("forms in")));
+  const forms = page.evaluate(() => new Promise((r) => document.getElementById("new")!.addEventListener("forms", r, { once: true }))); // the dialog's "forms loaded"
   await page.getByRole("navigation", { name: "Screens" }).getByRole("link", { name: /^Backlog/ }).click();
   const backlog = page.getByRole("region", { name: "Backlog" });
-  await backlog.getByRole("button", { name: "Start" }).click();
-  await expect(dialog.getByLabel("Repository", { exact: true })).toHaveValue(/demo$/);
+  // Issue #6's row: other tests may have started or reordered the others.
+  await backlog.locator(".row.backlog", { hasText: "#6 Docs: explain mul()" }).getByRole("button", { name: "Start" }).click();
+  await forms;
   await expect(dialog.getByText("From #6 Docs: explain mul()")).toBeVisible();
+  clearTimeout(timer);
+  expect(order, "the issue is asked for once the forms are in").toEqual(["forms in", "issue asked"]);
+  await expect(dialog.getByLabel("Repository", { exact: true })).toHaveValue(/demo$/);
   await expect(dialog.getByRole("button", { name: "Blank" })).toHaveAttribute("aria-pressed", "true");
-  await expect(dialog.getByLabel("Intent")).toHaveValue(/mul\(\) has no doc comment/);
-  await page.waitForTimeout(1000); // past the delayed forms: nothing replaces the text after
   await expect(dialog.getByLabel("Intent")).toHaveValue(/mul\(\) has no doc comment/);
   await expect(dialog.locator("input[name=issue]")).toHaveValue("6");
   await dialog.getByRole("button", { name: "Close" }).click();
 });
 
 test("the dialog asks only what it needs", async ({ page }) => {
-  const dialog = await openDialog(page);
+  const dialog = await openDialog(page, dir);
   await expect(dialog.getByLabel("GitHub repository to add")).toBeHidden();
   await expect(dialog.getByRole("group", { name: "Open issues" })).toBeHidden();
   const link = dialog.getByRole("button", { name: "Start from an issue" });
@@ -688,7 +681,7 @@ test("the dialog asks only what it needs", async ({ page }) => {
 });
 
 test("Add a repo…: Cancel and Esc go back to the repo you had; a failed add keeps what you typed", async ({ page }) => {
-  const dialog = await openDialog(page);
+  const dialog = await openDialog(page, dir);
   const menu = dialog.getByLabel("Repository", { exact: true });
   const field = dialog.getByLabel("GitHub repository to add");
   await menu.selectOption({ label: "Add a repo…" });
@@ -708,7 +701,7 @@ test("Add a repo…: Cancel and Esc go back to the repo you had; a failed add ke
 });
 
 test("unlinking an issue keeps the text, and a new form unlinks it", async ({ page }) => {
-  const dialog = await openDialog(page);
+  const dialog = await openDialog(page, dir);
   const link = dialog.getByRole("button", { name: "Start from an issue" });
   await link.click();
   await page.keyboard.press("Escape");
@@ -748,7 +741,7 @@ test.describe("an issue that loads late", () => {
 
   test("a form chosen meanwhile keeps it unlinked and your text", async ({ page }) => {
     const release = await holdIssue(page, 5);
-    const dialog = await openDialog(page);
+    const dialog = await openDialog(page, dir);
     await pickFive(dialog);
     await dialog.getByRole("button", { name: "Feature" }).click();
     const field = dialog.locator("#fields").locator("input, textarea").first();
@@ -766,7 +759,7 @@ test.describe("an issue that loads late", () => {
 
   test("a repo chosen meanwhile keeps it unlinked", async ({ page }) => {
     const release = await holdIssue(page, 5);
-    const dialog = await openDialog(page);
+    const dialog = await openDialog(page, dir);
     await pickFive(dialog);
     await Promise.all([
       page.waitForResponse((r) => r.url().includes("/api/issues?")),
@@ -782,7 +775,7 @@ test.describe("an issue that loads late", () => {
 
   test("a ticket created meanwhile: the next one starts clean", async ({ page }) => {
     const release = await holdIssue(page, 5);
-    const dialog = await openDialog(page);
+    const dialog = await openDialog(page, dir);
     await dialog.getByRole("button", { name: "Blank" }).click();
     await dialog.getByLabel("Title", { exact: true }).fill(unique("Created while it loaded"));
     await dialog.getByLabel("Intent").fill("add() subtracts.");
@@ -816,7 +809,7 @@ test.describe("an issue that loads late", () => {
       const json = await response.json();
       await route.fulfill({ response, json: { ...json, number: 6, title: "Fix: add() is slow" } });
     });
-    const dialog = await openDialog(page);
+    const dialog = await openDialog(page, dir);
     await pickFive(dialog);
     await dialog.getByRole("button", { name: "Start from an issue" }).click();
     await dialog.getByRole("button", { name: "#6 Fix: add() is slow" }).click();
@@ -835,7 +828,7 @@ test.describe("an issue that loads late", () => {
       alerts.push(d.message());
       void d.dismiss();
     });
-    const dialog = await openDialog(page);
+    const dialog = await openDialog(page, dir);
     await pickFive(dialog);
     await dialog.getByRole("button", { name: "Feature" }).click();
     await release();
@@ -847,7 +840,7 @@ test.describe("an issue that loads late", () => {
 
   test("the current pick failing unlinks and says why, in place", async ({ page }) => {
     const release = await holdIssue(page, 5, { fail: true });
-    const dialog = await openDialog(page);
+    const dialog = await openDialog(page, dir);
     await pickFive(dialog);
     await expect(dialog.getByRole("status")).toHaveText("Loading #5…");
     await release();
@@ -859,7 +852,7 @@ test.describe("an issue that loads late", () => {
 
   test("closing the dialog meanwhile keeps the pick", async ({ page }) => {
     const release = await holdIssue(page, 5);
-    const dialog = await openDialog(page);
+    const dialog = await openDialog(page, dir);
     await pickFive(dialog);
     await dialog.getByRole("button", { name: "Close" }).click();
     await expect(dialog).toBeHidden();
@@ -873,7 +866,7 @@ test.describe("an issue that loads late", () => {
 });
 
 test("More: the models you choose go with the ticket", async ({ page }) => {
-  const dialog = await openDialog(page);
+  const dialog = await openDialog(page, dir);
   await dialog.getByText("More: base branch and models", { exact: true }).click();
   const select = dialog.getByLabel("spec tier");
   const value = await select.locator("option").last().getAttribute("value");
@@ -885,7 +878,7 @@ test("More: the models you choose go with the ticket", async ({ page }) => {
     dialog.getByRole("button", { name: "Create ticket" }).click(),
   ]);
   expect(req.postDataJSON().models.spec.tier).toBe(value);
-  const again = await openDialog(page);
+  const again = await openDialog(page, dir);
   await expect(again.locator("#models")).not.toHaveAttribute("open", "");
   await expect(again.locator("#models summary")).toHaveText("More: base branch and models");
 });
@@ -899,7 +892,7 @@ test("a ticket that starts waiting for you: a desktop notification while the tab
     Object.defineProperty(document, "hidden", { get: () => true });
   });
   const title = unique("Notify me");
-  const dialog = await openDialog(page);
+  const dialog = await openDialog(page, dir);
   await dialog.getByRole("button", { name: "Blank" }).click();
   await dialog.getByLabel("Title", { exact: true }).fill(title);
   await dialog.getByLabel("Intent").fill("add() subtracts.");
@@ -957,7 +950,7 @@ test("leaving the ticket forgets a half-answered question", async ({ page }) => 
 });
 
 test("a waiting plan keeps its feedback, edited check command and cursor through a redraw", async ({ page }) => {
-  const dialog = await openDialog(page);
+  const dialog = await openDialog(page, dir);
   await dialog.getByRole("button", { name: "Blank" }).click();
   await dialog.getByLabel("Title", { exact: true }).fill(unique("Plan kept"));
   await dialog.getByLabel("Intent").fill("add() subtracts.");
@@ -980,7 +973,7 @@ test("a waiting plan keeps its feedback, edited check command and cursor through
 
 test("a ticket opens on the conversation, whatever tab was open before; it has no tool calls and Debug does", async ({ page }) => {
   const title = unique("Opens on Now");
-  const dialog = await openDialog(page);
+  const dialog = await openDialog(page, dir);
   await dialog.getByRole("button", { name: "Blank" }).click();
   await dialog.getByLabel("Title", { exact: true }).fill(title);
   await dialog.getByLabel("Intent").fill("add() subtracts; it should add.");
@@ -1031,7 +1024,7 @@ test("the long ticket: the decision is in view without scrolling; the conversati
 
 test("spec review: whose turn, compact criteria with Show more, a bar that stays in view, no reply box", async ({ page }) => {
   const title = unique("Spec screen");
-  const dialog = await openDialog(page);
+  const dialog = await openDialog(page, dir);
   await dialog.getByRole("button", { name: "Blank" }).click();
   await dialog.getByLabel("Title", { exact: true }).fill(title);
   await dialog.getByLabel("Intent").fill("add() subtracts.");
@@ -1053,7 +1046,7 @@ test("spec review: whose turn, compact criteria with Show more, a bar that stays
 
 test("plan review: the check command is editable and the approved one is kept", async ({ page }) => {
   const title = unique("Plan screen");
-  const dialog = await openDialog(page);
+  const dialog = await openDialog(page, dir);
   await dialog.getByRole("button", { name: "Blank" }).click();
   await dialog.getByLabel("Title", { exact: true }).fill(title);
   await dialog.getByLabel("Intent").fill("add() subtracts.");
@@ -1165,7 +1158,7 @@ test("a renamed folder: its tab says the folder is gone, and Move tickets puts t
 
 test("the Conversation tab is marked when it becomes your turn while you are on Debug", async ({ page }) => {
   const title = unique("Marker");
-  const dialog = await openDialog(page);
+  const dialog = await openDialog(page, dir);
   await dialog.getByRole("button", { name: "Blank" }).click();
   await dialog.getByLabel("Title", { exact: true }).fill(title);
   await dialog.getByLabel("Intent").fill("add() subtracts.");
@@ -1278,9 +1271,28 @@ test("ready to merge in a repo without GitHub: Merge into the base branch asks f
   await expect(page.locator("#board .chip", { hasText: "Seed ready local" })).toBeVisible({ timeout: 20_000 }); // merged: done
 });
 
+test("an instruction proposal: Approve, Send back and Reject on Now, Send back needs feedback; the retro shows on its source's Debug tab", async ({ page }) => {
+  await open(page, "Seed proposal");
+  await expect(page.locator("#d-turn")).toContainText("Your turn: approve the instruction proposal");
+  await expect(page.locator("#now-body")).toContainText("Build test paths with path.join.");
+  const bar = page.locator("#now-bar");
+  for (const name of ["Approve", "Send back", "Reject"]) await expect(bar.getByRole("button", { name, exact: true })).toBeVisible();
+  await bar.getByRole("button", { name: "Send back" }).click();
+  expect(await bar.getByLabel("Proposal feedback").evaluate((e: HTMLTextAreaElement) => e.validationMessage), "nothing sent without feedback").toBe("Say what to change");
+  await expect(page.locator("#d-turn")).toContainText("Your turn: approve the instruction proposal");
+  await bar.getByRole("button", { name: "Reject" }).click();
+  await expect(page.locator("#d-turn")).not.toContainText("Your turn: approve the instruction proposal", { timeout: 20_000 });
+
+  await open(page, "Seed retro");
+  await page.getByRole("tab", { name: "Debug" }).click();
+  const retroCard = page.locator("#debug .card", { has: page.locator("h3", { hasText: /^Retro$/ }) });
+  await expect(retroCard).toContainText("One rule: build test paths with path.join.");
+  await expect(retroCard).toContainText("1 proposed · 2 friction signals");
+});
+
 test("a tool request is denied on Now, and the build goes on", async ({ page }) => {
   const title = unique("Deny and decline");
-  const dialog = await openDialog(page);
+  const dialog = await openDialog(page, dir);
   await dialog.getByRole("button", { name: "Blank" }).click();
   await dialog.getByLabel("Title", { exact: true }).fill(title);
   await dialog.getByLabel("Intent").fill("[asks] add() subtracts.");

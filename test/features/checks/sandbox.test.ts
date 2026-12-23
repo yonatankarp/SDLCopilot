@@ -8,6 +8,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { SandboxManager } from "@anthropic-ai/sandbox-runtime";
 import { checkPolicy, createCheckRunner, ENV_KEEP, parentFolders, runInSandbox, sandboxPolicy, startSandbox, toolchainDirs, type SandboxPaths } from "../../../src/features/checks/sandbox.ts";
+import { until } from "../../lab.ts";
 
 // The real sandbox, on whatever OS this runs. Skipped (and said so) where it can't start, e.g. Windows
 // before its one-time install: the server refuses to start there too.
@@ -188,8 +189,8 @@ setTimeout(() => {}, 30000)`;
   setTimeout(() => abort.abort(), 500);
   await run(probe(driver), { signal: abort.signal });
   const pid = Number(fs.readFileSync(pidFile, "utf8"));
-  await new Promise((r) => setTimeout(r, 200));
-  const alive = (() => { try { process.kill(pid, 0); return true; } catch { return false; } })();
+  const isAlive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  const alive = await until(() => !isAlive(), "the app server's exit", 5000).then(() => false, () => true);
   try { process.kill(-pid, "SIGKILL"); } catch {} // the proof's own cleanup
   assert.equal(alive, false, `the app server (pid ${pid}) still runs after the capture was cancelled`);
 });

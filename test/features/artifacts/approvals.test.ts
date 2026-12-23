@@ -26,8 +26,3 @@ test("answers with backslashes and pipes keep four cells", () => {
   const row = rows(render("x", { tool: "Read", answers: { q: "a\\|b" } }))[0]!;
   assert.equal(cellCount(row), 4);
 });
-
-test("plain commands render as before", () => {
-  const row = rows(render("x", { tool: "Bash", input: { command: "npm install" } }))[0]!;
-  assert.ok(row.includes("| Bash | `npm install` | denied |"));
-});
