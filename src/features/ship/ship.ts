@@ -355,8 +355,14 @@ export function createShipper(deps: ShipDeps) {
         return void setStatus(t.id, "pr_needs_you");
       }
       // Cancelled or timed out only: the lab reruns those jobs once itself, no agent run (one waited 78 minutes for it).
-      if (onlyStopped(checks.failed) && !watched(t).some((i) => i.meta.watch === "ci-rerun" && i.meta.sha === sha) && (await rerunJobs(gh, checks.failed)))
-        return void note(t, `CI was cancelled (${checks.failed.map((c) => c.name ?? "check").join(", ")}), most likely a time limit or no runner free: the lab reran it once.`, { watch: "ci-rerun", sha });
+      if (onlyStopped(checks.failed)) {
+        const names = checks.failed.map((c) => c.name ?? "check").join(", ");
+        if (!watched(t).some((i) => i.meta.watch === "ci-rerun" && i.meta.sha === sha) && (await rerunJobs(gh, checks.failed)))
+          return void note(t, `CI was cancelled (${names}), most likely a time limit or no runner free: the lab reran it once.`, { watch: "ci-rerun", sha });
+        // Cancelled again, or it can't be rerun: GitHub's runners, not the code. A fix run changes nothing and its push starts CI over (fbd2: twice).
+        note(t, `CI was cancelled again (${names}) after the lab's rerun: that's GitHub's runners, not the code, so no fix run started. Rerun it or merge the pull request on GitHub: the lab sees the merge.`, { watch: "ci-cancelled", sha });
+        return void setStatus(t.id, "pr_needs_you");
+      }
       const failed = await failedLogs(gh, ref, checks.failed);
       if (!still()) return;
       return run(t, ciFixPrompt(failed), "fix CI", `CI failed (${failed.map((f) => f.name).join(", ")}): the agent fixes it.`, { watch: "ci", sha });
