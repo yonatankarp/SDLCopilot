@@ -168,6 +168,32 @@ test("a check that runs too long is killed, with what it started", sbx, async ()
   assert.ok(r.durationMs < 5_000, `took ${r.durationMs} ms`);
 });
 
+test("proof: a check whose grandchild left its process group (setsid) still ends at its timeout", sbx, async () => {
+  const { run, probe } = fixture();
+  // detached: true is setsid(): the grandchild is out of the group the timeout kills, and it holds stdout open. It ends itself after 6 s.
+  const r = await run(probe(`require("child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 6000)"], { stdio: "inherit", detached: true }); setTimeout(() => {}, 30000)`), { timeoutMs: 300 });
+  assert.equal(r.timedOut, true);
+  assert.ok(r.durationMs < 5_000, `the check timed out at 300 ms but returned after ${r.durationMs} ms`);
+});
+
+test("proof: cancelling a visual capture lets the driver stop the app server it started (no SIGKILL first)", sbx, async () => {
+  const { run, probe, p } = fixture();
+  const pidFile = path.join(p.worktree, "server.pid");
+  // As driver.ts does: the app server in its own process group (detached, piped stdio), stopped by the driver's SIGTERM handler.
+  const driver = `const c = require("child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 20000)"], { detached: true, stdio: "pipe" });
+require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(c.pid));
+process.on("SIGTERM", () => { try { process.kill(-c.pid, "SIGTERM"); } catch {} process.exit(1); });
+setTimeout(() => {}, 30000)`;
+  const abort = new AbortController();
+  setTimeout(() => abort.abort(), 500);
+  await run(probe(driver), { signal: abort.signal });
+  const pid = Number(fs.readFileSync(pidFile, "utf8"));
+  await new Promise((r) => setTimeout(r, 200));
+  const alive = (() => { try { process.kill(pid, 0); return true; } catch { return false; } })();
+  try { process.kill(-pid, "SIGKILL"); } catch {} // the proof's own cleanup
+  assert.equal(alive, false, `the app server (pid ${pid}) still runs after the capture was cancelled`);
+});
+
 test("cancelling the ticket kills the check", sbx, async () => {
   const { run, probe } = fixture();
   const abort = new AbortController();

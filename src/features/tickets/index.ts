@@ -107,6 +107,7 @@ export async function startTicket({ lab, repos, worktreeRoot }: TicketDeps, body
 export function tickets({ lab, repos, worktreeRoot }: TicketDeps): Routes {
   const { store } = lab.core;
   const ticketOf = (id: string) => found(store.getTicket(id), "No such ticket");
+  const sending = new Set<string>(); // tickets whose follow-up message is being read
   return {
     routes: [
       {
@@ -157,12 +158,19 @@ export function tickets({ lab, repos, worktreeRoot }: TicketDeps): Routes {
         method: "POST",
         path: /^\/api\/tickets\/([\w-]+)\/messages$/,
         handle: async ({ req, params: [id] }) => {
-          const ticket = ticketOf(id);
-          if (!lab.statuses[ticket.status]?.followUp) throw new HttpError(409, "The ticket is still running");
-          const prompt = text((await readJson(req)).prompt, "prompt", 20_000);
-          lab.addItem(ticket.id, { kind: "user", text: prompt, meta: { message: true } }); // message: the reviewers read it as a decision (gates' handoff)
-          lab.enqueue(ticket.id, prompt, { resume: true, byYou: true });
-          return reply(202, { ok: true });
+          // Busy before the first await: a second message sent at the same time doesn't start a second paid run.
+          if (!lab.statuses[ticketOf(id).status]?.followUp || sending.has(id)) throw new HttpError(409, "The ticket is still running");
+          sending.add(id);
+          try {
+            const prompt = text((await readJson(req)).prompt, "prompt", 20_000);
+            const ticket = ticketOf(id); // read again after the body: it may have moved on meanwhile
+            if (!lab.statuses[ticket.status]?.followUp) throw new HttpError(409, "The ticket is still running");
+            lab.addItem(ticket.id, { kind: "user", text: prompt, meta: { message: true } }); // message: the reviewers read it as a decision (gates' handoff)
+            lab.enqueue(ticket.id, prompt, { resume: true, byYou: true });
+            return reply(202, { ok: true });
+          } finally {
+            sending.delete(id);
+          }
         },
       },
       {

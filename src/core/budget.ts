@@ -7,7 +7,7 @@ export interface Budgets {
   maxTicketUsd?: number;
 }
 
-/** The budget settings. A bad MAX_BUILD_BUDGET_USD or MAX_TICKET_USD throws, so the server doesn't start. */
+/** The budget settings. A bad value throws, naming the setting: at start (the server doesn't start) and on a save. */
 export function budgetSettings(env: Record<string, string | undefined>): Budgets {
   const positive = (name: string): number | undefined => {
     const raw = env[name];
@@ -16,6 +16,6 @@ export function budgetSettings(env: Record<string, string | undefined>): Budgets
     if (!Number.isFinite(n) || n <= 0) throw new Error(`${name} must be a positive number of dollars, not "${raw}"`);
     return n;
   };
-  const maxBudgetUsd = Number(env.MAX_BUDGET_USD ?? 1);
+  const maxBudgetUsd = positive("MAX_BUDGET_USD") ?? 1;
   return { maxBudgetUsd, maxBuildBudgetUsd: positive("MAX_BUILD_BUDGET_USD") ?? maxBudgetUsd, maxTicketUsd: positive("MAX_TICKET_USD") };
 }

@@ -1352,6 +1352,16 @@ test("risky: Merge merges the held head with a human note, watches base CI, ends
   assert.ok(!fs.existsSync(s.worktree));
 });
 
+test("risky: Merge clicked twice at once merges once; the second click is refused", async () => {
+  const s = await heldPr(undefined, ["src/core/permissions.ts"]);
+  await s.shipper.poll();
+  const [a, b] = await Promise.allSettled([s.shipper.mergeHeld("t-1"), s.shipper.mergeHeld("t-1")]);
+  assert.equal(a.status, "fulfilled");
+  assert.ok(b.status === "rejected" && (b.reason as any).status === 409, "the second click is refused");
+  assert.equal(merges(s).length, 1);
+  assert.equal(status(s), "merged");
+});
+
 test("risky: Merge refuses when the head moved since the hold", async () => {
   const s = await heldPr(undefined, ["src/core/permissions.ts"]);
   await s.shipper.poll();
