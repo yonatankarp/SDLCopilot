@@ -8,7 +8,8 @@ import { decide } from "../src/core/permissions.ts";
 import { createLab, type QueryFn } from "../src/core/runner.ts";
 import { openStore, type Ticket } from "../src/core/store.ts";
 import { createWorktree } from "../src/core/worktree.ts";
-import { agentSandbox, type RunCheck } from "../src/features/checks/sandbox.ts";
+import { agentSandbox } from "../src/core/sandbox.ts";
+import type { RunCheck } from "../src/features/checks/sandbox.ts";
 import { buildPrompt } from "../src/features/gates/prompts.ts";
 
 // Step 06b: an eval runs the lab's build on a small task, then a test the agent never saw decides if it worked.
