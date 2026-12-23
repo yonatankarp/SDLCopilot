@@ -148,3 +148,53 @@ test("a failed or interrupted ticket: Cancel closes it right away; a message res
     assert.equal(store.getTicket(`r-${s}`)!.status, "done", `${s}: Retry ran it again`);
   }
 });
+
+test("a feature sets only its own statuses and the core's: another's throws, its owner's api moves it", () => {
+  const store = openStore(":memory:");
+  store.createTicket(ticket("t-1"));
+  let pr!: Parameters<FeatureFactory>[0];
+  let other!: Parameters<FeatureFactory>[0];
+  const lab = createLab({
+    store, events: new EventEmitter(), query: once, maxTurns: 1, maxBudgetUsd: 1,
+    features: [
+      (core) => {
+        pr = core;
+        // Flags on the core's done don't make done this feature's.
+        return { name: "pr", statuses: { pr_open: status("In review", "PR open", "success"), done: { shippable: true } }, api: { reopen: (id: string) => core.setStatus(id, "pr_open") } };
+      },
+      (core) => ((other = core), { name: "other" }),
+    ],
+  });
+  assert.throws(() => other.setStatus("t-1", "pr_open"), /Feature other set the status "pr_open", which is pr's: ask pr through its api/);
+  assert.equal(store.getTicket("t-1")!.status, "queued", "nothing was stored");
+  other.setStatus("t-1", "done"); // the core's
+  assert.equal(store.getTicket("t-1")!.status, "done");
+  (lab.core.feature as (n: string) => { reopen: (id: string) => void })("pr").reopen("t-1");
+  assert.equal(store.getTicket("t-1")!.status, "pr_open");
+  pr.setStatus("t-1", "failed");
+  assert.equal(store.getTicket("t-1")!.status, "failed");
+});
+
+test("a feature that needs one that isn't installed: the lab doesn't start, and says which", () => {
+  const make = (features: FeatureFactory[]) => () => createLab({ store: openStore(":memory:"), events: new EventEmitter(), query: once, maxTurns: 1, maxBudgetUsd: 1, features });
+  assert.throws(make([() => ({ name: "tasks", requires: ["gates"] })]), /Feature tasks needs gates, which isn't installed/);
+  assert.doesNotThrow(make([() => ({ name: "tasks", requires: ["gates"] }), () => ({ name: "gates" })]), "installed after it counts too");
+});
+
+test("counters: each feature reads and sets only its own; a later step's round starts the earlier steps' over", () => {
+  const cores: Record<string, Parameters<FeatureFactory>[0]> = {};
+  const step = (name: string): FeatureFactory => (core) => ((cores[name] = core), { name, afterBuild: ({ next }) => next() });
+  createLab({ store: openStore(":memory:"), events: new EventEmitter(), query: once, maxTurns: 1, maxBudgetUsd: 1, features: [step("checks"), step("review"), step("security"), (core) => ((cores.ship = core), { name: "ship" })] });
+  let job = { counters: {} };
+  job = { counters: cores.checks.withCounters(job, { fixRound: 2 }) };
+  job = { counters: cores.security.withCounters(job, { round: 1 }) };
+  job = { counters: cores.ship.withCounters(job, { runs: 1 }) };
+  assert.deepEqual(cores.checks.counters(job), {}, "security's round started the checks over");
+  assert.deepEqual(cores.security.counters(job), { round: 1 });
+  job = { counters: cores.checks.withCounters(job, { fixRound: 1 }) };
+  job = { counters: cores.review.withCounters(job, { round: 1 }) };
+  // The review keeps security's count (a later step) and its own; the checks' (before it) start over.
+  assert.deepEqual(job.counters, { security: { round: 1 }, ship: { runs: 1 }, review: { round: 1 } });
+  assert.deepEqual(cores.review.counters(job), { round: 1 });
+  assert.deepEqual(cores.checks.counters(job), {});
+});

@@ -196,7 +196,7 @@ export const retro = (s: RetroSettings): FeatureFactory => (core) => {
     },
     on: {
       status: (t, st) => {
-        if (st !== "merged" || !s.enabled || row(t.id) || inflight.has(t.id)) return;
+        if (core.statuses[st]?.step !== "finished" || !s.enabled || row(t.id) || inflight.has(t.id)) return;
         inflight.add(t.id);
         void retroFor(store.getTicket(t.id) ?? t).finally(() => inflight.delete(t.id));
       },
@@ -234,7 +234,7 @@ export const retro = (s: RetroSettings): FeatureFactory => (core) => {
           addItem(id, { kind: "user", text: "Approved the proposal.", meta: {} });
           milestone(id, "proposal approved");
           setStatus(id, "done");
-          core.feature<{ afterDone: (id: string) => void }>("ship")?.afterDone(id);
+          core.feature("ship")?.afterDone(id);
         } else throw new HttpError(400, "decision must be approve, revise or reject");
         return reply(202, { ok: true });
       },
@@ -250,6 +250,14 @@ export const retro = (s: RetroSettings): FeatureFactory => (core) => {
         const it = row(id) ? itemOf(id) : undefined;
         return it && `Proposed changes to this repo's instructions, from ticket \`${row(id)!.source_id}\`. Nothing changes until this is merged.\n\n${it.text}`;
       },
-    },
+    } satisfies RetroApi,
   };
 };
+
+export interface RetroApi {
+  prNote: (id: string) => string | undefined;
+}
+
+declare module "../../core/feature.ts" {
+  interface FeatureApis { retro: RetroApi }
+}

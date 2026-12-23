@@ -39,6 +39,9 @@ export interface CheckSettings {
  * agent gets the output and another run to fix it, until maxFixRounds; then the ticket waits for you. The command
  * is the ticket's `checkCommand` field (the plan's, as you approved it). None: nothing to run.
  */
+/** The checks' counts on a job: fix rounds in this chain, and whether the base branch was merged in once. */
+type CheckCounts = { fixRound: number; baseMerged: number };
+
 export const checks = (s: CheckSettings): FeatureFactory => (core) => {
   // Options are read where used (never copied here): the caller may pass getters, so a changed setting applies next time.
   const { runCheck, lastRoundModel, agentSandbox: box, platform = process.platform } = s;
@@ -49,10 +52,11 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
   /** retried: your "Retry checks" click, which buys one fix round past maxFixRounds (the agent hasn't seen this output). */
   async function verify({ ticket, job, signal, next }: StepContext, retried = false): Promise<void> {
     // An item-by-item build (tasks) checks one item at a time, then the full command; otherwise the plan's, as you approved it.
-    const scoped = core.feature<{ checkFor: (t: Ticket) => { command: string; label: string } | null }>("tasks")?.checkFor(ticket);
+    const scoped = core.feature("tasks")?.checkFor(ticket);
     const command = scoped ? scoped.command : core.view(ticket).checkCommand; // agreed with the plan (gates); none: nothing to run
     if (typeof command !== "string" || !command) return next();
-    const fixRound = job.counters.fixRound ?? 0;
+    const counts = core.counters<CheckCounts>(job);
+    const fixRound = counts.fixRound ?? 0;
     setStatus(ticket.id, "checking");
     const r = await runCheck(command, ticket.worktree, ticket.repo, signal);
     if (signal.aborted) return void setStatus(ticket.id, "cancelled");
@@ -80,11 +84,11 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
     // after your message (round 0) or retry: you may have fixed the environment, and the agent should see the new output.
     if (fixRound > 0 && !retried && tree && last && !last.meta.passed && last.meta.tree === tree) {
       // The fix may be on the base branch already (a test fixed there): merge it in and check once more, once per chain.
-      const merged = s.mergeBase && !job.counters.baseMerged ? await s.mergeBase(ticket).catch(() => "conflict" as const) : "current";
+      const merged = s.mergeBase && !counts.baseMerged ? await s.mergeBase(ticket).catch(() => "conflict" as const) : "current";
       if (signal.aborted) return void setStatus(ticket.id, "cancelled");
       if (merged === "merged") {
         addItem(ticket.id, { kind: "auto", text: "No file changed since the last failing check. The base branch has newer commits, so the lab merged them into the branch and runs the checks again.", meta: { baseMerged: true } });
-        return verify({ ticket, job: { ...job, counters: { ...job.counters, baseMerged: 1 } }, signal, next }, retried);
+        return verify({ ticket, job: { ...job, counters: core.withCounters(job, { ...counts, baseMerged: 1 }) }, signal, next }, retried);
       }
       const why = merged === "conflict" ? " Merging the base branch's newer commits conflicted, so the lab undid it." : "";
       addItem(ticket.id, { kind: "error", text: `No file changed since the last failing check, so another fix round would fail the same way.${why} The cause is likely outside the code: dependencies, the environment or the check command. Fix that, then send a message to try again.`, meta: {} });
@@ -92,7 +96,7 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
     }
     const round = fixRound + 1;
     enqueue(ticket.id, fixPrompt(command, r), {
-      resume: true, fix: true, label: `fix after checks, round ${round}`, counters: { ...job.counters, fixRound: round }, ...(round >= maxFixRounds() && lastRoundModel && { modelOf: lastRoundModel }),
+      resume: true, fix: true, label: `fix after checks, round ${round}`, counters: core.withCounters(job, { ...counts, fixRound: round }), ...(round >= maxFixRounds() && lastRoundModel && { modelOf: lastRoundModel }),
     });
   }
 
@@ -112,7 +116,7 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
         const ac = new AbortController();
         retries.set(id, ac);
         // Past the last fix round: a failure gets one extra fix round, whose own failure then stops (fixRound > max).
-        const ctx = { ticket, job: { ticketId: id, prompt: "", counters: { fixRound: maxFixRounds() } }, signal: ac.signal };
+        const ctx = { ticket, job: { ticketId: id, prompt: "", counters: core.withCounters({ counters: {} }, { fixRound: maxFixRounds() }) }, signal: ac.signal };
         void verify({ ...ctx, next: () => core.continueAfter("checks", ctx) }, true)
           .catch((e) => {
             if (ac.signal.aborted) return; // cancelled: the cancel already ended the ticket
@@ -124,8 +128,8 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
       },
     }],
     statuses: {
-      checking: status("Running", "Running checks", "active", { cancellable: true, afterRestart: "interrupted" }),
-      checks_failed: status("Needs you", "Checks failed", "danger", { cancellable: true, resting: true, followUp: true, recorded: true }),
+      checking: status("Running", "Running checks", "active", { cancellable: true, afterRestart: "interrupted", background: true, activity: "checks" }),
+      checks_failed: status("Needs you", "Checks failed", "danger", { cancellable: true, resting: true, followUp: true, recorded: true, stopped: true }),
     },
     summary: (t) => {
       if (t.status === "checking") return { phase: "Running checks" };

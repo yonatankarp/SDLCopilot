@@ -59,14 +59,14 @@ export const shipping = (s: ShipSettings): FeatureFactory => (core) => {
     name: "ship",
     statuses: {
       done: { column: "Needs you", label: "Ready to merge", step: "ship", shippable: true },
-      shipping: status("Running", "Shipping", "active", { step: "ship", afterRestart: "ship_failed" }), // the work is done: Retry ships it, no agent run needed
-      ship_failed: status("Needs you", "Ship failed", "danger", { step: "ship", cancellable: true, resting: true, followUp: true, shippable: true }),
-      pr_open: status("In review", "PR open", "success", { step: "ship", followUp: true }), // a follow-up's commits go to the same PR
+      shipping: status("Running", "Shipping", "active", { step: "ship", afterRestart: "ship_failed", workDone: true }), // the work is done: Retry ships it, no agent run needed
+      ship_failed: status("Needs you", "Ship failed", "danger", { step: "ship", cancellable: true, resting: true, followUp: true, shippable: true, workDone: true }),
+      pr_open: status("In review", "PR open", "success", { step: "ship", followUp: true, workDone: true, activity: "pr open" }), // a follow-up's commits go to the same PR
       // The lab stopped looking after the PR (09c): CI fails on a commit it already tried, a merge failed, the run cap.
-      pr_needs_you: status("Needs you", "PR needs you", "danger", { step: "ship", followUp: true }),
-      pr_held: status("Needs you", "Ready to merge", "success", { step: "ship", followUp: true }), // risky paths: waits for your Merge
-      merged: status("Done", "Merged", "merged", { step: "finished" }), // merged and pr_closed: the worktree is gone
-      pr_closed: status("Stopped", "PR closed", "neutral", { step: "ship" }),
+      pr_needs_you: status("Needs you", "PR needs you", "danger", { step: "ship", followUp: true, workDone: true }),
+      pr_held: status("Needs you", "Ready to merge", "success", { step: "ship", followUp: true, workDone: true }), // risky paths: waits for your Merge
+      merged: status("Done", "Merged", "merged", { step: "finished", workDone: true }), // merged and pr_closed: the worktree is gone
+      pr_closed: status("Stopped", "PR closed", "neutral", { step: "ship", workDone: true }),
       // CI failed on the base branch after a lab merge: waits for you, nothing runs until you send a message.
       base_red: status("Needs you", "Base CI failed", "danger", { followUp: true, resting: true, cancellable: true, recorded: true }),
     },
@@ -164,6 +164,19 @@ export const shipping = (s: ShipSettings): FeatureFactory => (core) => {
       const again = () => setTimeout(() => { void poll().finally(again); }, (s.pollMin || 1) * 60_000).unref();
       void poll().finally(again);
     },
-    api: { setBase: shipper.started, ship: shipper.ship, hold: shipper.hold, mergeHeld: shipper.mergeHeld, heldOf: shipper.heldOf, ciOf: shipper.ciOf, afterDone: shipper.afterDone, poll: shipper.poll },
+    api: {
+      setBase: shipper.started, ship: shipper.ship, hold: shipper.hold, mergeHeld: shipper.mergeHeld, heldOf: shipper.heldOf, ciOf: shipper.ciOf, afterDone: shipper.afterDone, poll: shipper.poll,
+      /** The open PR's change is unchanged (a run that edited nothing): back to pr_open, and the polling keeps watching. */
+      watchAgain: (id: string) => core.setStatus(id, "pr_open"),
+    } satisfies ShipApi,
   };
 };
+
+export type ShipApi = Pick<ReturnType<typeof createShipper>, "ship" | "hold" | "mergeHeld" | "heldOf" | "ciOf" | "afterDone" | "poll"> & {
+  setBase: ReturnType<typeof createShipper>["started"];
+  watchAgain: (id: string) => void;
+};
+
+declare module "../../core/feature.ts" {
+  interface FeatureApis { ship: ShipApi }
+}

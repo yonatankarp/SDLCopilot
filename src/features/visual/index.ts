@@ -353,6 +353,17 @@ export const visual = ({ runCapture, platform = process.platform, baseOf, change
         if (m.shots.some((s) => s.before || s.after)) lines.push("", `Call the \`${TOOL_SHOTS}\` tool to see the images.`);
         return lines.join("\n");
       },
-    },
+    } satisfies VisualApi,
   };
 };
+
+export interface VisualApi {
+  publish: (t: Ticket) => Promise<string>;
+  replaceSection: (body: string, sec: string) => string;
+  cleanup: (t: Ticket) => void;
+  forReview: (ticketId: string) => string;
+}
+
+declare module "../../core/feature.ts" {
+  interface FeatureApis { visual: VisualApi }
+}

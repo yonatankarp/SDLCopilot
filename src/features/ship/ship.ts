@@ -132,11 +132,11 @@ export function createShipper(deps: ShipDeps) {
   /** Why the lab stops starting runs for the PR (also used by run()). */
   const waitsForYou = () => `The lab has started ${deps.maxPrRuns ?? 3} runs for this pull request since your last message, so it waits for you.`;
   /** The issue the ticket came from, when the issues feature is installed: the PR closes it and tells it. */
-  const issues = () => core.feature<{ prNote: (t: Ticket) => string | undefined; prOpened: (t: Ticket, url: string) => void }>("issues");
+  const issues = () => core.feature("issues");
   /** The audit trail's folder, when the artifacts feature is installed: the commit and the PR point at it. */
-  const trail = (t: Ticket): string | undefined => core.feature<{ dir: (t: Ticket) => string }>("artifacts")?.dir(t);
+  const trail = (t: Ticket): string | undefined => core.feature("artifacts")?.dir(t);
   /** The ticket's audit commits done (they run async): git in its worktree meanwhile would collide with them. */
-  const recorded = async (t: Ticket) => core.feature<{ idle: (id: string) => Promise<void> }>("artifacts")?.idle(t.id);
+  const recorded = async (t: Ticket) => core.feature("artifacts")?.idle(t.id);
   const ticket = (id: string): ShipTicket | undefined => {
     const t = store.getTicket(id);
     return t && { ...t, ...shipFields(core, id) };
@@ -174,7 +174,7 @@ export function createShipper(deps: ShipDeps) {
 
   /** The visual check's Screenshots section for the PR ("" for none). A failure is a ship note, never a failed ship. */
   async function screenshots(t: ShipTicket): Promise<string> {
-    const v = core.feature<{ publish: (t: Ticket) => Promise<string>; cleanup: (t: Ticket) => void }>("visual");
+    const v = core.feature("visual");
     if (!v) return "";
     try {
       return await v.publish(t);
@@ -185,14 +185,14 @@ export function createShipper(deps: ShipDeps) {
   }
   const dropImages = (t: Ticket): void => {
     try {
-      core.feature<{ cleanup: (t: Ticket) => void }>("visual")?.cleanup(t);
+      core.feature("visual")?.cleanup(t);
     } catch {}
   };
 
   function prBody(t: ShipTicket, shots = ""): string {
     // From an issue: the issue is the description. Quoting it would ping everyone it @mentions, and its #refs.
     const closes = issues()?.prNote(t);
-    const proposal = core.feature<{ prNote: (id: string) => string | undefined }>("retro")?.prNote(t.id);
+    const proposal = core.feature("retro")?.prNote(t.id);
     const request = proposal ?? closes ?? (t.prompt.length > 4000 ? `${t.prompt.slice(0, 4000)}\n\n[cut]` : t.prompt);
     const dir = trail(t);
     const decided = decidedSection(store.listItems(t.id));
@@ -218,7 +218,7 @@ export function createShipper(deps: ShipDeps) {
           try {
             // Only the Screenshots section changes; the rest of the description stays as it is.
             const body = (JSON.parse(await deps.gh(["pr", "view", url, "--json", "body"], t.worktree)) as { body?: string }).body ?? "";
-            const next = core.feature<{ replaceSection: (b: string, s: string) => string }>("visual")!.replaceSection(body, shots);
+            const next = core.feature("visual")!.replaceSection(body, shots);
             if (next !== body) await deps.gh(["pr", "edit", url, "--body", next], t.worktree);
           } catch (e) {
             addItem(t.id, { kind: "ship", text: `Could not update the screenshots in the pull request: ${message(e)}`, meta: {} });

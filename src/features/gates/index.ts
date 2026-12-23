@@ -3,7 +3,7 @@ import type { FeatureFactory, Run } from "../../core/feature.ts";
 import { status } from "../../core/statuses.ts";
 import type { Item, Ticket } from "../../core/store.ts";
 import { tableCell, when } from "../../core/markdown.ts";
-import { buildPrompt, handoff, itemPrompt, KEEP_AS_ONE, type SplitPart, type SplitProposal, PLAN_CHECK_SCHEMA, planSchema, planCheckPrompt, type PlanCheckOutput, planFromSpecPrompt, planPrompt, type PlanOutput, renderPlanCheck, renderTasks, revisePrompt, SPEC_SCHEMA, specPrompt, type SpecOutput, type TaskItem } from "./prompts.ts";
+import { buildPrompt, type Handoff, handoff, itemPrompt, KEEP_AS_ONE, type SplitPart, type SplitProposal, PLAN_CHECK_SCHEMA, planSchema, planCheckPrompt, type PlanCheckOutput, planFromSpecPrompt, planPrompt, type PlanOutput, renderPlanCheck, renderTasks, revisePrompt, SPEC_SCHEMA, specPrompt, type SpecOutput, type TaskItem } from "./prompts.ts";
 import { approvalRoutes } from "./routes.ts";
 
 type Doc = "spec" | "plan";
@@ -33,14 +33,6 @@ function parseSplit(v: unknown): SplitProposal | undefined {
 
 /** A split as the spec item records it: your decision, and what was made for each other part (a new issue or ticket). */
 type SplitMeta = SplitProposal & { decision?: "split" | "keep"; made?: { i: number; title: string; ref: string; url?: string }[] };
-
-/** What the issues feature offers a split (a feature never imports another). */
-interface SplitIssues {
-  /** A new issue for the part, linked back to the ticket's issue; null when the ticket has no issue. */
-  splitOff: (t: Ticket, part: SplitPart) => Promise<{ ref: string; url: string } | null>;
-  /** Tells the ticket's issue what it was split into. */
-  splitDone: (t: Ticket, kept: string, made: { title: string; ref: string }[]) => Promise<void>;
-}
 
 export interface GateSettings {
   /** Starts a lab ticket from a new-ticket request body (a split part when the ticket has no issue). */
@@ -202,7 +194,7 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
       milestone(ticketId, "plan approved");
       const h = handoff(store, ticketId);
       const branch = store.getTicket(ticketId)!.branch;
-      if (!core.feature<{ start: (id: string, note: string, byYou: boolean) => boolean }>("tasks")?.start(ticketId, feedback, !by)) enqueue(ticketId, buildPrompt(feedback, checkCommand, h, branch), { byYou: !by });
+      if (!core.feature("tasks")?.start(ticketId, feedback, !by)) enqueue(ticketId, buildPrompt(feedback, checkCommand, h, branch), { byYou: !by });
     }
     return true;
   }
@@ -227,7 +219,7 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
     }
     splitting.add(ticketId);
     try {
-      const issues = core.feature<SplitIssues>("issues");
+      const issues = core.feature("issues");
       const made = [...(split.made ?? [])];
       const save = () => { const d = doc()!; addItem(ticketId, { ...d, meta: { ...d.meta, split: { ...split, made } } }, d.id); };
       const kept = split.parts[split.keep];
@@ -317,7 +309,9 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
       reviewSpec: (ticketId: string, approve: boolean, feedback: string) => decide("spec", ticketId, approve, feedback),
       reviewPlan: (ticketId: string, approve: boolean, feedback: string, edited?: string) => decide("plan", ticketId, approve, feedback, edited),
       reviewSplit: decideSplit,
-    },
+      /** Which document waits for your review: "spec" or "plan" (null: neither). */
+      waiting: (t: Ticket) => (t.status === "spec_review" ? "spec" : t.status === "plan_review" ? "plan" : null),
+    } satisfies GatesApi,
     artifacts: (t, items) => ({ "spec.md": renderDoc(t, items, "spec"), "plan.md": renderDoc(t, items, "plan") }),
   };
 };
@@ -354,3 +348,16 @@ export function renderDoc(t: Ticket, items: Item[], kind: "spec" | "plan"): stri
   return out.join("\n") + "\n";
 }
 
+
+export interface GatesApi {
+  handoff: (ticketId: string) => Handoff;
+  itemPrompt: (ticketId: string, n: number, progress: string, opts: { continuing: boolean; note: string }) => string;
+  reviewSpec: (ticketId: string, approve: boolean, feedback: string) => boolean;
+  reviewPlan: (ticketId: string, approve: boolean, feedback: string, edited?: string) => boolean;
+  reviewSplit: (ticketId: string, split: boolean) => Promise<boolean>;
+  waiting: (t: Ticket) => "spec" | "plan" | null;
+}
+
+declare module "../../core/feature.ts" {
+  interface FeatureApis { gates: GatesApi }
+}

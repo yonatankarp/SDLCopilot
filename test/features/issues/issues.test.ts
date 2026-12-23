@@ -10,7 +10,6 @@ import type { FeatureFactory } from "../../../src/core/feature.ts";
 import { getIssue, renderIssue, type Issue } from "../../../src/features/issues/github.ts";
 import { autoInFlight, autoStartSettings } from "../../../src/features/issues/auto.ts";
 import { issues, labelFor } from "../../../src/features/issues/index.ts";
-import { CORE_STATUSES, status } from "../../../src/core/statuses.ts";
 import { createTicket, gitRepo, issueNode, makeLab, MODELS, specResult, SPEC, SPLIT } from "../../lab.ts";
 
 const issue = (comments: Issue["comments"] = []): Issue => ({
@@ -86,22 +85,26 @@ test("from a form: the appendix has the comments and where they came from, not t
   assert.equal(renderIssue("octo/repo", issue(), { body: false }), "From GitHub issue octo/repo#12: Search is slow\nhttps://github.com/octo/repo/issues/12");
 });
 
+/** Every status as the server has them: the core's, the checks', the review's and ship's (with their flags). */
+const realStatuses = () => makeLab({ store: openStore(":memory:"), review: { maxRounds: 1, diff: () => "" }, more: [shipping({ gh: (async () => "") as Gh, diff: () => "", pollMin: 0 })] }).core.statuses;
+
 test("the issue's label: the step, or that it needs you or stopped; none once merged", () => {
-  const at = (s: string, phase: string, info = CORE_STATUSES[s]) => labelFor(s, info, phase);
+  const all = realStatuses();
+  const at = (s: string, phase: string) => labelFor(s, all[s], phase);
   assert.equal(at("running", "spec"), "agent: spec");
   assert.equal(at("queued", "plan"), "agent: plan");
   assert.equal(at("running", "build"), "agent: building");
-  assert.equal(at("checking", "build", status("Running", "Running checks", "active")), "agent: checks");
-  assert.equal(at("reviewing", "review", status("Running", "Reviewing", "active", { step: "review" })), "agent: review");
+  assert.equal(at("checking", "build"), "agent: checks");
+  assert.equal(at("reviewing", "review"), "agent: review");
   assert.equal(at("needs_input", "build"), "agent: needs you");
-  assert.equal(at("spec_review", "spec", status("Needs you", "Approve spec", "attention")), "agent: needs you");
+  assert.equal(at("spec_review", "spec"), "agent: needs you");
   assert.equal(at("cancelled", "build"), "agent: stopped");
   // Your turn on the board, but on the issue the agent stopped: the label stays "stopped".
   assert.equal(at("failed", "build"), "agent: stopped");
   assert.equal(at("interrupted", "build"), "agent: stopped");
-  assert.equal(at("pr_open", "build", status("In review", "PR open", "success", { step: "ship" })), "agent: pr open");
-  assert.equal(at("done", "build", status("Needs you", "Ready to merge", "success", { step: "ship" })), "agent: shipping");
-  assert.equal(at("merged", "build", status("Done", "Merged", "merged", { step: "finished" })), null);
+  assert.equal(at("pr_open", "build"), "agent: pr open");
+  assert.equal(at("done", "build"), "agent: shipping");
+  assert.equal(at("merged", "build"), null);
 });
 
 // A server restart moves tickets outside setStatus; their issues' labels follow.
@@ -253,7 +256,7 @@ function readyLab(o: { maxParallel?: number; enabled?: boolean; pollMin?: number
   });
   const autoStart = { enabled: o.enabled ?? true, pollMin: o.pollMin ?? 5, maxParallel: o.maxParallel ?? 3, offered: () => o.offered ?? [DIRS["octo/demo"], DIRS["octo/other"], DIRS.none], start };
   const lab = makeLab({ store, more: [issues({ gh, allowed: () => true, query: noQuery as never, autoStart })] });
-  const api = lab.feature<{ pollReady: () => Promise<{ started: string[] }>; prOpened: (t: any, url: string) => void }>("issues")!;
+  const api = lab.feature("issues")!;
   const poll = async () => { const r = await api.pollReady(); await flush(); return r; };
   const graphql = (name?: string) => calls.filter((c) => c[0] === "api" && (!name || c.includes(`name=${name.split("/")[1]}`))).length;
   const row = (id: string) => store.db.prepare("SELECT * FROM ticket_issues WHERE ticket_id = ?").get(id) as any;
@@ -274,7 +277,7 @@ test("auto-start settings: off and 5 minutes by default; bad values stop the ser
 });
 
 test("auto-start in flight: until the PR opens, it ends, or it stops; Needs you still counts", () => {
-  const s = CORE_STATUSES;
+  const s = realStatuses();
   assert.equal(autoInFlight("running", s.running, false), true);
   assert.equal(autoInFlight("needs_input", s.needs_input, false), true);
   assert.equal(autoInFlight("running", s.running, true), false);
