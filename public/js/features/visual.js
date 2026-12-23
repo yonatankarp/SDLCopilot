@@ -1,5 +1,5 @@
 import { api, el, stylesheet } from "../core/dom.js";
-import { registerItem } from "../core/drawer.js";
+import { registerItem } from "../core/conversation.js";
 import { md } from "../core/markdown.js";
 
 stylesheet("/css/features/visual.css");

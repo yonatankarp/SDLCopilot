@@ -1,5 +1,6 @@
 import { api, el, report, stylesheet } from "../core/dom.js";
-import { activityNow, askCancel, registerItem, registerNow } from "../core/drawer.js";
+import { registerItem } from "../core/conversation.js";
+import { activityNow, askCancel, registerNow } from "../core/drawer.js";
 import { state } from "../core/state.js";
 
 // What the agreed checks said about the change.

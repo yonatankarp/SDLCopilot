@@ -23,6 +23,7 @@ async function showStopped(page: Page) {
 /** The board, then the ticket's drawer (it opens on Now). */
 async function open(page: Page, title: string) {
   if (!page.url().includes("localhost")) await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
+  await page.locator("#board .inbox-section").first().waitFor(); // drawn: a card not there is in a folded section
   if (!(await card(page, title).count())) await showStopped(page);
   if (!(await card(page, title).count())) {
     const all = page.getByRole("button", { name: "Show all" });

@@ -125,6 +125,7 @@ Later (audit batch D) the last places where the page's core named a feature's da
 - The steps track takes its labels from the server (`steps` in `GET /api/statuses`, from a phase's `label`).
 - The new-ticket dialog belongs to the tickets feature, and gates and issues add to it through `core/new-ticket.js`: `registerTicketPart({ node, place, value, onRepo, onOpen, onForm, onReset })`, `openNewTicket({ repo })` and `prefillTicket(detail)`. Before, they reached into its markup, sent custom events and stopped each other's listeners.
 - The pure code the server also runs (the report, and the Debug tab's functions it is built on) lives in `public/js/shared/`.
+- One redraw path: tickets, items and the open ticket's detail change only through the setters in `core/state.js` (`setTickets`, `setTicket`, `setDetail`, `setItem`), and a change says which part it touched (`redraw("board" | "ticket" | "items")`). What draws a part registers with `onRedraw`, and it runs once a frame. The Backlog draws only while it is shown. The drawer and the board no longer import each other: `ago`, `toneIcon` and `stepper` are in `core/ui.js`, and the conversation is `core/conversation.js`.
 
 In Kotlin you would make `core` a Gradle module and each feature a module that depends on it; the compiler would refuse a wrong import. With no build here, the rule is a test: `architecture.test.ts` reads every relative import under `src/` and `public/js/` and fails on a core file that imports a feature, or a feature that imports another one.
 

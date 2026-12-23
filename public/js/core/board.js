@@ -1,52 +1,14 @@
-import { $, api, costSpan, el, icon, money, report, say } from "./dom.js";
+import { $, api, costSpan, el, money, report, say } from "./dom.js";
 import { tiles } from "./charts.js";
 import { select } from "./drawer.js";
 import { updateTitle } from "./notify.js";
 import { current as currentScreen, registerScreen, renderNav } from "./screens.js";
-import { repoName, state, status, stepLabel } from "./state.js";
-
-/** The status table's label, in its colour. */
-export const pill = (t) => el("span", { className: `pill tone-${status(t).tone ?? "neutral"}` }, status(t).label ?? t.status);
-
-// spec → plan → build → review → ship: the phases, then the steps statuses add after them (ship), as the server lists them.
-const allSteps = () => [...new Set([...state.phases, ...Object.values(state.statuses).map((s) => s.step).filter((s) => s && s !== "finished")])];
-const stepOf = (t, all) => (status(t).step === "finished" ? all.length : all.indexOf(status(t).step ?? t.phase));
-
-/** The phases as a track: done, the current one, to come. Its words are for the eye; the label says where it is. */
-export function stepper(t) {
-  const all = allSteps();
-  const i = stepOf(t, all);
-  const failed = status(t).tone === "danger";
-  return el("ol", { className: "phase-track", ariaLabel: i < 0 ? "Not started" : i >= all.length ? "All steps done" : `Step ${i + 1} of ${all.length}: ${stepLabel(all[i])}` },
-    ...all.map((s, k) => el("li", { className: k < i ? "done" : k === i ? (failed ? "now failed" : "now") : "", ariaHidden: "true" }, stepLabel(s))));
-}
-
-/** Each tone's icon, on a tile of its colour. */
-const ICONS = {
-  danger: ["M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 0 0 0-13z", "M10 6.8v3.7", "M10 13.2v.1"],
-  attention: ["M4 4.5h12v8.5H9.5L6 16v-3H4z", "M7.5 8.75h5"],
-  success: ["M4.5 10.5l3.5 3.5 7.5-8"],
-  active: ["M6.5 4.5v11l9-5.5z"],
-  neutral: ["M10 3.5a6.5 6.5 0 1 0 0 13a6.5 6.5 0 0 0 0-13z", "M10 6.5V10l2.5 1.5"],
-  merged: ["M6 3.4a1.6 1.6 0 1 0 0 3.2a1.6 1.6 0 0 0 0-3.2z", "M6 13.4a1.6 1.6 0 1 0 0 3.2a1.6 1.6 0 0 0 0-3.2z", "M14 13.4a1.6 1.6 0 1 0 0 3.2a1.6 1.6 0 0 0 0-3.2z", "M6 6.6v6.8", "M14 13.4V8.5A2.5 2.5 0 0 0 11.5 6H9", "M10.5 4.5L9 6l1.5 1.5"],
-};
-// Waiting for you is not a failure: the attention icon in the accent, so red and orange only ever mean something failed.
-const COLOUR = { attention: "active" };
-export const toneIcon = (tone) => el("span", { className: `tone-icon tone-${COLOUR[tone] ?? tone}`, ariaHidden: "true" }, icon(ICONS[tone] ?? ICONS.neutral));
-
-/** How long ago, in plain words. */
-export const ago = (ts) => {
-  const m = Math.floor((Date.now() - ts) / 60_000);
-  return m < 1 ? "just now" : m < 60 ? `${m} min` : m < 1440 ? `${Math.floor(m / 60)} h` : `${Math.floor(m / 1440)} d`;
-};
+import { onRedraw, redraw, repoName, setTickets, shownRepo, state, status } from "./state.js";
+import { ago, keepFocus, stepper, toneColour, toneIcon } from "./ui.js";
 
 // The home screen's four sections: every status column belongs to one.
 const SECTIONS = { "Needs you": "needs", Queued: "working", Running: "working", "In review": "github", Done: "done", Stopped: "stopped" };
 const sectionOf = (t) => SECTIONS[status(t).column];
-
-// What a feature redraws with the board (issues: the backlog screen): render({ only }), only: the repo filter's repo.
-const renders = [];
-export const onRender = (render) => renders.push(render);
 
 registerScreen({
   id: "tickets", section: "board", label: "Tickets", paths: ["M4 5.5h12", "M4 10h12", "M4 14.5h8"], tone: "attention",
@@ -55,12 +17,6 @@ registerScreen({
 
 let showAll = false;
 let showStopped = false;
-
-/** The repo the filter shows: "" for all, also when the remembered one has no tickets any more. */
-function filterRepo() {
-  const saved = localStorage.getItem("repo-filter") ?? "";
-  return [...state.tickets.values()].some((t) => t.repo === saved) ? saved : "";
-}
 
 /** Local Monday 00:00. */
 function weekStart() {
@@ -73,7 +29,7 @@ const midnight = () => new Date().setHours(0, 0, 0, 0);
 
 function renderHeader() {
   const all = [...state.tickets.values()];
-  const current = filterRepo();
+  const current = shownRepo();
   const repos = [...new Set(all.map((t) => t.repo))].sort((a, b) => repoName(a).localeCompare(repoName(b)));
   // Each repo's number for the screen on show (Tickets: waiting on you; Backlog: open issues), so a filter can't hide work.
   const screen = currentScreen();
@@ -84,11 +40,11 @@ function renderHeader() {
       label, ...(n ? [el("span", { className: "filter-count", ariaHidden: "true" }, String(n))] : []));
     b.onclick = () => {
       localStorage.setItem("repo-filter", repo);
-      renderBoard();
+      redraw("board");
     };
     return b;
   };
-  $("repo-filter").replaceChildren(segment("", "All"), ...repos.map((r) => segment(r, repoName(r))));
+  keepFocus($("repo-filter"), () => $("repo-filter").replaceChildren(segment("", "All"), ...repos.map((r) => segment(r, repoName(r)))));
 }
 
 /** Four numbers over the board: what waits for you, what runs, what's on GitHub, and what today cost. */
@@ -119,6 +75,7 @@ function stats(needs, working, github) {
 /** A ticket's row: title (the keyboard target), its line, and extras. The row itself opens the ticket on click. */
 function row(t, ...parts) {
   const r = el("div", { className: `row${t.id === state.selectedId ? " selected" : ""}` }, ...parts);
+  r.dataset.ticket = t.id;
   r.onclick = () => select(t.id);
   return r;
 }
@@ -165,6 +122,7 @@ function chip(t) {
   const c = el("button", { type: "button", className: `chip${sectionOf(t) === "stopped" ? " stopped" : ""}${t.id === state.selectedId ? " selected" : ""}` },
     t.title, ...(taskText(t) ? [el("span", { className: "cost" }, taskText(t))] : []), costSpan(t));
   c.onclick = () => select(t.id);
+  c.dataset.ticket = t.id;
   return c;
 }
 
@@ -206,7 +164,7 @@ function needsSection(needs) {
   const groups = GROUPS.map(([tone, name]) => [tone, name, needs.filter((t) => (status(t).tone ?? "attention") === tone || (tone === "attention" && !GROUPS.some(([g]) => g === (status(t).tone ?? "attention"))))]).filter(([, , ts]) => ts.length);
   const first = needs[0]?.id;
   return section("Needs you", [],
-    ...groups.map(([g, name, ts]) => el("div", { className: `group tone-${COLOUR[g] ?? g}` }, el("h3", {}, name, el("span", { className: "group-count" }, ts.length)), ...ts.map((t) => needsRow(t, t.id === first)))));
+    ...groups.map(([g, name, ts]) => el("div", { className: `group tone-${toneColour(g)}` }, el("h3", {}, name, el("span", { className: "group-count" }, ts.length)), ...ts.map((t) => needsRow(t, t.id === first)))));
 }
 
 function doneSection(done) {
@@ -215,7 +173,7 @@ function doneSection(done) {
     const t = el("button", { type: "button", className: "link" }, showAll ? "Show less" : "Show all");
     t.onclick = () => {
       showAll = !showAll;
-      renderBoard();
+      redraw("board");
     };
     body.push(t);
   }
@@ -227,16 +185,16 @@ function stoppedSection(stopped) {
   const b = el("button", { type: "button", className: "link", ariaExpanded: String(showStopped) }, `${stopped.length} stopped`);
   b.onclick = () => {
     showStopped = !showStopped;
-    renderBoard();
+    redraw("board");
   };
   return el("section", { className: "inbox-section", ariaLabel: "Stopped this week" }, el("h2", {}, b), ...(showStopped ? [el("div", { className: "chips" }, ...stopped.map(chip))] : []));
 }
 
-/** One column: Needs you, Working on it, On GitHub, Done this week. */
-export function renderBoard() {
+/** One column: Needs you, Working on it, On GitHub, Done this week. Features that draw with it register onRedraw("board") after it. */
+function renderBoard() {
   if (!state.ticketsLoaded) return; // the page's "Loading tickets…" (or the no-key notice) stays
   renderHeader();
-  const only = filterRepo();
+  const only = shownRepo();
   const mine = [...state.tickets.values()].filter((t) => !only || t.repo === only);
   const of = (name) => mine.filter((t) => sectionOf(t) === name).sort((a, b) => a.statusSince - b.statusSince);
   const needs = of("needs");
@@ -260,8 +218,8 @@ export function renderBoard() {
     if (done.length) sections.push(doneSection(done));
     if (stopped.length) sections.push(stoppedSection(stopped));
   }
-  $("board").replaceChildren(...sections);
-  for (const render of renders) render({ only });
+  // Redrawn every minute and on each ticket event: the keyboard stays where it was.
+  keepFocus($("board"), () => $("board").replaceChildren(...sections));
   renderNav();
   updateTitle(); // all repos, whatever the filter shows
 }
@@ -274,10 +232,10 @@ export async function loadSpend() {
   try {
     state.spentToday = (await api("GET", `/api/spend?since=${midnight()}`)).usd;
     state.weekly = (await api("GET", "/api/plan")).weekly;
-    renderBoard();
+    redraw("board");
   } catch (err) {
     console.error(err);
-    if (state.spentToday === null) (state.spentToday = undefined), renderBoard(); // a later minute tries again
+    if (state.spentToday === null) (state.spentToday = undefined), redraw("board"); // a later minute tries again
   } finally {
     spendLoading = false;
   }
@@ -285,16 +243,13 @@ export async function loadSpend() {
 
 export async function loadTickets() {
   const data = await api("GET", "/api/tickets");
-  state.tickets.clear();
-  for (const t of data.tickets) state.tickets.set(t.id, t);
-  state.missingRepos = data.missingRepos ?? [];
-  state.ticketsLoaded = true;
-  renderBoard();
+  setTickets(data.tickets, data.missingRepos ?? []);
   loadSpend();
 }
 
 // Waiting and running times move on: redraw at least once a minute.
+onRedraw("board", renderBoard);
 setInterval(() => {
-  renderBoard();
+  redraw("board");
   loadSpend();
 }, 60_000);

@@ -1,29 +1,25 @@
-import { ago, renderBoard, stepper, toneIcon } from "./board.js";
-import { $, api, ask, duration, el, loadFailed, loading, money, report } from "./dom.js";
+import { $, api, ask, duration, el, money, report } from "./dom.js";
+import { placeEarlier, renderConversation, resetPages } from "./conversation.js";
 import { keepOne } from "./keep.js";
-import { md } from "./markdown.js";
-import { repoName, state, status } from "./state.js";
+import { onRedraw, redraw, repoName, setDetail, setTicket, state, status } from "./state.js";
+import { ago, stepper, toneIcon } from "./ui.js";
 
-// The ticket drawer. Features plug in through three small registries instead of editing this file:
-// item cards (registerItem), tabs next to the conversation (registerTab), parts of the head (registerHead).
-// One tab, read like a chat: the conversation in time order, then the Now screen (what waits for you), last.
+// The ticket drawer. Features plug in through small registries instead of editing this file: tabs next to the
+// conversation (registerTab), parts of the head (registerHead), a Now screen per status (registerNow); item cards
+// are the conversation's (conversation.js). One tab, read like a chat: the conversation in time order, then the
+// Now screen (what waits for you), last.
 
-const cards = new Map(); // item kind → render(item), or null: recorded, not shown in the conversation
-const tabs = [{ id: "now", render: () => (renderNow(), renderConversation()) }];
+const tabs = [{ id: "now", render: () => (renderNow(), renderConversation(nowItem)) }];
 const heads = []; // (ticket) → nodes, shown in the muted line of Now
 const nows = new Map(); // status → { render(ticket) → { turn, say, next, body, bar, banner }, reads, keeps }
 let tab = "now";
 let lastStatus = null;
-let detailError = null; // the open ticket's detail didn't load: the conversation says so instead of loading forever
 let kept = null; // the screen waiting for you, kept across redraws (keep.js)
 function forgetDrafts() {
   kept = null;
   $("drawer-head").querySelector(".ask")?.remove(); // a Cancel asked on another ticket
 }
 
-const repeats = new Set(); // item kinds that repeat the agent's last message (a document): it is shown once
-/** render(item) → node; null: recorded, not shown. `repeatsAssistant`: the item's text is the message before it. */
-export const registerItem = (kind, render, { repeatsAssistant = false } = {}) => (cards.set(kind, render), repeatsAssistant && repeats.add(kind));
 export const registerHead = (render) => heads.push(render);
 /**
  * The Now screen of a status (or several): render(ticket) → { turn: "you" | "lab", say, next, body: Node[], bar?: Node,
@@ -56,7 +52,7 @@ function show(id) {
     $("tab-now").removeAttribute("aria-label");
   }
   placeReply();
-  renderItems();
+  redraw("items");
 }
 $("tab-now").onclick = () => show("now");
 
@@ -67,10 +63,9 @@ export async function select(id, { decision = false } = {}) {
   state.selectedId = id;
   state.live = null;
   // Open at once from the board's copy; the conversation fills in when the detail arrives.
-  detailError = null;
+  state.detailError = null; // set when the detail doesn't load: the conversation says so instead of loading forever
   if (!reopen && state.tickets.has(id)) {
-    state.detail = null;
-    state.items = [];
+    setDetail(null);
     open(id);
   }
   let data;
@@ -78,14 +73,14 @@ export async function select(id, { decision = false } = {}) {
     data = await api("GET", `/api/tickets/${id}`);
   } catch (err) {
     // Open on the board's copy: the conversation says it failed, in place. Otherwise the caller hears of it.
-    if (state.selectedId === id && !state.detail && !$("drawer").hidden) return void ((detailError = err), renderItems());
+    if (state.selectedId === id && !state.detail && !$("drawer").hidden) return void ((state.detailError = err), redraw("items"));
     throw err;
   }
   if (state.selectedId !== id) return; // another ticket was opened meanwhile
-  state.tickets.set(id, data.ticket);
-  state.detail = data;
-  state.items = data.items;
+  setTicket(data.ticket);
+  setDetail(data);
   open(id);
+  // After the redraw these changes asked for (it is the frame's first callback).
   requestAnimationFrame(() => {
     toEnd();
     // Opened from the home screen's action button: put the cursor on the decision: the screen's main button, else the
@@ -100,13 +95,10 @@ function open(id) {
   nowSig = ""; // another ticket, or a reload: build the screen again
   $("drawer").hidden = false;
   $("drawer").dispatchEvent(new Event("select")); // features reset their parts
-  renderBoard();
+  resetPages();
   show("now"); // a ticket always opens on the conversation
-  renderHead();
+  redraw("board", "ticket", "items");
 }
-
-/** What shows in place of the open ticket's detail until it arrives, or that it didn't. */
-export const detailPlaceholder = (what) => (detailError ? loadFailed(what, detailError) : loading(`Loading ${what}…`));
 
 /** The end of the chat: the bottom, or the top of what waits for you when that is taller than the view (a long spec reads from its start). */
 function toEnd() {
@@ -141,8 +133,7 @@ async function refreshDetail(id, status) {
     const data = await api("GET", `/api/tickets/${id}`);
     if (state.selectedId !== id || state.tickets.get(id)?.status !== status) return;
     const timeline = state.detail?.timeline;
-    state.detail = { ...data, ...(timeline && { timeline }) }; // the timeline grows live: keep ours
-    renderNow();
+    setDetail({ ...data, ...(timeline && { timeline }) }, { items: state.items }); // the timeline grows live: keep ours; items come as events
   } catch (err) {
     console.error(err);
   }
@@ -185,7 +176,7 @@ const genericNow = { render: (t) => ({ turn: turnOf(t), say: status(t).label ?? 
 // event that changes nothing on this screen.
 let nowSig = "";
 let nowItem = null; // the id of the item the Now screen shows, left out of the conversation
-const signature = (t, reads) => JSON.stringify([t, { ...state.detail, items: 0 }, state.items.length, state.items.filter((it) => reads.includes(it.kind)).map((it) => [it.id, it.meta.state, it.text.length, it.meta.turns ?? 0]), activity()]);
+const signature = (t, reads) => JSON.stringify([t, state.detailRev, state.items.length, state.items.filter((it) => reads.includes(it.kind)).map((it) => [it.id, it.meta.state, it.text.length, it.meta.turns ?? 0]), activity()]);
 
 function renderNow() {
   const t = state.tickets.get(state.selectedId);
@@ -198,7 +189,7 @@ function renderNow() {
   const arrived = (now.item?.id ?? null) !== nowItem;
   if (arrived) {
     nowItem = now.item?.id ?? null;
-    if (tab === "now") renderConversation();
+    if (tab === "now") renderConversation(nowItem);
   }
   // Whose turn, as a banner in its tone: red only for a failure, the accent for your turn otherwise, grey for the lab's.
   const tone = now.turn === "lab" ? (status(t).tone === "active" ? "active" : "neutral") : status(t).tone === "danger" ? "danger" : "active";
@@ -256,74 +247,8 @@ export function renderItems() {
   if (tab !== "now") renderNow();
   tabs.find((t) => t.id === tab).render();
 }
-
-const PAGE = 50;
-let limit = PAGE; // how many of the latest messages are drawn; back to one page when another ticket opens
-let messages = 0; // how many the conversation has, drawn or not
-let pagedId = null;
-$("drawer").addEventListener("select", () => {
-  if (state.selectedId !== pagedId) [pagedId, limit] = [state.selectedId, PAGE]; // a reload of the same ticket keeps the pages you opened
-});
-
-function renderConversation() {
-  const box = $("items");
-  const scroller = $("chat");
-  const nearBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
-  const chat = state.items.filter((it) => cards.get(it.kind) !== null);
-  // A document card repeats the agent's last message, so that message is not shown twice; the Now screen shows its own item.
-  const shown = chat.filter((it, i) => it.id !== nowItem && !(it.kind === "assistant" && repeats.has(chat[i + 1]?.kind) && chat[i + 1].text === it.text));
-  // Only the latest messages are drawn: a long ticket has hundreds, and drawing them all made it slow to open.
-  const cut = Math.max(0, shown.length - limit);
-  messages = shown.length;
-  const more = cut ? [el("button", { type: "button", className: "link earlier-page", onclick: showEarlier }, `Show ${Math.min(PAGE, cut)} earlier of ${cut}`)] : [];
-  box.replaceChildren(...(state.detail || shown.length ? [...more, ...shown.slice(cut).map((it) => (cards.get(it.kind) ?? plain)(it))] : [detailPlaceholder("the conversation")]));
-  // Streamed text is hidden from screen readers: the finished item replaces it and is read once.
-  if (state.live) box.append(el("div", { className: `item ${state.live.kind} live`, ariaHidden: "true" }, state.live.text));
-  if (nearBottom) scroller.scrollTop = scroller.scrollHeight;
-  placeEarlier();
-}
-
-/** Streamed text grows in its block, without drawing the conversation again. False: no block to grow (none drawn yet, another kind, another tab). */
-export function growLive() {
-  const node = $("items").querySelector(".item.live");
-  if (!node || !state.live || !node.classList.contains(state.live.kind)) return false;
-  const scroller = $("chat");
-  const nearBottom = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 80;
-  node.textContent = state.live.text;
-  if (nearBottom) scroller.scrollTop = scroller.scrollHeight;
-  return true;
-}
-
-/** The next page of earlier messages, above what shows; the view stays on the message you were reading. */
-function showEarlier() {
-  const chat = $("chat");
-  const below = chat.scrollHeight - chat.scrollTop;
-  limit += PAGE;
-  renderConversation();
-  chat.scrollTop = chat.scrollHeight - below;
-}
-
-/** "↑ 12 earlier messages" above what waits for you: the history is there even when the decision fills the view. */
-function placeEarlier() {
-  const n = messages;
-  const b = $("earlier");
-  b.hidden = !n || !$("now-body").childElementCount;
-  b.textContent = `↑ ${n} earlier message${n === 1 ? "" : "s"}`;
-}
-$("earlier").onclick = () => {
-  $("chat").scrollTop = 0;
-  $("chat").focus({ preventScroll: true }); // the keyboard scrolls on from the start
-};
-
-// The conversation's own cards: messages, results and errors. Tool calls stay in Debug.
-function plain(it) {
-  const ran = it.meta.model ? ` · ${it.meta.tier} (${it.meta.effort}), ${it.meta.model}` : "";
-  const suffix = it.kind === "result" || it.kind === "error" ? `\n\n${money(it.meta.costUsd)} · ${it.meta.turns ?? "?"} turns${ran}` : "";
-  return el("div", { className: `item ${it.kind}` }, it.text + suffix);
-}
-registerItem("tool", null);
-for (const kind of ["user", "assistant"]) registerItem(kind, (it) => el("div", { className: `item ${it.kind}` }, md(it.text)));
-registerItem("thinking", (it) => el("details", { className: "item thinking" }, el("summary", {}, "Thinking"), md(it.text)));
+onRedraw("ticket", renderHead);
+onRedraw("items", () => state.selectedId && renderItems());
 
 $("followup").onsubmit = async (e) => {
   e.preventDefault();
@@ -347,10 +272,10 @@ $("d-cancel").onclick = () => {
   askCancel(state.tickets.get(state.selectedId), $("d-turn")).then((ran) => ran || $("d-menu").querySelector("summary").focus());
 };
 // Running and waiting times move on while the drawer is open.
-setInterval(() => $("drawer").hidden || renderHead(), 30_000);
+setInterval(() => $("drawer").hidden || redraw("ticket"), 30_000);
 $("d-close").onclick = () => {
   forgetDrafts();
   state.selectedId = null;
   $("drawer").hidden = true;
-  renderBoard();
+  redraw("board");
 };
