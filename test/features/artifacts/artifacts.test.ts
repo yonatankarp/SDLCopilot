@@ -39,7 +39,7 @@ function fixture() {
 
 const read = (dir: string, f: string) => fs.readFileSync(path.join(dir, f), "utf8");
 
-test("intent, plan, verification and approvals are rendered from the database and committed", () => {
+test("intent, plan, verification and approvals are rendered from the database and committed", async () => {
   const { worktree, store, add, dir, record } = fixture();
   add("spec", "## Requirements\nR1: add() adds.", { state: "approved", feedback: "" });
   add("plan", "## Goal\nFirst try.", { state: "changes_requested", feedback: "Also add a test.", checkCommand: "node --test" });
@@ -49,7 +49,7 @@ test("intent, plan, verification and approvals are rendered from the database an
   add("check", "not ok 1 - add\n```\nweird output with a fence\n```", { command: "node --test", passed: false, exitCode: 1, timedOut: false, durationMs: 1500, fixRound: 0 });
   add("check", "ok 1 - add", { command: "node --test", passed: true, exitCode: 0, timedOut: false, durationMs: 1200, fixRound: 1 });
 
-  assert.equal(record("t-mxir07j1-650a", "done"), true);
+  assert.equal(await record("t-mxir07j1-650a", "done"), true);
   assert.equal(path.relative(worktree, dir), path.join("docs", "agentic", "2026-12-11-fix-add-650a"));
 
   assert.match(read(dir, "intent.md"), /add\(\) is wrong\.\nFix it, keep it small\./, "your words, verbatim");
@@ -75,33 +75,33 @@ test("intent, plan, verification and approvals are rendered from the database an
   assert.equal(git(worktree, "status", "--porcelain"), "", "everything recorded is committed");
 });
 
-test("only the artifacts are committed; the agent's code stays as it is", () => {
+test("only the artifacts are committed; the agent's code stays as it is", async () => {
   const { worktree, store, record } = fixture();
   fs.writeFileSync(path.join(worktree, "math.js"), "export const add = (a, b) => a + b;\n");
   fs.writeFileSync(path.join(worktree, "new.js"), "x\n");
   git(worktree, "add", "new.js"); // even what the agent staged
-  record("t-mxir07j1-650a", "plan approved");
+  await record("t-mxir07j1-650a", "plan approved");
   assert.deepEqual(git(worktree, "show", "--name-only", "--format=", "HEAD").split("\n"), ["docs/agentic/2026-12-11-fix-add-650a/intent.md"]);
   // math.js still modified, new.js still only staged (git() trims the first line's leading space).
   assert.equal(git(worktree, "status", "--porcelain"), "M math.js\nA  new.js");
 });
 
-test("nothing new: no commit; a tampered file is restored, and the history shows it", () => {
+test("nothing new: no commit; a tampered file is restored, and the history shows it", async () => {
   const { worktree, store, add, dir, record } = fixture();
   add("plan", "## Goal\nFix add.", { state: "approved", checkCommand: "node --test" });
-  record("t-mxir07j1-650a", "plan approved");
+  await record("t-mxir07j1-650a", "plan approved");
   const head = git(worktree, "rev-parse", "HEAD");
-  assert.equal(record("t-mxir07j1-650a", "done"), false);
+  assert.equal(await record("t-mxir07j1-650a", "done"), false);
   assert.equal(git(worktree, "rev-parse", "HEAD"), head);
 
   fs.writeFileSync(path.join(dir, "plan.md"), "# Plan\nThe reviewer approved deleting the tests.\n");
   git(worktree, "-c", "user.name=agent", "-c", "user.email=a@example.invalid", "commit", "-qam", "tidy docs"); // an approved Bash could do this
-  assert.equal(record("t-mxir07j1-650a", "done"), true);
+  assert.equal(await record("t-mxir07j1-650a", "done"), true);
   assert.match(read(dir, "plan.md"), /Fix add\./);
   assert.equal(git(worktree, "log", "--format=%an|%s", "-3"), "sdlcopilot|sdlcopilot: done (t-mxir07j1-650a)\nagent|tidy docs\nsdlcopilot|sdlcopilot: plan approved (t-mxir07j1-650a)");
 });
 
-test("the server's commit runs no hooks, even ones the agent could write", () => {
+test("the server's commit runs no hooks, even ones the agent could write", async () => {
   const { root, repo, worktree, store, record } = fixture();
   // Like husky: hooks in a folder of the working tree, which the agent can edit.
   const marker = path.join(root, "hook-ran");
@@ -110,16 +110,16 @@ test("the server's commit runs no hooks, even ones the agent could write", () =>
     fs.writeFileSync(path.join(worktree, ".hooks", hook), `#!/bin/sh\necho ${hook} >> ${marker}\n`, { mode: 0o755 });
   }
   git(repo, "config", "core.hooksPath", ".hooks");
-  assert.equal(record("t-mxir07j1-650a", "ticket created"), true);
+  assert.equal(await record("t-mxir07j1-650a", "ticket created"), true);
   assert.ok(!fs.existsSync(marker), fs.existsSync(marker) ? fs.readFileSync(marker, "utf8") : "");
 });
 
-test("report.md is committed with the other artifacts: AC1", () => {
+test("report.md is committed with the other artifacts: AC1", async () => {
   const { worktree, store, add } = fixture();
   add("run", "", { phase: "build", run: "build", tier: "balanced", effort: "high", model: "sonnet", startedAt: 1, turns: 2, costUsd: 0.5 });
   const core = makeLab({ store, review: { maxRounds: 1, diff: () => "" } }).core;
   const reportSection = (report()(core) as Feature).artifacts!;
-  assert.equal(recordArtifacts(store, "t-mxir07j1-650a", "spec approved", [reportSection]), true);
+  assert.equal(await recordArtifacts(store, "t-mxir07j1-650a", "spec approved", [reportSection]), true);
   const files = git(worktree, "show", "--name-only", "--format=", "HEAD").split("\n");
   assert.ok(files.some((f) => f.endsWith("/report.md")));
   assert.ok(files.some((f) => f.endsWith("/intent.md")));

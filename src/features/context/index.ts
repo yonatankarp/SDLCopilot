@@ -7,7 +7,7 @@ import { buildSkills } from "./skills.ts";
 
 export interface ContextSettings {
   /** The commit a ticket's branch started from: its instructions and skills are read there, not from the worktree. */
-  baseOf: (ticket: Ticket) => string;
+  baseOf: (ticket: Ticket) => string | Promise<string>;
   /** Where each ticket's copy of the repo's skills is built (a plugin folder per ticket). */
   dir: string;
 }
@@ -18,11 +18,11 @@ export interface ContextSettings {
  */
 export const context = ({ baseOf, dir }: ContextSettings): FeatureFactory => () => ({
   name: "context",
-  session({ ticket }) {
-    const base = baseOf(ticket);
+  async session({ ticket }) {
+    const base = await baseOf(ticket);
     const plugin = path.join(dir, ticket.id);
-    const skills = buildSkills(ticket.worktree, base, plugin);
-    const info = readInstructions(ticket.worktree, base);
+    const skills = await buildSkills(ticket.worktree, base, plugin);
+    const info = await readInstructions(ticket.worktree, base);
     const instructions = info?.text;
     return { instructions, ...(info && { files: info.files.map((p) => ({ path: p, chars: info.sizes[p] })) }), ...(skills.length && { skills, plugins: [{ type: "local" as const, path: plugin }], tools: ["Skill"] }) };
   },

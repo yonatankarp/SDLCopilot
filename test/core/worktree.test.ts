@@ -35,7 +35,7 @@ function fixture() {
   return { root, repo, worktree, store, ticket, add, record, dir: path.join(worktree, artifactDir(ticket)) };
 }
 
-test("ticket names: a readable slug of the title plus the end of the id, for the branch and the folder", () => {
+test("ticket names: a readable slug of the title plus the end of the id, for the branch and the folder", async () => {
   assert.equal(slugify("Add a sub() function!"), "add-a-sub-function");
   assert.equal(slugify("  Café crème: über-fix  "), "cafe-creme-uber-fix");
   assert.equal(slugify("I want a subtract function so the calculator can take numbers away", 30), "i-want-a-subtract-function-so", "cut at a word");
@@ -48,33 +48,33 @@ test("ticket names: a readable slug of the title plus the end of the id, for the
   assert.equal(path.basename(dir), "2026-12-11-fix-add-650a");
 });
 
-test("reviewDiff: the ticket's change, committed or not, new files included, the audit trail left out", () => {
+test("reviewDiff: the ticket's change, committed or not, new files included, the audit trail left out", async () => {
   const { repo, worktree, store, ticket, record } = fixture();
   fs.writeFileSync(path.join(worktree, "math.js"), "export const add = (a, b) => a + b;\n");
   fs.mkdirSync(path.join(worktree, "test"));
   fs.writeFileSync(path.join(worktree, "test", "math.test.js"), "assert(add(2, 3) === 5);\n");
-  record(ticket.id, "plan approved"); // a commit on the branch, under docs/agentic
+  await record(ticket.id, "plan approved"); // a commit on the branch, under docs/agentic
   // The repo moves on meanwhile: its new commit isn't part of the ticket's change.
   fs.writeFileSync(path.join(repo, "other.js"), "x\n");
   git(repo, "add", "-A");
   git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "other");
-  const diff = reviewDiff(repo, worktree, "HEAD", undefined, [ARTIFACTS_ROOT]);
+  const diff = await reviewDiff(repo, worktree, "HEAD", undefined, [ARTIFACTS_ROOT]);
   assert.match(diff, /-export const add = \(a, b\) => a - b;\n\+export const add = \(a, b\) => a \+ b;/);
   assert.match(diff, /\+\+\+ b\/test\/math\.test\.js\n\+assert\(add\(2, 3\) === 5\);/, "a new file, which git diff alone doesn't show");
   assert.doesNotMatch(diff, /docs\/agentic|other\.js/);
-  assert.match(reviewDiff(repo, worktree, "HEAD", 40), /\[The diff is cut here: \d+ characters in all/);
+  assert.match(await reviewDiff(repo, worktree, "HEAD", 40), /\[The diff is cut here: \d+ characters in all/);
 });
 
-test("proof: reviewDiff doesn't follow an untracked symlink out of the worktree", () => {
+test("proof: reviewDiff doesn't follow an untracked symlink out of the worktree", async () => {
   const { repo, worktree } = fixture();
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), "proof-secret-"));
   fs.writeFileSync(path.join(outside, "id_rsa"), "PROOF-SECRET-123\n");
   fs.symlinkSync(path.join(outside, "id_rsa"), path.join(worktree, "x")); // what `ln -s ~/.ssh/id_rsa x` in the agent's Bash makes
-  const diff = reviewDiff(repo, worktree, "HEAD", undefined, [ARTIFACTS_ROOT]);
+  const diff = await reviewDiff(repo, worktree, "HEAD", undefined, [ARTIFACTS_ROOT]);
   assert.doesNotMatch(diff, /PROOF-SECRET-123/, "the link's target is outside the worktree: its text must not reach the reviewer");
 });
 
-test("proof: moveBranch runs no repo hooks (as labGit doesn't)", () => {
+test("proof: moveBranch runs no repo hooks (as labGit doesn't)", async () => {
   const { root, repo, worktree } = fixture();
   const marker = path.join(root, "hook-ran");
   // A hooks folder in the tracked tree (husky's way): the agent can write it from its worktree.
@@ -90,4 +90,19 @@ test("proof: moveBranch runs no repo hooks (as labGit doesn't)", () => {
   git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "other");
   moveBranch(worktree, from, git(repo, "rev-parse", "main"));
   assert.ok(!fs.existsSync(marker), "a hook the agent wrote ran in the server's own git (unsandboxed)");
+});
+
+test("reviewDiff doesn't read a large untracked file whole before it cuts the diff at max", async (t) => {
+  const { repo, worktree } = fixture();
+  fs.writeFileSync(path.join(worktree, "dump.log"), "x".repeat(50 * 1024 * 1024)); // 50 MB the agent left behind
+  let biggest = 0;
+  const read = fs.readFileSync;
+  t.mock.method(fs, "readFileSync", function (this: unknown, ...a: Parameters<typeof read>) {
+    const out = read.apply(this, a);
+    biggest = Math.max(biggest, out.length);
+    return out;
+  });
+  const diff = await reviewDiff(repo, worktree, "HEAD", 1000);
+  assert.match(diff, /\[The diff is cut here/);
+  assert.ok(biggest <= 1_000_000, `read ${biggest} bytes of one untracked file for a diff cut at 1000 characters`);
 });

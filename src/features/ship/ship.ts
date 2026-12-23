@@ -20,7 +20,7 @@ export interface ShipDeps {
   core: Core;
   gh: Gh;
   /** The ticket's change without the audit trail (reviewDiff): empty means there's nothing to ship. */
-  diff: (t: Ticket) => string;
+  diff: (t: Ticket) => string | Promise<string>;
   /** Agent runs the lab starts for an open PR (CI, comments, conflicts) since your last message; then it waits for you. */
   maxPrRuns?: number;
   /** Undoes a merge in progress in the worktree (git merge --abort); tests pass one that fails. */
@@ -111,6 +111,8 @@ export function createShipper(deps: ShipDeps) {
   const issues = () => core.feature<{ prNote: (t: Ticket) => string | undefined; prOpened: (t: Ticket, url: string) => void }>("issues");
   /** The audit trail's folder, when the artifacts feature is installed: the commit and the PR point at it. */
   const trail = (t: Ticket): string | undefined => core.feature<{ dir: (t: Ticket) => string }>("artifacts")?.dir(t);
+  /** The ticket's audit commits done (they run async): git in its worktree meanwhile would collide with them. */
+  const recorded = async (t: Ticket) => core.feature<{ idle: (id: string) => Promise<void> }>("artifacts")?.idle(t.id);
   const ticket = (id: string): ShipTicket | undefined => {
     const t = store.getTicket(id);
     return t && { ...t, ...shipFields(core, id) };
@@ -176,6 +178,7 @@ export function createShipper(deps: ShipDeps) {
   /** Commit, push (never forced), open the PR the first time. Fails into ship_failed with git's or gh's message. */
   async function pushToGitHub(t: ShipTicket): Promise<void> {
     try {
+      await recorded(t);
       commitWork(t);
       // Commits pushed to the PR branch on GitHub (CI's recorded pictures, your edit) are merged in first, never overwritten.
       if (await behindGitHub(t)) return await updateBranch(t, t.branch);
@@ -571,10 +574,23 @@ export function createShipper(deps: ShipDeps) {
   /** Merge the PR's base branch into the ticket's: a clean merge is pushed, a conflict goes to the agent. */
   async function updateBranch(t: ShipTicket, base: string): Promise<void> {
     // Shipping while git runs (it no longer blocks the server): your follow-up can't start a run in this worktree meanwhile.
+    const was = store.getTicket(t.id)?.status;
     setStatus(t.id, "shipping");
-    const git = await labGitAsync(t.worktree);
     try {
-      await git("fetch", "origin", base);
+      await mergeBase(t, base);
+    } catch (e) {
+      // Offline, or the worktree is gone: a poll's update is tried again at the next poll. A push's goes to its catch.
+      if (was !== "pr_open" && was !== "pr_held") throw e;
+      console.error(`Updating the branch of ticket ${t.id}: ${message(e)}`);
+      setStatus(t.id, was);
+    }
+  }
+
+  async function mergeBase(t: ShipTicket, base: string): Promise<void> {
+    await recorded(t);
+    const git = await labGitAsync(t.worktree);
+    await git("fetch", "origin", base);
+    try {
       await git("merge", "--no-edit", "-m", `Merge origin/${base} into ${t.branch}`, `origin/${base}`);
     } catch {
       const files = (await git("diff", "--name-only", "--diff-filter=U")).trim().split("\n").filter(Boolean);
@@ -605,6 +621,7 @@ export function createShipper(deps: ShipDeps) {
 
   /** Merged or closed on GitHub: the worktree goes; once merged, the branch too (its work is in the base branch). */
   async function closed(t: ShipTicket, merged: boolean): Promise<void> {
+    await recorded(t);
     dropImages(t);
     try {
       removeWorktree(t);
@@ -647,20 +664,24 @@ export function createShipper(deps: ShipDeps) {
 
     /**
      * Right after a ticket is done and recorded (the settled hook). GitHub repos with a change ship on their own;
-     * shipping is set before returning, so nothing else can start on the ticket in between.
+     * shipping is set in the same tick as the last look at the status, so nothing else can start on the ticket in between.
      */
-    afterDone(id: string): void {
+    async afterDone(id: string): Promise<void> {
       const t = ticket(id);
-      if (t?.status !== "done" || !githubOrigin(t.repo) || !deps.diff(t).trim()) return;
+      if (t?.status !== "done" || !githubOrigin(t.repo)) return;
+      const change = await Promise.resolve().then(() => deps.diff(t)).catch((e) => (console.error(`The change of ticket ${id}: ${message(e)}`), ""));
+      // The diff runs git (async): a follow-up may have started meanwhile.
+      if (!change.trim() || ticket(id)?.status !== "done") return;
       setStatus(id, "shipping");
-      void pushToGitHub(t);
+      await pushToGitHub(t);
     },
 
     /** The Ship button: a PR (or a retry) for GitHub repos, a local merge otherwise. Throws a message for the user. */
     async ship(id: string): Promise<void> {
       const t = ticket(id)!;
       if (core.statuses[t.status]?.shippable !== true) throw new Error(`A ${t.status} ticket can't ship`);
-      if (!deps.diff(t).trim()) throw new Error("The ticket changed nothing: there's nothing to ship");
+      if (!(await deps.diff(t)).trim()) throw new Error("The ticket changed nothing: there's nothing to ship");
+      await recorded(t);
       if (!githubOrigin(t.repo)) return mergeLocally(t);
       setStatus(id, "shipping");
       await pushToGitHub(t);

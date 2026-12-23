@@ -197,7 +197,7 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
   /** A ticket's change since it started, without the audit trail: what the reviewer reads, ships and the diff view shows. */
   // The branch it started from is ship's column, read through the lab (set below, before any ticket runs).
   const baseOf = (t: Ticket) => ticketBaseRef(t.repo, repos, (lab.view(t).baseBranch as string | null | undefined) ?? null);
-  const changeOf = (t: Ticket) => reviewDiff(t.repo, t.worktree, baseOf(t), undefined, [ARTIFACTS_ROOT]);
+  const changeOf = async (t: Ticket) => reviewDiff(t.repo, t.worktree, await baseOf(t), undefined, [ARTIFACTS_ROOT]);
 
   // The retro opens its proposal tickets through the lab it is part of: set once the lab exists.
   let open: (x: Parameters<typeof openTicket>[1]) => Promise<Ticket> = async () => { throw new Error("The lab is not ready"); };
@@ -218,7 +218,7 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
     env, // TIER_<PHASE>, MODEL_STRONG/BALANCED/FAST; a typo stops the server here
     features: [
       // The repo's CLAUDE.md and skills, read at the commit the ticket started from.
-      context({ baseOf: (t) => baseCommit(t.repo, t.worktree, baseOf(t)), dir: path.join(dataDir, "context") }),
+      context({ baseOf: async (t) => baseCommit(t.repo, t.worktree, await baseOf(t)), dir: path.join(dataDir, "context") }),
       gates({ start: (b) => begin(b) }),
       checks({
         get allowedDomains() { return allowedDomains(); },
@@ -230,7 +230,7 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
         }),
         get maxFixRounds() { return Number(env.MAX_FIX_ROUNDS ?? 3); },
         lastRoundModel: "plan", // the last fix round runs on the model that wrote the plan
-        mergeBase: (t) => mergeBaseInto(t.repo, t.worktree, baseOf(t)),
+        mergeBase: async (t) => mergeBaseInto(t.repo, t.worktree, await baseOf(t)),
         get testPatterns() { return testPatternsOf(env); },
         // checkHome: the checks' build-tool caches (createCheckRunner makes it), so Gradle runs in the agent's sandbox too.
         agentSandbox: { get allowedDomains() { return allowedDomains(); }, env, home: os.homedir(), checkHome: path.join(fs.realpathSync.native(dataDir), "check-home") },
@@ -247,8 +247,8 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
           },
         }),
         treeOf,
-        baseOf: (t) => baseCommit(t.repo, t.worktree, baseOf(t)),
-        changedFiles: (t) => changedFiles(t.repo, t.worktree, baseOf(t), [ARTIFACTS_ROOT]),
+        baseOf: async (t) => baseCommit(t.repo, t.worktree, await baseOf(t)),
+        changedFiles: async (t) => changedFiles(t.repo, t.worktree, await baseOf(t), [ARTIFACTS_ROOT]),
         dataDir,
       }),
       review({ get maxRounds() { return Number(env.MAX_REVIEW_ROUNDS ?? 2); }, diff: changeOf, head: (t) => labGit(t.worktree)("rev-parse", "HEAD").trim(), diffSince: (t, commit) => reviewDiff(t.repo, t.worktree, commit, undefined, [ARTIFACTS_ROOT]) }),

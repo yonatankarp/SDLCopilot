@@ -1,5 +1,5 @@
 import { PRODUCT_NAME } from "../../core/product.ts";
-import { execFileSync } from "node:child_process";
+import { gitAsync } from "../../core/git.ts";
 import fs from "node:fs";
 import path from "node:path";
 import YAML from "yaml";
@@ -32,11 +32,11 @@ export function cleanSkill(text: string, name: string): string | null {
  * The repo's skills at `commit`, copied into `dir` as a local plugin, each SKILL.md cleaned (see KEPT); its other
  * files are copied as they are. Returns the skill names as the session lists them (`repo:name`); none: [] and no plugin.
  */
-export function buildSkills(worktree: string, commit: string, dir: string): string[] {
+export async function buildSkills(worktree: string, commit: string, dir: string): Promise<string[]> {
   fs.rmSync(dir, { recursive: true, force: true });
   let listed: string;
   try {
-    listed = execFileSync("git", ["ls-tree", "-r", "-z", "--name-only", commit, "--", `${SKILLS_DIR}/`], { cwd: worktree, encoding: "utf8", stdio: "pipe" });
+    listed = await gitAsync(worktree, ["ls-tree", "-r", "-z", "--name-only", commit, "--", `${SKILLS_DIR}/`]);
   } catch {
     return [];
   }
@@ -45,13 +45,13 @@ export function buildSkills(worktree: string, commit: string, dir: string): stri
   for (const file of files.filter((f) => /^\.claude\/skills\/[^/]+\/SKILL\.md$/.test(f))) {
     const folder = path.posix.dirname(file);
     const name = path.posix.basename(folder);
-    const skill = cleanSkill(fileAt(worktree, commit, file)?.toString("utf8") ?? "", name);
+    const skill = cleanSkill((await fileAt(worktree, commit, file))?.toString("utf8") ?? "", name);
     if (skill === null) continue;
     const to = path.join(dir, "skills", name);
     for (const f of files.filter((f) => f.startsWith(`${folder}/`))) {
       const dest = path.join(to, ...path.posix.relative(folder, f).split("/"));
       fs.mkdirSync(path.dirname(dest), { recursive: true });
-      fs.writeFileSync(dest, f === file ? skill : (fileAt(worktree, commit, f) ?? ""));
+      fs.writeFileSync(dest, f === file ? skill : ((await fileAt(worktree, commit, f)) ?? ""));
     }
     names.push(`${PLUGIN}:${name}`);
   }

@@ -82,6 +82,9 @@ export const tasks = (): FeatureFactory => (core) => {
       const id = ticket.id;
       const total = rows(id).length;
       const check = checkOf(id, `item ${cur.n}`);
+      // The audit commits run async: one in flight would take the item's commit's index (and its staged trail) with it.
+      const recorded = () => core.feature<{ idle: (id: string) => Promise<void> }>("artifacts")?.idle(id);
+      await recorded();
       let sha: string | null;
       try {
         sha = commitItem(ticket.worktree, `${PRODUCT_SLUG}: ${id} item ${cur.n}/${total}: ${cur.title}`);
@@ -92,6 +95,7 @@ export const tasks = (): FeatureFactory => (core) => {
       }
       update(id, cur.n, { state: "done", commit: sha, check });
       milestone(id, `item ${cur.n} of ${total} done`);
+      await recorded(); // the item's audit commit lands before the next item or the full check
       const after = current(id);
       if (after) return startItem(id, after.n, { continuing: false, note: "" });
       await core.continueAt("checks", { ticket: store.getTicket(id)!, job: { ...job, counters: {} }, signal });

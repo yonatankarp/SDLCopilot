@@ -259,7 +259,8 @@ export function createLab(deps: LabDeps) {
         (hook("decision", r, id, res.behavior === "allow" ? how : res.message === AUTO_DENIED ? "auto-approve: denied without asking" : `${how}: denied`), res);
 
       // What features add to this session: none (the usual case without CLAUDE.md or skills) leaves the options as they were.
-      const named = features.flatMap((f) => { try { const add = f.session?.(r); return add ? [{ feature: f.name, add }] : []; } catch (err) { console.error(`Feature ${f.name}: session:`, err); return []; } });
+      // Async: reading the repo's instructions and skills runs git, and the server answers meanwhile.
+      const named = (await Promise.all(features.map(async (f) => { try { const add = await f.session?.(r); return add ? [{ feature: f.name, add }] : []; } catch (err) { console.error(`Feature ${f.name}: session:`, err); return []; } }))).flat();
       const adds = named.map((n) => n.add);
       r.loaded = { files: adds.flatMap((a) => a.files ?? []), promptChars: job.prompt.length, added: named.filter((n) => n.add.instructions).map((n) => ({ feature: n.feature, chars: n.add.instructions!.length })) };
       const instructions = adds.map((a) => a.instructions).filter(Boolean).join("\n\n");

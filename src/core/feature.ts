@@ -23,7 +23,7 @@ export interface Feature {
   /** What runs after a build succeeds, in feature order (checks, then review); each passes on with next(). */
   afterBuild?: (ctx: StepContext) => void | Promise<void>;
   /** What it adds to each agent session, built just before the session starts (step 07: the repo's instructions and skills). */
-  session?: (run: Run) => SessionAdds | undefined;
+  session?: (run: Run) => SessionAdds | undefined | Promise<SessionAdds | undefined>;
   /** A rule that makes a tool call ask you (with why). The first feature to answer wins; none: the core's rule. */
   decide?: (call: ToolCall) => Decision | undefined;
   /** How a new ticket starts: the first feature to answer wins; none: the request goes straight to the build. */

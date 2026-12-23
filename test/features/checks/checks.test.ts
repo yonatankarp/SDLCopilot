@@ -111,27 +111,27 @@ function repo(): string {
   return dir;
 }
 
-test("treeOf: changes with tracked and new files, not with ignored ones or the agent's index", () => {
+test("treeOf: changes with tracked and new files, not with ignored ones or the agent's index", async () => {
   const dir = repo();
-  const t0 = treeOf(dir)!;
+  const t0 = (await treeOf(dir))!;
   assert.match(t0, /^[0-9a-f]{40,64}$/);
   fs.mkdirSync(path.join(dir, "node_modules"));
   fs.writeFileSync(path.join(dir, "node_modules", "x.js"), "");
-  assert.equal(treeOf(dir), t0, "ignored files don't count");
+  assert.equal(await treeOf(dir), t0, "ignored files don't count");
   fs.writeFileSync(path.join(dir, "new.test.js"), "");
   const realIndex = path.join(dir, ".git", "index");
   const before = { bytes: fs.readFileSync(realIndex), mtimeMs: fs.statSync(realIndex).mtimeMs };
-  const t1 = treeOf(dir)!;
+  const t1 = (await treeOf(dir))!;
   assert.deepEqual(fs.readFileSync(realIndex), before.bytes, "the agent's index content is untouched");
   assert.equal(fs.statSync(realIndex).mtimeMs, before.mtimeMs, "the agent's index time is untouched");
   assert.notEqual(t1, t0, "a new file counts");
   assert.equal(execFileSync("git", ["status", "--porcelain"], { cwd: dir, encoding: "utf8" }), "?? new.test.js\n", "the agent's index is untouched");
   fs.writeFileSync(path.join(dir, "math.js"), "export const add = (a, b) => a + b;\n");
-  assert.notEqual(treeOf(dir), t1, "an edit counts");
-  assert.equal(treeOf(path.join(os.tmpdir(), "not-a-repo-" + Date.now())), undefined);
+  assert.notEqual(await treeOf(dir), t1, "an edit counts");
+  assert.equal(await treeOf(path.join(os.tmpdir(), "not-a-repo-" + Date.now())), undefined);
 });
 
-test("treeOf: a same-size edit in the index's own second still counts (racy git)", () => {
+test("treeOf: a same-size edit in the index's own second still counts (racy git)", async () => {
   const dir = repo();
   const git = (...a: string[]) => execFileSync("git", a, { cwd: dir, stdio: "ignore" });
   // Compare only whole-second mtime and size, so the racy check is the only thing that can catch the edit.
@@ -143,20 +143,20 @@ test("treeOf: a same-size edit in the index's own second still counts (racy git)
   git("update-index", "-q", "--refresh"); // the index records math.js at X
   const index = path.join(dir, ".git", "index");
   fs.utimesSync(index, X, X); // the index looks written in the same second as math.js: racy
-  const before = treeOf(dir)!;
+  const before = (await treeOf(dir))!;
   const old = fs.statSync(file).size;
   fs.writeFileSync(file, "export const add = (a, b) => a + b;\n");
   fs.utimesSync(file, X, X);
   assert.equal(fs.statSync(file).size, old, "same size");
   assert.equal(fs.statSync(file).mtimeMs, X * 1000, "same mtime as the index entry");
-  assert.notEqual(treeOf(dir), before, "a same-size edit in the index's second counts");
+  assert.notEqual(await treeOf(dir), before, "a same-size edit in the index's second counts");
 });
 
 function git(dir: string, ...a: string[]): string {
   return execFileSync("git", a, { cwd: dir, encoding: "utf8" });
 }
 
-test("treeOf: a same-size edit in the index's own second counts (racily clean)", () => {
+test("treeOf: a same-size edit in the index's own second counts (racily clean)", async () => {
   const dir = repo();
   const file = path.join(dir, "math.js");
   const index = path.join(dir, ".git", "index");
@@ -166,26 +166,26 @@ test("treeOf: a same-size edit in the index's own second counts (racily clean)",
   git(dir, "add", "math.js");
   assert.match(git(dir, "ls-files", "--debug", "math.js"), new RegExp(`mtime: ${T}:`), "the index cached math.js at T");
   fs.utimesSync(index, T, T);
-  const before = treeOf(dir)!;
+  const before = (await treeOf(dir))!;
   fs.writeFileSync(file, "export const add = (a, b) => a + b;\n");
   fs.utimesSync(file, T, T);
-  assert.notEqual(treeOf(dir), before, "a same-size edit at the index's time counts");
+  assert.notEqual(await treeOf(dir), before, "a same-size edit at the index's time counts");
 });
 
-test("treeOf: leaves the agent's index alone", () => {
+test("treeOf: leaves the agent's index alone", async () => {
   const dir = repo();
   fs.writeFileSync(path.join(dir, "new.test.js"), "");
   const status = git(dir, "status", "--porcelain"); // first: status may rewrite the index itself
   const index = path.join(dir, ".git", "index");
   const mtime = fs.statSync(index).mtimeMs;
   const bytes = fs.readFileSync(index);
-  assert.match(treeOf(dir)!, /^[0-9a-f]{40,64}$/);
+  assert.match((await treeOf(dir))!, /^[0-9a-f]{40,64}$/);
   assert.equal(fs.statSync(index).mtimeMs, mtime);
   assert.deepEqual(fs.readFileSync(index), bytes);
   assert.equal(git(dir, "status", "--porcelain"), status);
 });
 
-test("treeOf: works without an index and always cleans up", () => {
+test("treeOf: works without an index and always cleans up", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-checks-"));
   git(dir, "init", "-q");
   fs.writeFileSync(path.join(dir, "a.js"), "x\n");
@@ -196,8 +196,8 @@ test("treeOf: works without an index and always cleans up", () => {
   process.env.TMPDIR = scratch; // private, so parallel test files can't add to it
   let id: string | undefined, missing: string | undefined;
   try {
-    id = treeOf(dir);
-    missing = treeOf(notRepo);
+    id = await treeOf(dir);
+    missing = await treeOf(notRepo);
   } finally {
     if (prev === undefined) delete process.env.TMPDIR;
     else process.env.TMPDIR = prev;
@@ -414,7 +414,7 @@ test("cancelling a retry ends the ticket as cancelled", async () => {
   assert.equal(store.getTicket("t-1")!.status, "cancelled");
 });
 
-test("checks_failed summary counts consecutive failures and detects the same error", () => {
+test("checks_failed summary counts consecutive failures and detects the same error", async () => {
   const store = openStore(":memory:");
   const lab = makeLab({ store });
   createTicket(store, { id: "a", repo: "/r", title: "t", prompt: "p", models: MODELS, status: "checks_failed", phase: "build", branch: "b", worktree: "w", sessionId: null, checkCommand: "x", costUsd: 0, priorCostUsd: 0, createdAt: 0 });
@@ -438,7 +438,7 @@ BUILD FAILED in 4s
 java(69814) deny(1) network-outbound
 </sandbox_violations>`;
 
-test("blockedHosts: the hosts a tool says the proxy refused; null when nothing was refused", () => {
+test("blockedHosts: the hosts a tool says the proxy refused; null when nothing was refused", async () => {
   assert.deepEqual(blockedHosts(GRADLE_403), ["repo.maven.apache.org"]);
   assert.deepEqual(blockedHosts(`Downloading https://services.gradle.org/distributions/gradle-9.8.0-bin.zip\n\nAttempt 1/1 failed. Reason: Unable to tunnel through proxy. Proxy returns "HTTP/1.1 403 host is not on the allow list"`), ["services.gradle.org"]);
   assert.deepEqual(blockedHosts("fatal: unable to access 'https://github.com/o/r.git/': CONNECT tunnel failed, response 403\n<sandbox_violations>\ndeny network-outbound github.com:443 (host is not on the allow list)\n</sandbox_violations>"), ["github.com"]);
@@ -505,24 +505,24 @@ const STEPS: CiOnlyStep[] = [
 const checkItem = () => item("check", { command: "npm test", passed: true, exitCode: 0, timedOut: false, durationMs: 1000, fixRound: 0, scope: null }, "ok");
 const plan = (ciOnly: unknown, state = "approved") => item("plan", { state, ciOnly });
 
-test("ciInstructions: tells the planner the lab's OS, that it has no network, every trigger, and to skip setup and secrets", () => {
+test("ciInstructions: tells the planner the lab's OS, that it has no network, every trigger, and to skip setup and secrets", async () => {
   const s = ciInstructions("linux", []);
   for (const w of ["Linux", "no network", "schedule", "secrets", "npm ci", "different OS", "&&"]) assert.ok(s.includes(w), w);
 });
 
-test("ciInstructions: macOS and allowed hosts", () => {
+test("ciInstructions: macOS and allowed hosts", async () => {
   const s = ciInstructions("darwin", ["registry.npmjs.org"]);
   assert.ok(s.includes("macOS"));
   assert.match(s, /Checks may reach: registry\.npmjs\.org\./);
   assert.ok(!s.includes("no network"));
 });
 
-test("ciCheckInstructions: flags missed steps, wrong reasons and secrets in the check command", () => {
+test("ciCheckInstructions: flags missed steps, wrong reasons and secrets in the check command", async () => {
   const s = ciCheckInstructions("linux", []);
   for (const w of ["Linux", "neither", "reason", "secrets"]) assert.ok(s.includes(w), w);
 });
 
-test("renderCiOnly: no CI config, none, and listed steps", () => {
+test("renderCiOnly: no CI config, none, and listed steps", async () => {
   assert.match(renderCiOnly({ found: false, steps: [] }), /^### CI only\n\nNo CI config found/);
   assert.match(renderCiOnly({ found: true, steps: [] }), /None/);
   const md = renderCiOnly({ found: true, steps: STEPS });
@@ -531,7 +531,7 @@ test("renderCiOnly: no CI config, none, and listed steps", () => {
   assert.match(md, /test\.yml \/ test \(windows-latest\)/);
 });
 
-test("parseCiOnly: tolerates junk", () => {
+test("parseCiOnly: tolerates junk", async () => {
   assert.deepEqual(parseCiOnly(null), { found: false, steps: [] });
   const c = parseCiOnly({ found: true, steps: [{ step: "x", reason: "bogus" }, { where: "no step" }] });
   assert.equal(c.steps.length, 1);
@@ -539,7 +539,7 @@ test("parseCiOnly: tolerates junk", () => {
   assert.deepEqual(c.steps[0].triggers, []);
 });
 
-test("ciPlanOutput: key ciOnly, schema requires found and steps, render matches renderCiOnly", () => {
+test("ciPlanOutput: key ciOnly, schema requires found and steps, render matches renderCiOnly", async () => {
   const o = ciPlanOutput("linux", []);
   assert.equal(o.key, "ciOnly");
   assert.deepEqual(o.schema.required, ["found", "steps"]);
@@ -547,7 +547,7 @@ test("ciPlanOutput: key ciOnly, schema requires found and steps, render matches 
   assert.equal(o.render(v), renderCiOnly(v));
 });
 
-test("verification.md lists CI-only steps after the check runs", () => {
+test("verification.md lists CI-only steps after the check runs", async () => {
   const md = renderVerification(T, [checkItem(), plan({ found: true, steps: STEPS })])!;
   assert.match(md, /\| # \| Time/);
   assert.match(md, /## CI only/);
@@ -555,19 +555,19 @@ test("verification.md lists CI-only steps after the check runs", () => {
   assert.match(md, /nightly, manual/);
 });
 
-test("verification.md exists with only the CI-only list when no check ran", () => {
+test("verification.md exists with only the CI-only list when no check ran", async () => {
   const md = renderVerification(T, [plan({ found: true, steps: STEPS })])!;
   assert.match(md, /No check ran/);
   assert.match(md, /## CI only/);
   assert.ok(!md.includes("| # |"));
 });
 
-test("verification.md is absent with no checks and no CI-only steps", () => {
+test("verification.md is absent with no checks and no CI-only steps", async () => {
   assert.equal(renderVerification(T, [plan({ found: false, steps: [] })]), null);
   assert.equal(renderVerification(T, []), null);
 });
 
-test("verification.md uses the approved plan's CI-only list, not a pending revision's", () => {
+test("verification.md uses the approved plan's CI-only list, not a pending revision's", async () => {
   const md = renderVerification(T, [plan({ found: true, steps: [STEPS[0]] }), plan({ found: true, steps: [STEPS[1]] }, "pending")])!;
   assert.ok(md.includes("windows-latest"));
   assert.ok(!md.includes("deploy-test"));

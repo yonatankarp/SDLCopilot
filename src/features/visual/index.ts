@@ -16,13 +16,13 @@ export interface VisualSettings {
   /** The OS the lab runs on (default: this one): Windows skips the whole check. */
   platform?: NodeJS.Platform;
   /** The commit the ticket started from: "before" is captured there. */
-  baseOf: (ticket: Ticket) => string;
+  baseOf: (ticket: Ticket) => string | Promise<string>;
   /** The files the ticket changed since its base (committed, uncommitted and new). */
-  changedFiles: (ticket: Ticket) => string[];
+  changedFiles: (ticket: Ticket) => string[] | Promise<string[]>;
   /** Where the images are kept: <dataDir>/visual/<ticket id>/<n>/. */
   dataDir: string;
   /** The worktree's files as one id (checks' treeOf): the same id, the same files. */
-  treeOf?: (worktree: string) => string | undefined;
+  treeOf?: (worktree: string) => string | undefined | Promise<string | undefined>;
 }
 
 /** One view in one scheme of one kind of UI. before/after are image files. */
@@ -120,12 +120,12 @@ export const visual = ({ runCapture, platform = process.platform, baseOf, change
     if (!config) return next();
     let changed: string[];
     try {
-      changed = changedFiles(ticket);
+      changed = await changedFiles(ticket);
     } catch {
       return next(); // can't tell what changed: no images rather than a wrong guess
     }
     if (!touchesUi(changed, config.uiPatterns)) return next(); // AC13: no item, no section
-    const base = baseOf(ticket);
+    const base = await baseOf(ticket);
     const n = store.listItems(ticket.id).filter((i) => i.kind === "visual").length + 1;
     const roundDir = path.join(dataDir, "visual", ticket.id, String(n));
     const meta: VisualMeta = { base, shots: [], notes: [] };
@@ -170,7 +170,7 @@ export const visual = ({ runCapture, platform = process.platform, baseOf, change
       fs.rmSync(path.join(roundDir, "work"), { recursive: true, force: true });
       if (signal.aborted) return void core.setStatus(ticket.id, "cancelled");
       if (bases.length === config.surfaces.length) baseCache.set(cacheKey, bases);
-      meta.tree = treeOf(ticket.worktree);
+      meta.tree = await treeOf(ticket.worktree);
     }
     meta.notes = [...new Set(meta.notes)];
     addItem(ticket.id, { kind: "visual", text: summaryText(meta), meta: meta as unknown as Record<string, unknown> });
@@ -219,7 +219,7 @@ export const visual = ({ runCapture, platform = process.platform, baseOf, change
             if (platform === "win32") return { content: [{ type: "text" as const, text: "The visual check isn't supported on Windows." }] };
             const out: Block[] = [];
             const dir = path.join(dataDir, "visual", run.ticket.id, `build-${Date.now()}`);
-            const base = baseOf(run.ticket);
+            const base = await baseOf(run.ticket);
             for (const [i, surface] of config.surfaces.entries()) {
               const chosen = views?.length ? surface.views.filter((v) => views.includes(v.name)) : surface.views;
               if (!chosen.length) continue;
@@ -317,7 +317,7 @@ export const visual = ({ runCapture, platform = process.platform, baseOf, change
         if (!config || !origin || platform === "win32") return "";
         let changed: string[];
         try {
-          changed = changedFiles(t);
+          changed = await changedFiles(t);
         } catch {
           return "";
         }
@@ -325,7 +325,7 @@ export const visual = ({ runCapture, platform = process.platform, baseOf, change
         // The latest round, even one with no images (every surface skipped): its notes are what the PR shows.
         const lastRound = (): Item | undefined => store.listItems(t.id).findLast((i) => i.kind === "visual" && Array.isArray(i.meta.shots));
         let item = lastRound();
-        if (item && treeOf(t.worktree) !== (item.meta as unknown as VisualMeta).tree) {
+        if (item && (await treeOf(t.worktree)) !== (item.meta as unknown as VisualMeta).tree) {
           await capture({ ticket: t, signal: new AbortController().signal, next: () => {} } as unknown as StepContext);
           item = lastRound();
         }

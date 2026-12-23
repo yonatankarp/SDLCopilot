@@ -24,7 +24,7 @@ function newRepo(dir: string, withCommit = true): string {
 
 const tmp = () => fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "lab-repos-")));
 
-test("findRepos: git repos a few levels down; not inside one, not in node_modules or hidden folders, not worktrees", () => {
+test("findRepos: git repos a few levels down; not inside one, not in node_modules or hidden folders, not worktrees", async () => {
   const root = tmp();
   const a = newRepo(path.join(root, "a"));
   const deep = newRepo(path.join(root, "work", "team", "b"));
@@ -36,12 +36,12 @@ test("findRepos: git repos a few levels down; not inside one, not in node_module
   assert.deepEqual(findRepos([root]), [a, deep]);
 });
 
-test("repoRoots: ~ is your home; folders that don't exist are left out", () => {
+test("repoRoots: ~ is your home; folders that don't exist are left out", async () => {
   const home = os.homedir();
   assert.deepEqual(repoRoots(`~,${path.join(home, "no-such-folder-lab")}`), [fs.realpathSync.native(home)]);
 });
 
-test("resolveRepo: only repos in the roots, the clones or TARGET_REPO, with a commit", () => {
+test("resolveRepo: only repos in the roots, the clones or TARGET_REPO, with a commit", async () => {
   const root = tmp();
   const elsewhere = tmp();
   const s: RepoSettings = { roots: [path.join(root, "projects")], clones: path.join(root, "clones"), extra: [newRepo(path.join(elsewhere, "target"))] };
@@ -78,12 +78,12 @@ test("a clone: branch from GitHub's default branch, fetched first; the review di
   const { worktree } = createWorktree(clone, path.join(root, "wts"), "t-1", "Fix", baseRef(clone, s));
   assert.ok(fs.existsSync(path.join(worktree, "new.md")), "the ticket starts from what's on GitHub now");
   fs.writeFileSync(path.join(worktree, "README.md"), "fixed\n");
-  const diff = reviewDiff(clone, worktree, baseRef(clone, s));
+  const diff = await reviewDiff(clone, worktree, baseRef(clone, s));
   assert.match(diff, /\+fixed/);
   assert.doesNotMatch(diff, /new\.md/, "upstream's change isn't the ticket's");
 });
 
-test("a local repo: the review diff is measured from the ticket's branch, whatever your checkout has open now", () => {
+test("a local repo: the review diff is measured from the ticket's branch, whatever your checkout has open now", async () => {
   const root = tmp();
   const upstream = newRepo(path.join(root, "upstream")); // stands in for GitHub
   const s: RepoSettings = { roots: [], clones: path.join(root, "clones"), extra: [] };
@@ -98,14 +98,14 @@ test("a local repo: the review diff is measured from the ticket's branch, whatev
   // Meanwhile your checkout moves to a branch of your own, cut from the old main and never pushed.
   git(local, "checkout", "-q", "-b", "mine");
 
-  assert.match(reviewDiff(local, worktree, baseRef(local, s)), /other\.md/, "the old base: main's change looks like the ticket's");
-  const base = ticketBaseRef(local, s, "main");
+  assert.match(await reviewDiff(local, worktree, baseRef(local, s)), /other\.md/, "the old base: main's change looks like the ticket's");
+  const base = await ticketBaseRef(local, s, "main");
   assert.equal(base, "main");
-  const diff = reviewDiff(local, worktree, base);
+  const diff = await reviewDiff(local, worktree, base);
   assert.match(diff, /\+fixed/);
   assert.doesNotMatch(diff, /other\.md/);
-  assert.equal(ticketBaseRef(local, s, "gone"), "HEAD", "its branch deleted: HEAD, as before");
-  assert.equal(ticketBaseRef(local, s, null), "HEAD");
+  assert.equal(await ticketBaseRef(local, s, "gone"), "HEAD", "its branch deleted: HEAD, as before");
+  assert.equal(await ticketBaseRef(local, s, null), "HEAD");
 });
 
 const pick = ({ ref, branch }: { ref: string; branch: string | null }) => ({ ref, branch });
@@ -126,9 +126,9 @@ test("startRef: a ticket starts from the branch you chose (local, or only on Git
 
   // A ticket started from a branch only on GitHub measures its change from there.
   const { worktree } = createWorktree(local, path.join(root, "wts"), "t-1", "Fix", (await startRef(local, s, "kotlin-rewrite")).ref);
-  assert.equal(ticketBaseRef(local, s, "kotlin-rewrite"), "refs/remotes/origin/kotlin-rewrite");
+  assert.equal(await ticketBaseRef(local, s, "kotlin-rewrite"), "refs/remotes/origin/kotlin-rewrite");
   fs.writeFileSync(path.join(worktree, "README.md"), "fixed\n");
-  assert.match(reviewDiff(local, worktree, ticketBaseRef(local, s, "kotlin-rewrite")), /\+fixed/);
+  assert.match(await reviewDiff(local, worktree, await ticketBaseRef(local, s, "kotlin-rewrite")), /\+fixed/);
 });
 
 test("startRef, nothing chosen: a local checkout on another branch, or behind, starts from origin's default branch, fetched", async () => {
@@ -154,7 +154,7 @@ test("startRef, nothing chosen: a local checkout on another branch, or behind, s
   const { worktree } = createWorktree(local, path.join(root, "wts"), "t-1", "Fix", stale.ref);
   assert.ok(fs.existsSync(path.join(worktree, "kotlin.md")), "fetched before branching: main's new commit is there");
   fs.writeFileSync(path.join(worktree, "README.md"), "fixed\n");
-  const diff = reviewDiff(local, worktree, ticketBaseRef(local, s, stale.branch));
+  const diff = await reviewDiff(local, worktree, await ticketBaseRef(local, s, stale.branch));
   assert.match(diff, /\+fixed/);
   assert.doesNotMatch(diff, /kotlin\.md/, "measured from origin/main, though your local main is behind it");
 
