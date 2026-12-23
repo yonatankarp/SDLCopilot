@@ -1469,3 +1469,52 @@ test("a branch update whose worktree is gone doesn't leave the ticket stuck in s
   await s.shipper.poll();
   assert.notEqual(status(s), "shipping", "nothing will ever move it on: the poll only watches pr_open, pr_needs_you and pr_held");
 });
+
+/** An agent that, in its run, edits an existing test and notes whether the lab asked you first (it then says no); `say` is its final text. */
+function testEditor(say = "All done") {
+  const asked: boolean[] = [];
+  const prompts: string[] = [];
+  let s: ReturnType<typeof setup> | undefined;
+  const query: QueryFn = ({ prompt, options }) => (async function* () {
+    prompts.push(prompt);
+    const before = s!.items.length;
+    const d = options.canUseTool!("Edit", { file_path: path.join(options.cwd!, "test", "math.test.js") }, { signal: options.abortController!.signal } as any);
+    await new Promise((r) => setTimeout(r, 50));
+    const req = s!.items.slice(before).find((i) => i.kind === "request") as Item | undefined;
+    asked.push(!!req);
+    if (req) s!.lab.answer(req.id, { allow: false });
+    await d;
+    yield { ...result(0.01), result: say } as any;
+  })();
+  return { asked, prompts, query, bind: (x: ReturnType<typeof setup>) => void (s = x) };
+}
+
+test("proof: a CI-fix run that edits an existing test asks you, as a check-fix run does (weaken-test gate)", async () => {
+  const a = testEditor();
+  const s = setup({ query: a.query });
+  write(s.worktree, "test/math.test.js", "assert.equal(add(2, 3), 5);\n"); // an existing test, shipped with the PR
+  write(s.worktree, "math.js", "export const add = (a, b) => a + b;\n");
+  s.shipper.afterDone("t-1");
+  await s.settled();
+  assert.equal(s.store.getTicket("t-1")!.status, "pr_open");
+  a.bind(s);
+  // The control: a fix run (as checks/review/security enqueue it) is asked.
+  s.lab.enqueue("t-1", "fix after checks", { resume: true, fix: true, label: "control" });
+  await s.rested();
+  assert.equal(a.asked[0], true, "control: a fix: true run is asked before editing a test");
+  s.store.updateTicket("t-1", { status: "pr_open" });
+  s.pr.statusCheckRollup = [PASSED, FAILED];
+  await s.shipper.poll();
+  await s.rested();
+  assert.match(a.prompts[1], /expected 5, got -1/, "the CI-fix run ran");
+  assert.equal(a.asked[1], true, "the CI-fix run must be asked before it edits an existing test, too");
+});
+
+test("proof: a CI-fix run that leaves a '## Needs you' section stops for you, as a check-fix run does", async () => {
+  const a = testEditor("Fixed most of it.\n\n## Needs you\n- Pick the rounding rule: the spec doesn't say.");
+  const s = await opened({ query: a.query });
+  a.bind(s);
+  s.pr.statusCheckRollup = [PASSED, FAILED];
+  await s.shipper.poll();
+  assert.equal(await s.rested(), "needs_decision", "the decision it left waits for you; today the lab pushes it and carries on");
+});
