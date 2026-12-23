@@ -1,6 +1,5 @@
-import { FIX_CONTRACT } from "../checks/prompts.ts";
 import { decisionsBlock } from "../../core/markdown.ts";
-import { FOLLOW_UP_RULES, followUp, numbered, type FollowedUp, type FollowUp } from "../review/prompts.ts";
+import { FIX_CONTRACT, FOLLOW_UP_RULES, followUp, numbered, type FollowedUp, type FollowUp } from "../../core/findings.ts";
 /** What the reviewer judges against: the approved spec (or the request when there was none) and the plan. */
 export interface Handoff {
   spec?: string;

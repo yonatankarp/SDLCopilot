@@ -1,4 +1,5 @@
-import { FIX_CONTRACT } from "../checks/prompts.ts";
+import { FIX_CONTRACT, FOLLOW_UP_RULES, followUp, numbered, type FollowedUp, type FollowUp } from "../../core/findings.ts";
+export { followUp, numbered, type FollowedUp, type FollowUp } from "../../core/findings.ts";
 import { decisionsBlock } from "../../core/markdown.ts";
 /** What the reviewer judges against: the approved spec (or the request when there was none) and the plan. */
 export interface Handoff {
@@ -23,22 +24,6 @@ export interface Finding {
   detail: string;
   /** The id of the criterion or test row this finding came from; only rowFindings sets it. */
   row?: string;
-}
-export interface FollowUp {
-  id: string;
-  status: "fixed" | "still open" | "no longer applies";
-  severity: "blocking" | "suggestion";
-  reason: string;
-}
-export interface FollowedUp {
-  id: string;
-  title: string;
-  status: "fixed" | "still open" | "no longer applies" | "not followed up";
-  was: Finding["severity"];
-  severity: Finding["severity"];
-  reason: string;
-  /** The reviewer asked for another severity without a reason: the old one was kept. */
-  kept: boolean;
 }
 /** The previous round of the same cycle: what the reviewer is told, and follows up. */
 export interface Previous {
@@ -154,52 +139,6 @@ export function rowFindings(spec: string | undefined, r: ReviewOutput, prevTests
   return out;
 }
 
-/**
- * Findings with ids: one that has an earlier finding's id keeps it (the same problem, maybe reworded); any other gets
- * the next free F number. Findings stored before ids existed are numbered in order, as the prompt then showed them.
- */
-export function numbered<F extends { id?: string }>(findings: F[], earlier: { id?: string }[] = []): (F & { id: string })[] {
-  const known = new Set(earlier.map((e) => e.id));
-  let n = Math.max(0, ...[...known, ...findings.map((f) => f.id)].map((id) => Number(/^F(\d+)$/.exec(id ?? "")?.[1] ?? 0)));
-  const used = new Set<string>();
-  return findings.map((f) => {
-    const id = f.id && (known.has(f.id) || !earlier.length) && !used.has(f.id) ? f.id : `F${++n}`;
-    used.add(id);
-    return { ...f, id };
-  });
-}
-
-/** A finding as the review and the security review keep it: what followUp needs. */
-type Followed = { id?: string; severity: Finding["severity"]; title: string; file: string; row?: string };
-
-/** Previous findings and what the reviewer said about each, matched by id: what carries into this round, and what is shown. */
-export function followUp<F extends Followed>(prev: F[], ups: FollowUp[] | undefined, rows: Row[] = []): { carried: (F & { id: string })[]; previous: FollowedUp[] } {
-  const carried: (F & { id: string })[] = [];
-  const previous: FollowedUp[] = [];
-  const seen = new Set<string>();
-  for (const p of numbered(prev)) {
-    if (seen.has(p.id)) continue;
-    seen.add(p.id);
-    const u = (ups ?? []).find((x) => x.id === p.id);
-    const reason = u?.reason ?? "";
-    const rec = (status: FollowedUp["status"], severity: Finding["severity"], why: string, kept = false) =>
-      previous.push({ id: p.id, title: p.title, status, was: p.severity, severity, reason: why, kept });
-    if (u?.status === "fixed") rec("fixed", p.severity, reason);
-    else if (u?.status === "no longer applies" && reason.trim()) rec("no longer applies", p.severity, reason);
-    else if (u?.status === "still open") {
-      const change = u.severity !== p.severity;
-      const ok = change && reason.trim() !== "";
-      const severity = ok ? u.severity : p.severity;
-      rec("still open", severity, reason, change && !ok);
-      carried.push({ ...p, severity });
-    } else if (p.row && rows.some((r) => r.id === p.row && r.status === "met")) rec("fixed", p.severity, "its row is met");
-    else {
-      rec("not followed up", p.severity, "");
-      carried.push({ ...p });
-    }
-  }
-  return { carried, previous };
-}
 
 /** No progress: every blocking finding was already blocking in the review before, and the fix in between fixed none of those. */
 export function stuck(blocking: Finding[], previous: FollowedUp[]): boolean {
@@ -262,9 +201,6 @@ ${h.plan}
 ${diff}
 </diff>`;
 }
-
-/** How a later round follows up on the previous one's findings: the review's and the security review's prompts. */
-export const FOLLOW_UP_RULES = `For each one, add a followUp with its id (F1, F2, ...): fixed, still open, or no longer applies (say why). A finding that is still open keeps its severity: change it only with a reason. Don't report a previous finding again as a new one: new findings are for problems not listed here, with an empty id. If you do report a listed problem as a finding, in any words, give it that finding's id.`;
 
 function previousBlock(prev: Previous): string {
   const list = prev.findings.length
