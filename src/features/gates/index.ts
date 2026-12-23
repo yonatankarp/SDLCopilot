@@ -3,7 +3,7 @@ import type { FeatureFactory, Run } from "../../core/feature.ts";
 import { status } from "../../core/statuses.ts";
 import type { Item, Ticket } from "../../core/store.ts";
 import { tableCell, when } from "../../core/markdown.ts";
-import { buildPrompt, handoff, itemPrompt, KEEP_AS_ONE, type SplitPart, type SplitProposal, PLAN_CHECK_SCHEMA, planSchema, planCheckPrompt, type PlanCheckOutput, planFromSpecPrompt, planPrompt, type PlanOutput, renderPlanCheck, renderTasks, revisePrompt, SPEC_SCHEMA, specPrompt, type SpecOutput, type TaskItem } from "./prompts.ts";
+import { buildPrompt, type Handoff, handoff, itemPrompt, KEEP_AS_ONE, type SplitPart, type SplitProposal, PLAN_CHECK_SCHEMA, planSchema, planCheckPrompt, type PlanCheckOutput, planFromSpecPrompt, planPrompt, type PlanOutput, renderPlanCheck, renderTasks, revisePrompt, SPEC_SCHEMA, specPrompt, type SpecOutput, type TaskItem } from "./prompts.ts";
 import { approvalRoutes } from "./routes.ts";
 
 type Doc = "spec" | "plan";
@@ -34,14 +34,6 @@ function parseSplit(v: unknown): SplitProposal | undefined {
 /** A split as the spec item records it: your decision, and what was made for each other part (a new issue or ticket). */
 type SplitMeta = SplitProposal & { decision?: "split" | "keep"; made?: { i: number; title: string; ref: string; url?: string }[] };
 
-/** What the issues feature offers a split (a feature never imports another). */
-interface SplitIssues {
-  /** A new issue for the part, linked back to the ticket's issue; null when the ticket has no issue. */
-  splitOff: (t: Ticket, part: SplitPart) => Promise<{ ref: string; url: string } | null>;
-  /** Tells the ticket's issue what it was split into. */
-  splitDone: (t: Ticket, kept: string, made: { title: string; ref: string }[]) => Promise<void>;
-}
-
 export interface GateSettings {
   /** Starts a lab ticket from a new-ticket request body (a split part when the ticket has no issue). */
   start?: (body: Record<string, unknown>) => Promise<Ticket>;
@@ -54,8 +46,9 @@ const CHECK_TOOLS = ["Read", "Glob", "Grep"];
 const strong = { tier: "strong", effort: "high" }; // a strong model decides what and how; a cheaper one builds
 /** Auto-approve: how many times a plan the check flags goes back to the planner before it's built anyway. */
 export const AUTO_PLAN_REVISIONS = 2;
+/** What a phase that can edit or run commands is told, when a person may be asked to approve some of its calls. */
+export const EXPLAIN_NOTE = `Some of your calls wait for a person to approve them: most Bash commands, files outside your worktree, and in a fix run, changes to an existing test. Edits inside your worktree run without asking. Before each Bash call, and each Edit or Write that may ask, write one or two sentences saying why it is needed (what it fixes or adds, and for which part of the request): the person sees them next to the request.`;
 /** What the spec and plan phases of an auto-approved ticket are told: no one answers, so they decide. */
-export const EXPLAIN_NOTE = `A person approves your file edits and commands. Before each Edit, Write or Bash call, write one or two sentences saying why it is needed (what it fixes or adds, and for which part of the request): they see them next to the change.`;
 export const AUTO_NOTE = `Nobody will answer questions on this ticket: it runs on auto-approve, and your document is approved without a person reading it. Where something is unclear or has real options, take the choice most consistent with the request and the code, and end the document with a "Decided without you" section listing each such choice in one line (or "none").`;
 
 /** What the plan phase is told when "Planner decides" is on: no one answers, so it decides and lists its choices. */
@@ -201,7 +194,7 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
       milestone(ticketId, "plan approved");
       const h = handoff(store, ticketId);
       const branch = store.getTicket(ticketId)!.branch;
-      if (!core.feature<{ start: (id: string, note: string, byYou: boolean) => boolean }>("tasks")?.start(ticketId, feedback, !by)) enqueue(ticketId, buildPrompt(feedback, checkCommand, h, branch), { byYou: !by });
+      if (!core.feature("tasks")?.start(ticketId, feedback, !by)) enqueue(ticketId, buildPrompt(feedback, checkCommand, h, branch), { byYou: !by });
     }
     return true;
   }
@@ -226,7 +219,7 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
     }
     splitting.add(ticketId);
     try {
-      const issues = core.feature<SplitIssues>("issues");
+      const issues = core.feature("issues");
       const made = [...(split.made ?? [])];
       const save = () => { const d = doc()!; addItem(ticketId, { ...d, meta: { ...d.meta, split: { ...split, made } } }, d.id); };
       const kept = split.parts[split.keep];
@@ -276,27 +269,28 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
         const n = (core.store.listItems(t.id).findLast((i) => i.kind === "spec")?.meta.split as SplitMeta | undefined)?.parts.length ?? 0;
         return { line: `it looks too big: the spec proposes ${n} tickets`, action: "Review split" };
       }
-      if (t.status === "plan_review") return blockerOf(t.id) ? { line: "the plan says it's blocked", action: "See why" } : { line: "the plan is ready", action: "Review plan" };
+      if (t.status === "plan_review") return blockerOf(t.id) ? { line: "the plan says it's blocked", action: "See why" } : { line: "the plan is ready", action: "Approve plan" };
       if (t.status !== "spec_review") return undefined;
       const spec = core.store.listItems(t.id).filter((i) => i.kind === "spec").at(-1);
       const n = spec ? (spec.text.match(/^\s*(?:[-*]\s*)?\**AC\d+\b/gm) ?? []).length : 0;
-      return { line: n ? `the spec is ready: ${n} acceptance criteria` : "the spec is ready", action: "Review spec" };
+      return { line: n ? `the spec is ready: ${n} acceptance criteria` : "the spec is ready", action: "Approve spec" };
     },
     phases: [
       { name: "spec", order: 10, tools: PLAN_TOOLS, model: strong, schema: SPEC_SCHEMA, onSuccess: documentReady("spec") },
       { name: "plan", order: 20, tools: PLAN_TOOLS, model: strong, schema: () => planSchema(core.planOutputs()), onSuccess: documentReady("plan") },
       // A reader of its own, like the review: the planner's session would share the plan's blind spots.
       {
-        name: "plancheck", order: 25, tools: CHECK_TOOLS, model: strong, modelFallback: "plan", schema: PLAN_CHECK_SCHEMA, ownSession: true,
+        name: "plancheck", order: 25, tools: CHECK_TOOLS, maxTurns: 25, model: strong, modelFallback: "plan", schema: PLAN_CHECK_SCHEMA, ownSession: true,
         running: "plan_checking", failed: "plan_review", onSuccess: planChecked,
       },
     ],
     // Auto-approve: the spec and plan decide what they'd have asked (the tool is gone: the runner drops it).
-    // Otherwise you approve its calls: it says why first, and the request card shows that next to the diff.
+    // Otherwise a phase that can edit or run commands may wait for your approval: it says why first, and the request
+    // card shows that next to the diff. Read-only phases (spec, plan, check, reviews) aren't told.
     session: (r) => {
       if (r.ticket.autoApprove) return r.phase.name === "spec" || r.phase.name === "plan" ? { instructions: AUTO_NOTE } : undefined;
-      if (r.phase.name === "plan" && !r.ticket.plannerAsks) return { instructions: `${EXPLAIN_NOTE}\n\n${PLANNER_NOTE}`, withoutTools: ["AskUserQuestion"] };
-      return { instructions: EXPLAIN_NOTE };
+      if (r.phase.name === "plan" && !r.ticket.plannerAsks) return { instructions: PLANNER_NOTE, withoutTools: ["AskUserQuestion"] };
+      return r.phase.tools.some((t) => ["Edit", "Write", "Bash"].includes(t)) ? { instructions: EXPLAIN_NOTE } : undefined;
     },
     // Requirements first unless you untick it (small fixes): then the plan.
     begin: (ticket, { prompt, body }) => (body.specFirst !== false ? { phase: "spec", prompt: specPrompt(prompt) } : { phase: "plan", prompt: planPrompt(prompt, core.planOutputs(), !ticket.plannerAsks) }),
@@ -308,6 +302,8 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
     },
     // The plan's check command, as you approved it: what checks runs and the reviewer is told about.
     fields: (t) => ({ checkCommand: checkCommandOf(t.id) }),
+    // What the reviewers judge the change against: the approved spec (or the request), the plan, your decisions since.
+    reviewContext: (t) => ({ docs: handoff(store, t.id) }),
     api: {
       /** What a new session starts from: the approved spec (or the request) and the plan. */
       handoff: (ticketId: string) => handoff(store, ticketId),
@@ -315,7 +311,9 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
       reviewSpec: (ticketId: string, approve: boolean, feedback: string) => decide("spec", ticketId, approve, feedback),
       reviewPlan: (ticketId: string, approve: boolean, feedback: string, edited?: string) => decide("plan", ticketId, approve, feedback, edited),
       reviewSplit: decideSplit,
-    },
+      /** Which document waits for your review: "spec" or "plan" (null: neither). */
+      waiting: (t: Ticket) => (t.status === "spec_review" ? "spec" : t.status === "plan_review" ? "plan" : null),
+    } satisfies GatesApi,
     artifacts: (t, items) => ({ "spec.md": renderDoc(t, items, "spec"), "plan.md": renderDoc(t, items, "plan") }),
   };
 };
@@ -352,3 +350,16 @@ export function renderDoc(t: Ticket, items: Item[], kind: "spec" | "plan"): stri
   return out.join("\n") + "\n";
 }
 
+
+export interface GatesApi {
+  handoff: (ticketId: string) => Handoff;
+  itemPrompt: (ticketId: string, n: number, progress: string, opts: { continuing: boolean; note: string }) => string;
+  reviewSpec: (ticketId: string, approve: boolean, feedback: string) => boolean;
+  reviewPlan: (ticketId: string, approve: boolean, feedback: string, edited?: string) => boolean;
+  reviewSplit: (ticketId: string, split: boolean) => Promise<boolean>;
+  waiting: (t: Ticket) => "spec" | "plan" | null;
+}
+
+declare module "../../core/feature.ts" {
+  interface FeatureApis { gates: GatesApi }
+}

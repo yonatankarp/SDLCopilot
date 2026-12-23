@@ -10,6 +10,7 @@ const STATUSES: Record<string, { column: string; label: string }> = {
   queued: { column: "Queued", label: "Queued" }, running: { column: "Running", label: "Running" },
   spec_review: { column: "Needs you", label: "Approve spec" }, plan_review: { column: "Needs you", label: "Approve plan" },
   needs_input: { column: "Needs you", label: "Answer needed" }, done: { column: "Done", label: "Done" },
+  merged: { column: "Done", label: "Merged" },
 };
 let n = 0;
 const item = (kind: string, ts: number, meta: Record<string, unknown> = {}, text = "") => ({ id: `i${++n}`, kind, ts, text, meta });
@@ -38,7 +39,7 @@ test("asks: AC3", () => {
   const items = [run(0), ...asked("a"), ...asked("b"), item("request", 9, { tool: "AskUserQuestion", state: "answered", input: {} }, "q?")];
   const timeline = log([["spec_review", 1], ["needs_input", 1], ["spec_review", 1], ["needs_input", 1], ["plan_review", 1], ["needs_input", 1]]);
   const r = make({ items, timeline });
-  assert.deepEqual(r.asks.tool, { total: 3, groups: [{ reason: "Not covered by the lab's rules", count: 2 }, { reason: "The agent asked a question", count: 1 }] });
+  assert.deepEqual(r.asks.tool, { total: 3, groups: [{ reason: "Not covered by SDLCopilot's rules", count: 2 }, { reason: "The agent asked a question", count: 1 }] });
   assert.deepEqual(r.asks.gates, { total: 3, groups: [{ reason: "Approve spec", count: 2 }, { reason: "Approve plan", count: 1 }] });
   assert.equal(r.asks.total, 6);
 });
@@ -61,7 +62,42 @@ test("partial timing: AC5", () => {
   const md = renderReportMarkdown(r, when);
   assert.match(md, /Timing data is incomplete/);
   assert.doesNotMatch(md, /Total \| 0s/);
-  assert.match(renderReportMarkdown(make({ timeline: [] }), when), /No status history recorded\./);
+  const empty = renderReportMarkdown(make({ timeline: [] }), when);
+  assert.match(empty, /Timing data is incomplete/);
+  assert.equal((empty.match(/No status history recorded\./g) ?? []).length, 2, "in both time sections");
+  assert.doesNotMatch(empty, /Total \| 0s/);
+  assert.doesNotMatch(empty, /Agent working/);
+});
+
+test("an incomplete status log never reads as 'never needed you' or 'No gates.'", () => {
+  for (const timeline of [[], [{ status: "running", ts: 5 }, { status: "done", ts: M }]]) {
+    const md = renderReportMarkdown(make({ timeline }), when);
+    assert.doesNotMatch(md, /The ticket never needed you\./);
+    assert.doesNotMatch(md, /No gates\./);
+    assert.match(md, /Gate counts are incomplete/);
+    assert.match(md, /No gates could be counted/);
+  }
+});
+
+test("table cells escape backslashes before pipes", () => {
+  const statuses = { running: { column: "Running", label: "Back\\slash | pipe \\|" } };
+  const md = renderReportMarkdown(ticketReport({ ticket: ticket({ status: "running" }), items: [], timeline: [{ status: "running", ts: 0 }], statuses, now: 1000 }), when);
+  // \ becomes \\, | becomes \|, and a \| in the input becomes \\\| (the backslash first, then the pipe).
+  assert.ok(md.includes("| Back\\\\slash \\| pipe \\\\\\| | 1s | 1 |"), md);
+});
+
+test("a retro's cost on the ticket is not missing run data; cost nothing explains still is", () => {
+  const retro = item("retro", 200, { costUsd: 0.07, proposed: 1, signals: 2 }, "friction");
+  const merged = (items: unknown[], costUsd: number) => make({ items, t: { status: "merged", costUsd }, timeline: log([["running", 1], ["merged", 0]]) });
+  const r = merged([run(0, { costUsd: 0.5 }), retro], 0.57);
+  assert.equal(r.partial.runs, false);
+  assert.equal(rowOf(r).partial, false);
+  assert.ok(Math.abs(r.cost - 0.5) < 1e-9, "the run cost, as on the Debug tab");
+  const md = renderReportMarkdown(r, when);
+  assert.match(md, /Retro after the merge: \$0\.07/);
+  assert.doesNotMatch(md, /Run records are incomplete/);
+  assert.equal(merged([run(0, { costUsd: 0.5 }), retro], 1.5).partial.runs, true);
+  assert.equal(merged([run(0, { costUsd: 0.5 })], 0.57).partial.runs, true);
 });
 
 test("partial runs", () => {
@@ -71,7 +107,9 @@ test("partial runs", () => {
 });
 
 test("no asks: AC6", () => {
-  assert.match(renderReportMarkdown(make({ timeline: log([["queued", 1], ["running", 5], ["done", 0]]) }), when), /The ticket never needed you\./);
+  const md = renderReportMarkdown(make({ timeline: log([["queued", 1], ["running", 5], ["done", 0]]) }), when);
+  assert.match(md, /The ticket never needed you\./);
+  assert.doesNotMatch(md, /Gate counts are incomplete/);
 });
 
 test("markdown sections: AC1 content", () => {

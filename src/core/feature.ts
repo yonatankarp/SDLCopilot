@@ -7,6 +7,9 @@ import type { Item, Store, Ticket } from "./store.ts";
 /**
  * A feature plugs into the core: its phases, statuses, permission rules, routes and reactions to what a run does.
  * The core never names a feature; a feature names only the core (another feature it reaches through core.feature()).
+ * A feature sets only its own statuses and the core's: a move into another feature's status goes through that
+ * feature's api (the core throws otherwise). Facts about a status that others need (the work is done, it stopped)
+ * are StatusInfo flags, not status names.
  * In Kotlin terms: an interface whose every member is optional, like a Ktor plugin's hooks.
  *
  * A feature is created in two steps: its options (settings, fakes in tests), then `(core) => Feature`,
@@ -16,6 +19,8 @@ export type FeatureFactory = (core: Core) => Feature | Promise<Feature>;
 
 export interface Feature {
   name: string;
+  /** Features it can't work without: the lab fails to start when one isn't installed. */
+  requires?: string[];
   /** Statuses it adds (the core has queued, running, needs_input, needs_decision, done, no_change, failed, interrupted, cancelled). */
   statuses?: Record<string, Partial<StatusInfo>>;
   /** Agent phases it adds (the core has build). */
@@ -23,7 +28,7 @@ export interface Feature {
   /** What runs after a build succeeds, in feature order (checks, then review); each passes on with next(). */
   afterBuild?: (ctx: StepContext) => void | Promise<void>;
   /** What it adds to each agent session, built just before the session starts (step 07: the repo's instructions and skills). */
-  session?: (run: Run) => SessionAdds | undefined;
+  session?: (run: Run) => SessionAdds | undefined | Promise<SessionAdds | undefined>;
   /** A rule that makes a tool call ask you (with why). The first feature to answer wins; none: the core's rule. */
   decide?: (call: ToolCall) => Decision | undefined;
   /** How a new ticket starts: the first feature to answer wins; none: the request goes straight to the build. */
@@ -39,13 +44,54 @@ export interface Feature {
   routes?: Route[];
   /** Its tables: SQL statements, in order, never edited once shipped (tracked per feature). */
   migrations?: string[];
+  /** Its part of a pull request's description, asked when the PR is pushed (ship collects them, in feature order). */
+  prBody?: (ticket: Ticket) => PrPart | undefined;
+  /** What it tells the reviewers (code and security) about the ticket. For each part, the first feature to give it wins. */
+  reviewContext?: (ticket: Ticket) => ReviewContext | undefined;
   /** Files of the audit trail it writes (name → Markdown, or null for none yet). */
   artifacts?: (ticket: Ticket, items: Item[]) => Record<string, string | null>;
   on?: Hooks;
   /** Background work once the server runs (ship: polling pull requests). */
   start?: () => void;
-  /** What other features (and tests) may call. */
+  /** What other features (and tests) may call. Its types go in FeatureApis, so callers get them without importing it. */
   api?: Record<string, (...args: any[]) => any>;
+}
+
+/**
+ * Each feature's api by its name, for core.feature(). A feature adds its own here, from its own file:
+ * `declare module "../../core/feature.ts" { interface FeatureApis { ship: ShipApi } }`. That is a type, not an
+ * import: the core still names no feature, and a feature still imports only the core.
+ */
+export interface FeatureApis {}
+
+/** A feature's own counts carried from run to run (fix rounds, review rounds): its slice of Job.counters. */
+export type Counts = Record<string, number>;
+
+/** A feature's part of a pull request's description. */
+export interface PrPart {
+  /** The description's opening, in place of the ticket's request; the first feature to give one wins (a retro proposal, an issue's Closes line). */
+  opening?: string;
+  /** A section of its own, after "Decided without you". */
+  section?: {
+    /** What the notes call it when it fails ("the screenshots"). */
+    name: string;
+    /** The section ("" for none), made when the PR is pushed. A throw is a note on the ticket, never a failed ship. */
+    make: () => Promise<string>;
+    /** An open PR's description with the section swapped for a new one ("" removes it), on a later push. */
+    replace: (body: string, section: string) => string;
+  };
+  /** A sentence for the description's footer. */
+  footer?: string;
+}
+
+/** What the reviewers are told about the ticket, besides the change. */
+export interface ReviewContext {
+  /** What the change is judged against: the request, the approved spec and plan, and your decisions since (gates). */
+  docs?: { request: string; spec?: string; plan: string; decisions?: string[] };
+  /** The linked issue as it is now, read when asked (it calls GitHub); "" without one. */
+  issue?: () => Promise<string>;
+  /** The screens captured before and after the change ("" for none). */
+  screens?: string;
 }
 
 /** A feature's part of the plan: `key` in the plan's output, shown in the plan text through `render`. */
@@ -120,6 +166,7 @@ export interface Core {
   /** Every status, the core's and the features'. */
   statuses: Record<string, StatusInfo>;
   addItem: (ticketId: string, item: NewItem, id?: string) => Item;
+  /** Sets one of the core's statuses or the calling feature's own (another feature's throws: ask it through its api). */
   setStatus: (ticketId: string, status: string) => void;
   /** A ticket as the API shows it: with every feature's fields. */
   view: (ticket: Ticket) => Ticket & Record<string, unknown>;
@@ -135,8 +182,20 @@ export interface Core {
   sections: () => NonNullable<Feature["artifacts"]>[];
   /** Every feature's plan output (Feature.planOutput), in feature order. */
   planOutputs: () => PlanOutputDef[];
-  /** Another feature's api (undefined when it isn't installed). */
-  feature: <T = Record<string, (...args: any[]) => any>>(name: string) => T | undefined;
+  /** Every feature's part of the ticket's PR description (Feature.prBody), in feature order. */
+  prParts: (ticket: Ticket) => PrPart[];
+  /** What the reviewers are told (Feature.reviewContext): each part from the first feature that gives it. */
+  reviewContext: (ticket: Ticket) => ReviewContext;
+  /** Another feature's api (undefined when it isn't installed), typed by FeatureApis. */
+  feature: <N extends keyof FeatureApis>(name: N) => FeatureApis[N] | undefined;
+  /** The calling feature's own counts on the job (empty when it has none yet). */
+  counters: <T extends Counts = Counts>(job: Pick<Job, "counters">) => Partial<T>;
+  /**
+   * The job's counters with the calling feature's slice set to `mine`, for the run it queues next. The slices of the
+   * after-build steps before it start over (a new round of them follows: a review fix gets fresh check rounds);
+   * its own and the later steps' are kept.
+   */
+  withCounters: (job: Pick<Job, "counters">, mine: Counts) => Job["counters"];
   /** For a model call outside a ticket's run (no tools): a run's guards, the env without secrets, no MCP servers, the per-run budget. */
   callOptions: () => Pick<Options, "env" | "settingSources" | "strictMcpConfig" | "mcpServers" | "maxBudgetUsd">;
 }
@@ -155,14 +214,14 @@ export interface JobOptions {
   fix?: boolean;
   /** You started it (a reply, an approval, Continue): it runs over the cost cap, with the phase's full budget. */
   byYou?: boolean;
-  /** Features' own counts carried from run to run (fix rounds, review rounds). Reset when you start a run. */
-  counters?: Record<string, number>;
+  /** Each feature's counts (by feature name), from core.withCounters. Reset when you start a run. */
+  counters?: Record<string, Counts>;
 }
 
 export interface Job extends JobOptions {
   ticketId: string;
   prompt: string;
-  counters: Record<string, number>;
+  counters: Record<string, Counts>;
 }
 
 export interface PhaseDef {
@@ -174,6 +233,8 @@ export interface PhaseDef {
   model: { tier: string; effort: string };
   /** For tickets from before the phase existed: use this phase's model. */
   modelFallback?: string;
+  /** Its turn limit, when lower than MAX_TURNS: a reader that needs more is lost, not thorough. */
+  maxTurns?: number;
   /** Ends in structured output (a document, findings). */
   schema?: Record<string, unknown> | (() => Record<string, unknown>);
   /** A session of its own on the side: the ticket's session (which fix runs resume) stays the build's. */

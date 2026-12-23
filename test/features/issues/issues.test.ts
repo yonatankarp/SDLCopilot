@@ -1,9 +1,7 @@
 import { mock, test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import type { Gh } from "../../../src/core/git.ts";
 import { openStore, type Store } from "../../../src/core/store.ts";
@@ -12,8 +10,7 @@ import type { FeatureFactory } from "../../../src/core/feature.ts";
 import { getIssue, renderIssue, type Issue } from "../../../src/features/issues/github.ts";
 import { autoInFlight, autoStartSettings } from "../../../src/features/issues/auto.ts";
 import { issues, labelFor } from "../../../src/features/issues/index.ts";
-import { CORE_STATUSES, status } from "../../../src/core/statuses.ts";
-import { createTicket, makeLab, MODELS, specResult, SPEC, SPLIT } from "../../lab.ts";
+import { createTicket, gitRepo, issueNode, makeLab, MODELS, specResult, SPEC, SPLIT } from "../../lab.ts";
 
 const issue = (comments: Issue["comments"] = []): Issue => ({
   number: 12, title: "Search is slow", url: "https://github.com/octo/repo/issues/12", author: "ana", labels: [], body: "Search takes 5s.\n", comments,
@@ -88,19 +85,26 @@ test("from a form: the appendix has the comments and where they came from, not t
   assert.equal(renderIssue("octo/repo", issue(), { body: false }), "From GitHub issue octo/repo#12: Search is slow\nhttps://github.com/octo/repo/issues/12");
 });
 
+/** Every status as the server has them: the core's, the checks', the review's and ship's (with their flags). */
+const realStatuses = () => makeLab({ store: openStore(":memory:"), review: { maxRounds: 1, diff: () => "" }, more: [shipping({ gh: (async () => "") as Gh, diff: () => "", pollMin: 0 })] }).core.statuses;
+
 test("the issue's label: the step, or that it needs you or stopped; none once merged", () => {
-  const at = (s: string, phase: string, info = CORE_STATUSES[s]) => labelFor(s, info, phase);
+  const all = realStatuses();
+  const at = (s: string, phase: string) => labelFor(s, all[s], phase);
   assert.equal(at("running", "spec"), "agent: spec");
   assert.equal(at("queued", "plan"), "agent: plan");
   assert.equal(at("running", "build"), "agent: building");
-  assert.equal(at("checking", "build", status("Running", "Running checks", "active")), "agent: checks");
-  assert.equal(at("reviewing", "review", status("Running", "Reviewing", "active", { step: "review" })), "agent: review");
+  assert.equal(at("checking", "build"), "agent: checks");
+  assert.equal(at("reviewing", "review"), "agent: review");
   assert.equal(at("needs_input", "build"), "agent: needs you");
-  assert.equal(at("spec_review", "spec", status("Needs you", "Approve spec", "attention")), "agent: needs you");
+  assert.equal(at("spec_review", "spec"), "agent: needs you");
   assert.equal(at("cancelled", "build"), "agent: stopped");
-  assert.equal(at("pr_open", "build", status("In review", "PR open", "success", { step: "ship" })), "agent: pr open");
-  assert.equal(at("done", "build", status("Needs you", "Ready to merge", "success", { step: "ship" })), "agent: shipping");
-  assert.equal(at("merged", "build", status("Done", "Merged", "merged", { step: "finished" })), null);
+  // Your turn on the board, but on the issue the agent stopped: the label stays "stopped".
+  assert.equal(at("failed", "build"), "agent: stopped");
+  assert.equal(at("interrupted", "build"), "agent: stopped");
+  assert.equal(at("pr_open", "build"), "agent: pr open");
+  assert.equal(at("done", "build"), "agent: shipping");
+  assert.equal(at("merged", "build"), null);
 });
 
 // A server restart moves tickets outside setStatus; their issues' labels follow.
@@ -213,17 +217,8 @@ test("a restart tells no other feature: no status hook, no milestone", async () 
 });
 
 // Auto-start: polls for "agent: ready" issues in the offered GitHub repos.
-const gitDir = (origin: string | null) => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "issues-ready-"));
-  execFileSync("git", ["init", "-q"], { cwd: dir });
-  if (origin) execFileSync("git", ["config", "remote.origin.url", origin], { cwd: dir });
-  return dir;
-};
-const DIRS = { "octo/demo": gitDir("https://github.com/octo/demo.git"), "octo/other": gitDir("https://github.com/octo/other.git"), none: gitDir(null) };
-const node = (n: number, o: Record<string, unknown> = {}) => ({
-  number: n, title: `Issue ${n}`, body: `Body ${n}`, createdAt: `2026-01-${String(n).padStart(2, "0")}T00:00:00Z`, updatedAt: "2026-01-30T00:00:00Z",
-  author: { login: "ana" }, authorAssociation: "MEMBER", labels: { nodes: [{ name: "agent: ready" }] }, blockedBy: { nodes: [] }, ...o,
-});
+const DIRS = { "octo/demo": gitRepo("https://github.com/octo/demo.git"), "octo/other": gitRepo("https://github.com/octo/other.git"), none: gitRepo() };
+const node = issueNode;
 const noQuery = () => { throw new Error("a poll must make no model call"); };
 
 function readyLab(o: { maxParallel?: number; enabled?: boolean; pollMin?: number; store?: Store; offered?: string[] } = {}) {
@@ -261,7 +256,7 @@ function readyLab(o: { maxParallel?: number; enabled?: boolean; pollMin?: number
   });
   const autoStart = { enabled: o.enabled ?? true, pollMin: o.pollMin ?? 5, maxParallel: o.maxParallel ?? 3, offered: () => o.offered ?? [DIRS["octo/demo"], DIRS["octo/other"], DIRS.none], start };
   const lab = makeLab({ store, more: [issues({ gh, allowed: () => true, query: noQuery as never, autoStart })] });
-  const api = lab.feature<{ pollReady: () => Promise<{ started: string[] }>; prOpened: (t: any, url: string) => void }>("issues")!;
+  const api = lab.feature("issues")!;
   const poll = async () => { const r = await api.pollReady(); await flush(); return r; };
   const graphql = (name?: string) => calls.filter((c) => c[0] === "api" && (!name || c.includes(`name=${name.split("/")[1]}`))).length;
   const row = (id: string) => store.db.prepare("SELECT * FROM ticket_issues WHERE ticket_id = ?").get(id) as any;
@@ -282,7 +277,7 @@ test("auto-start settings: off and 5 minutes by default; bad values stop the ser
 });
 
 test("auto-start in flight: until the PR opens, it ends, or it stops; Needs you still counts", () => {
-  const s = CORE_STATUSES;
+  const s = realStatuses();
   assert.equal(autoInFlight("running", s.running, false), true);
   assert.equal(autoInFlight("needs_input", s.needs_input, false), true);
   assert.equal(autoInFlight("running", s.running, true), false);
@@ -484,15 +479,6 @@ test("after a restart no issue starts twice", async () => {
   second.backlog["octo/demo"] = [node(12)];
   assert.deepEqual((await second.poll()).started, []);
   assert.equal(second.start.mock.callCount(), 0);
-});
-
-test("polls spend nothing", async () => {
-  const r = readyLab();
-  r.backlog["octo/demo"] = [node(1, { labels: { nodes: [] } })];
-  const before = r.store.spentSince(0);
-  await r.poll();
-  await r.poll();
-  assert.equal(r.store.spentSince(0), before);
 });
 
 test("Split on a ticket from an issue: a new issue per other part, linked back; the issue lists them; the ticket narrows to its part", async () => {

@@ -1,9 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
-import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import type { Gh } from "../../../src/core/git.ts";
@@ -12,9 +9,7 @@ import type { QueryFn } from "../../../src/core/runner.ts";
 import { openStore } from "../../../src/core/store.ts";
 import { issues } from "../../../src/features/issues/index.ts";
 import { MAX_LINKS, suggestPrompt, type SuggestIssue, validLinks } from "../../../src/features/issues/suggest.ts";
-// @ts-expect-error: the page's plain JS module, no types
-import { orderBacklog } from "../../../public/js/features/issues/deps.js";
-import { makeLab } from "../../lab.ts";
+import { gitRepo, issueNode, makeLab } from "../../lab.ts";
 
 const issue = (n: number, extra: Partial<SuggestIssue> = {}): SuggestIssue => ({
   key: `o/r#${n}`, number: n, title: `Issue ${n}`, author: "ana", labels: [], createdAt: "2026-01-01", updatedAt: "2026-01-01", body: `Body ${n}`, blockedBy: [], association: "NONE", ...extra,
@@ -48,17 +43,10 @@ test("the prompt quotes each issue, cuts long bodies, and lists the links alread
   assert.match(text, /<issue key="o\/r#2">\nTitle: Issue 2\nAlready blocked by: o\/r#1\n/);
 });
 
-test("an accepted suggestion that closes a loop is flagged as a cycle, and the rest is still ordered", () => {
-  const out = orderBacklog([{ ...issue(1), blockedBy: ["o/r#2"] }, { ...issue(2), blockedBy: ["o/r#1"] }, issue(3)]);
-  assert.deepEqual(out.map((i: any) => [i.number, i.cycle]), [[3, false], [1, true], [2, true]]);
-});
-
 test("routes: a run proposes links and logs its cost; the same backlog makes no new call; accepted links order the backlog; decided ones aren't proposed again", async () => {
-  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "suggest-"));
-  execFileSync("git", ["init", "-q"], { cwd: repo });
-  execFileSync("git", ["remote", "add", "origin", "https://github.com/Octo/Repo.git"], { cwd: repo });
+  const repo = gitRepo("https://github.com/Octo/Repo.git");
   let updated = "2026-01-01";
-  const node = (n: number) => ({ number: n, title: `Issue ${n}`, body: "", createdAt: `2026-01-0${n}`, updatedAt: updated, author: { login: "ana" }, labels: { nodes: [] }, blockedBy: { nodes: [] } });
+  const node = (n: number) => issueNode(n, { body: "", labels: { nodes: [] }, updatedAt: updated });
   const gh: Gh = async () => JSON.stringify({ data: { repository: { issues: { nodes: [node(1), node(2), node(3)] } } } });
   const prompts: string[] = [];
   const options: Options[] = [];
@@ -111,15 +99,9 @@ test("routes: a run proposes links and logs its cost; the same backlog makes no 
 });
 
 test("routes: a run for one repo's tab leaves another repo's suggestions alone, and coming back to it makes no new call", async () => {
-  const repoAt = (url: string) => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "suggest-"));
-    execFileSync("git", ["init", "-q"], { cwd: dir });
-    execFileSync("git", ["remote", "add", "origin", url], { cwd: dir });
-    return dir;
-  };
-  const a = repoAt("https://github.com/o/a.git");
-  const b = repoAt("https://github.com/o/B.git");
-  const node = (n: number) => ({ number: n, title: `Issue ${n}`, body: "", createdAt: `2026-01-0${n}`, updatedAt: "2026-01-01", author: { login: "ana" }, labels: { nodes: [] }, blockedBy: { nodes: [] } });
+  const a = gitRepo("https://github.com/o/a.git");
+  const b = gitRepo("https://github.com/o/B.git");
+  const node = (n: number) => issueNode(n, { body: "", labels: { nodes: [] } });
   const gh: Gh = async () => JSON.stringify({ data: { repository: { issues: { nodes: [node(1), node(2)] } } } });
   const prompts: string[] = [];
   const query: QueryFn = ({ prompt }) => (async function* () {

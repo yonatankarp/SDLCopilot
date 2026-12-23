@@ -9,9 +9,10 @@ import { createWorktree, reviewDiff } from "../../../src/core/worktree.ts";
 import { openStore, type Ticket } from "../../../src/core/store.ts";
 import type { Gh } from "../../../src/core/git.ts";
 import { ARTIFACTS_ROOT, recordArtifacts } from "../../../src/features/artifacts/artifacts.ts";
-import type { CheckResult, RunCheck } from "../../../src/features/checks/sandbox.ts";
+import type { RunCheck } from "../../../src/features/checks/sandbox.ts";
+import type { CheckResult } from "../../../src/core/sandbox.ts";
 import { shipping } from "../../../src/features/ship/index.ts";
-import { createTicket, isReview, makeLab, MODELS, msg, PASS, PLAN, verdict } from "../../lab.ts";
+import { createTicket, isReview, makeLab, until as waitUntil, msg, PASS, PLAN, verdict } from "../../lab.ts";
 
 export const git = (cwd: string, ...args: string[]) =>
   execFileSync("git", ["-c", "commit.gpgsign=false", "-c", "user.name=t", "-c", "user.email=t@x", ...args], { cwd, encoding: "utf8", stdio: "pipe" }).trim();
@@ -19,10 +20,7 @@ export const git = (cwd: string, ...args: string[]) =>
 export const ok = (text: string, cost = 0.1) => msg({ type: "result", subtype: "success", result: text, total_cost_usd: cost, num_turns: 1, session_id: `s-${randomUUID()}` });
 export const limit = (cost = 0.1) => msg({ type: "result", subtype: "error_max_turns", total_cost_usd: cost, num_turns: 5, session_id: "s-limit" });
 
-export const until = async (pred: () => boolean, what: string) => {
-  for (let i = 0; i < 300 && !pred(); i++) await new Promise((r) => setTimeout(r, 20));
-  if (!pred()) throw new Error(`timed out waiting for ${what}`);
-};
+export const until = async (pred: () => boolean, what: string) => void (await waitUntil(pred, what, 30_000));
 
 export interface Options2 {
   checks?: CheckResult[];
@@ -33,6 +31,9 @@ export interface Options2 {
   hang?: number[];
   review?: boolean;
   ship?: boolean;
+  /** Runs at once (default: the lab's). */
+  parallel?: number;
+  maxFixRounds?: number;
 }
 
 /**
@@ -67,6 +68,7 @@ export function scenario(n: number, o: Options2 = {}) {
     calls.push(options);
     return (async function* (): AsyncGenerator<SDKMessage> {
       if (isReview(options)) return yield verdict([]);
+      if (prompt === "HOLD") await new Promise(() => {});
       const asked = /Do only item (\d+)/.exec(prompt);
       const item = asked ? Number(asked[1]) : lastItem;
       lastItem = item;
@@ -84,6 +86,7 @@ export function scenario(n: number, o: Options2 = {}) {
   const answers = [...(o.checks ?? [])];
   const runCheck: RunCheck = async (command) => (commands.push(command), answers.shift() ?? PASS);
   const diffs: string[] = [];
+  const recorded: string[] = [];
   const prCalls: string[][] = [];
   const gh: Gh = async (args) => {
     prCalls.push(args);
@@ -92,20 +95,25 @@ export function scenario(n: number, o: Options2 = {}) {
     if (args[0] === "api") return "[]";
     return "";
   };
-  const mkLab = () => makeLab({
-    store, events, query, runCheck,
-    record: recordArtifacts as never,
-    review: o.review ? { maxRounds: 1, diff: (t: Ticket) => { const d = reviewDiff(t.repo, t.worktree, base, undefined, [ARTIFACTS_ROOT]); diffs.push(d); return d; } } : undefined,
+  const mkLab = (parallel = o.parallel) => makeLab({
+    store, events, query, runCheck, maxParallel: parallel, maxFixRounds: o.maxFixRounds,
+    record: ((st: never, id: string, m: string, sections: never) => (recorded.push(m), recordArtifacts(st, id, m, sections))) as never,
+    review: o.review ? { maxRounds: 1, diff: async (t: Ticket) => { const d = await reviewDiff(t.repo, t.worktree, base, undefined, [ARTIFACTS_ROOT]); diffs.push(d); return d; } } : undefined,
     more: o.ship ? [shipping({ gh, diff: (t) => reviewDiff(t.repo, t.worktree, base, undefined, [ARTIFACTS_ROOT]), pollMin: 0 })] : [],
   });
   const lab = mkLab();
   const tasks = Array.from({ length: n }, (_, i) => ({ n: i + 1, title: `Step ${i + 1}`, does: "does", criteria: ["AC1"], checkCommand: `check ${i + 1}` }));
-  createTicket(store, { statusSince: 0, id: "t-1", repo, baseBranch: "main", title: "Big", prompt: "p", models: MODELS, status: "plan_review", phase: "plan", branch, worktree, sessionId: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 } as Ticket);
+  createTicket(store, { repo, title: "Big", status: "plan_review", phase: "plan", branch, worktree });
   lab.addItem("t-1", { kind: "plan", text: PLAN, meta: { state: "pending", checkCommand: "full", tasks } });
+  /** Another ticket whose run never ends: with parallel 1 it keeps t-1's queued run from starting. */
+  const blocker = () => {
+    createTicket(store, { id: "t-2", repo, title: "Other", branch, worktree });
+    lab.enqueue("t-2", "HOLD");
+  };
   const status = () => store.getTicket("t-1")!.status;
   const view = (l = lab) => l.view(store.getTicket("t-1")!) as Record<string, any>;
   const log = () => git(worktree, "log", "--format=%s", `${base}..HEAD`).split("\n").filter(Boolean);
   const trail = () => { const d = path.join(worktree, ARTIFACTS_ROOT); return fs.existsSync(d) ? d : null; };
   const tasksMd = () => { const d = trail(); const f = d && fs.readdirSync(d).map((x) => path.join(d, x, "tasks.md")).find((x) => fs.existsSync(x)); return f ? fs.readFileSync(f, "utf8") : null; };
-  return { root, repo, worktree, base, store, events, lab, mkLab, prompts, calls, commands, diffs, prCalls, status, view, log, tasksMd, until: (p: () => boolean, w: string) => until(p, w), branch };
+  return { blocker, root, repo, worktree, base, store, events, lab, mkLab, prompts, calls, commands, diffs, recorded, prCalls, status, view, log, tasksMd, until: (p: () => boolean, w: string) => until(p, w), branch };
 }

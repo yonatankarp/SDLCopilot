@@ -88,3 +88,6 @@ form#followup:has(+ #now-bar:not([hidden])) { padding-bottom: var(--space-2); }
 form#followup:not([hidden]) + #now-bar { position: static; padding-top: 0; border-top: 0; }
 .turn-banner .tone-icon { width: 24px; height: 24px; border-radius: 6px; }
 .turn-banner .tone-icon svg { width: 14px; height: 14px; }
+/* A stopped ticket: what happened, in its own block. */
+.stopped-why h3 { margin: 0 0 var(--space-1); font-size: var(--text-md); }
+.stopped-why p { margin: 0; white-space: pre-wrap; }

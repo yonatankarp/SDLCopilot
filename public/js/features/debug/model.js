@@ -2,7 +2,7 @@
 
 export const LAB_WORKING = new Set(["checking", "shipping"]);
 
-const ROWS = [["agent", "Agent working"], ["lab", "Lab working"], ["you", "Waiting for you"], ["ci", "Waiting for CI"], ["queued", "Queued"]];
+const ROWS = [["agent", "Agent working"], ["lab", "SDLCopilot working"], ["you", "Waiting for you"], ["ci", "Waiting for CI"], ["queued", "Queued"]];
 const KEY_OF_COLUMN = { "Needs you": "you", "In review": "ci", Queued: "queued" };
 
 /** Where the ticket's time went, from its status log. The last status counts up to `now`. Done and Stopped don't count. */
@@ -31,7 +31,7 @@ export function askOf(decision) {
   if (!decision || decision === "allowed by rule" || decision === "not asked (the SDK allows it)") return null;
   const sandboxed = /^sandboxed \(the SDK's check: (.*)\)(: denied)?$/s.exec(decision);
   if (sandboxed) return { reason: "Sandboxed Bash the SDK flagged", detail: sandboxed[1] };
-  if (decision === "asked you" || decision === "asked you: denied") return { reason: "Not covered by the lab's rules" };
+  if (decision === "asked you" || decision === "asked you: denied") return { reason: "Not covered by SDLCopilot's rules" };
   const reason = decision.replace(/: denied$/, "").trim();
   return { reason: reason || "No reason recorded" };
 }

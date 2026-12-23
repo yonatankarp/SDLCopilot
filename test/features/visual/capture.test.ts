@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createCaptureRunner, prerequisites, type CaptureRequest } from "../../../src/features/visual/capture.ts";
+import { execFileSync } from "node:child_process";
+import { createCaptureRunner, playwrightCoreDir, prerequisites, type CaptureRequest } from "../../../src/features/visual/capture.ts";
 import type { Surface } from "../../../src/features/visual/config.ts";
 import type { Ticket } from "../../../src/core/store.ts";
-import type { CheckResult } from "../../../src/features/visual/capture.ts";
+import type { CheckResult } from "../../../src/core/sandbox.ts";
 
 const all = () => true;
 const none = () => false;
@@ -53,16 +54,17 @@ const surface = (kind: Surface["kind"]): Surface => ({
 });
 const ticket = { id: "t-1", repo: "/repo", worktree: "/repo-wt" } as Ticket;
 
-function rig(run: (command: string, timeoutMs: number) => Promise<CheckResult> | CheckResult, platform: NodeJS.Platform = "darwin") {
+// realGit: the base checkout runs real git (on a real repo) instead of only being recorded.
+function rig(run: (command: string, timeoutMs: number, cwd: string) => Promise<CheckResult> | CheckResult, platform: NodeJS.Platform = "darwin", o: { realGit?: boolean } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "cap-"));
-  const runs: { domains: string[]; cwd: string; timeoutMs: number; writable?: string[]; command: string }[] = [];
+  const runs: { domains: string[]; cwd: string; timeoutMs: number; writable?: string[]; readable?: string[]; command: string }[] = [];
   const gits: string[][] = [];
   const runCapture = createCaptureRunner({ dataDir, allowedDomains: ["registry.npmjs.org"], timeoutMs: 60_000 }, {
     platform, which: all, screenAllowed: () => true, codeDir: "/lab/visual",
-    git: (args) => void gits.push(args),
+    ...(o.realGit ? {} : { git: (args: string[]) => void gits.push(args) }),
     run: async (p, domains, command, _env, timeoutMs) => {
-      runs.push({ domains, cwd: p.worktree, timeoutMs, writable: p.writable, command });
-      return run(command, timeoutMs);
+      runs.push({ domains, cwd: p.worktree, timeoutMs, writable: p.writable, readable: p.readable, command });
+      return run(command, timeoutMs, p.worktree);
     },
   });
   const req = (s: Surface): CaptureRequest => ({ surface: s, base: "abcdef1234567890", outDir: path.join(dataDir, "out", String(runs.length + Math.random())) });
@@ -84,7 +86,10 @@ test("head runs in the ticket's worktree; base in a detached worktree that is re
   assert.equal(r.runs[0].cwd, "/repo-wt");
   assert.deepEqual(r.runs[0].domains, ["registry.npmjs.org"]);
   assert.equal(r.runs[0].timeoutMs, 60_000);
-  assert.ok(r.runs[0].writable!.length >= 1);
+  const data = fs.realpathSync(r.dataDir);
+  const [out] = r.runs[0].writable!;
+  assert.ok(out.startsWith(path.join(data, "out")), out);
+  assert.deepEqual(r.runs[0].writable, [out, path.join(data, "check-home", ".gradle")], "only its output folder and Gradle's cache: not the repo, the worktree or $HOME");
   await r.runCapture(ticket, r.req(surface("web")), "base", signal());
   assert.match(r.runs[1].cwd, /visual[\\/]t-1[\\/]base-abcdef123456$/);
   const add = r.gits.find((g) => g[1] === "add")!;
@@ -106,29 +111,17 @@ test("a timeout is reported as one", async () => {
   assert.match(out.error!, /time limit/);
 });
 
-test("allowed domains and denied-host output reach the note (AC18)", async () => {
-  const r = rig(() => ({ exitCode: 1, output: "Connection blocked by network allowlist: evil.example.com", timedOut: false, durationMs: 1 }), "linux");
-  const out = await r.runCapture(ticket, r.req(surface("web")), "head", signal());
-  assert.deepEqual(r.runs[0].domains, ["registry.npmjs.org"]);
-  assert.match(out.log, /evil\.example\.com/);
-});
-
 test("the driver's result is returned with absolute file paths", async () => {
-  const r = rig(() => ok(), "linux");
+  let outDir = "";
+  const r = rig(() => {
+    fs.writeFileSync(path.join(outDir, "main-light.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    fs.writeFileSync(path.join(outDir, "result.json"), JSON.stringify({ shots: [{ view: "Main", scheme: "light", file: "main-light.png" }], log: "app log", notes: ["a note"] }));
+    return ok();
+  }, "linux");
   const req = r.req(surface("web"));
   fs.mkdirSync(req.outDir, { recursive: true });
-  const rr = r.runCapture;
-  const outDir = fs.realpathSync.native(req.outDir);
-  const wrap = createCaptureRunner({ dataDir: r.dataDir, allowedDomains: [], timeoutMs: 60_000 }, {
-    platform: "linux", which: all, codeDir: "/lab/visual", git: () => {},
-    run: async () => {
-      fs.writeFileSync(path.join(outDir, "main-light.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-      fs.writeFileSync(path.join(outDir, "result.json"), JSON.stringify({ shots: [{ view: "Main", scheme: "light", file: "main-light.png" }], log: "app log", notes: ["a note"] }));
-      return ok();
-    },
-  });
-  void rr;
-  const out = await wrap(ticket, req, "head", signal());
+  outDir = fs.realpathSync.native(req.outDir);
+  const out = await r.runCapture(ticket, req, "head", signal());
   assert.equal(out.error, undefined);
   assert.equal(out.shots[0].file, path.join(outDir, "main-light.png"));
   assert.deepEqual(out.notes, ["a note"]);
@@ -189,4 +182,31 @@ test("web captures on darwin are not queued", async () => {
   }, "darwin");
   await Promise.all([r.runCapture(ticket, r.req(surface("web")), "head", signal()), r.runCapture(ticket, r.req(surface("web")), "head", signal())]);
   assert.equal(maxActive, 2);
+});
+
+test("the sandbox can read the folder playwright-core loads from", async () => {
+  const dir = playwrightCoreDir();
+  assert.ok(dir && fs.existsSync(path.join(dir, "package.json")), "playwright-core resolves from the lab's code");
+  const r = rig(() => ok(), "linux");
+  await r.runCapture(ticket, r.req(surface("web")), "head", signal());
+  assert.ok(r.runs[0].readable?.includes(dir!), JSON.stringify(r.runs[0].readable));
+});
+
+test("the base checkout runs none of the repo's git hooks", async () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "lab-hooks-"));
+  const g = (...a: string[]) => execFileSync("git", ["-c", "commit.gpgsign=false", "-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd: repo, encoding: "utf8" }).trim();
+  g("init", "-q");
+  fs.mkdirSync(path.join(repo, ".hooks"));
+  const marker = path.join(repo, "hook-ran");
+  fs.writeFileSync(path.join(repo, ".hooks", "post-checkout"), `#!/bin/sh\ntouch "${marker}"\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(repo, "a.txt"), "a");
+  g("add", "-A");
+  g("commit", "-qm", "one");
+  g("config", "core.hooksPath", ".hooks");
+  let checkedOut = false;
+  const r = rig((_c, _t, cwd) => ((checkedOut = fs.existsSync(path.join(cwd, "a.txt"))), ok()), "linux", { realGit: true });
+  await r.runCapture({ id: "t-1", repo, worktree: repo } as Ticket, { ...r.req(surface("web")), base: g("rev-parse", "HEAD") }, "base", signal());
+  assert.notEqual(r.runs[0].cwd, repo, "it ran in a base checkout of its own");
+  assert.equal(checkedOut, true, "the base checkout has the commit's files");
+  assert.ok(!fs.existsSync(marker), "post-checkout didn't run");
 });

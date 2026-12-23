@@ -1,4 +1,5 @@
 import { $, api, el, loadFailed } from "./dom.js";
+import { STEP_NAMES } from "./board.js";
 import { state } from "./state.js";
 
 // A tier and effort per phase, preset to the server's defaults (reset goes back to them). The phases are the
@@ -10,7 +11,7 @@ function renderModels({ tiers, efforts, defaults }) {
   const pick = (name, label, values, current) =>
     el("select", { name, ariaLabel: label }, ...values.map((v) => el("option", { value: v, defaultSelected: v === current, selected: v === current }, v)));
   $("model-rows").replaceChildren(...PHASES.flatMap((p) => [
-    el("span", {}, p[0].toUpperCase() + p.slice(1)),
+    el("span", {}, STEP_NAMES[p] ?? p[0].toUpperCase() + p.slice(1)),
     pick(`tier-${p}`, `${p} tier`, tiers, defaults[p].tier),
     pick(`effort-${p}`, `${p} effort`, efforts, defaults[p].effort),
   ]));

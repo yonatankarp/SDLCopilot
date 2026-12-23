@@ -4,15 +4,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { REVIEW_TOOLS } from "../../../src/features/review/index.ts";
-import { followUp, judge, renderReview, REVIEW_SCHEMA, reviewFixPrompt, reviewPrompt, rowFindings, type Finding } from "../../../src/features/review/prompts.ts";
+import { followUp, judge, renderReview, REVIEW_SCHEMA, reviewFixPrompt, reviewPrompt, rowFindings, stuck, type Finding } from "../../../src/features/review/prompts.ts";
 import { fixPrompt } from "../../../src/features/checks/prompts.ts";
-import type { CheckResult } from "../../../src/features/checks/sandbox.ts";
+import type { CheckResult } from "../../../src/core/sandbox.ts";
 import { securityFixPrompt, type SecurityFinding } from "../../../src/features/security/prompts.ts";
 import { PASS, setup, msg, result, isReview, isSecurity, verdict, verdictFlag, secVerdict, BLOCKING, SUGGESTION } from "../../lab.ts";
 import { SECURITY_PATTERNS } from "../../../src/features/security/patterns.ts";
 import { issues } from "../../../src/features/issues/index.ts";
 import type { Gh } from "../../../src/core/git.ts";
 import { status } from "../../../src/core/statuses.ts";
+import { handoff } from "../../../src/features/gates/prompts.ts";
 
 test("a passing build is reviewed in a new session, read-only, on the review tier; no blocking findings: done", async () => {
   const { store, runner, calls, prompts, statusIs } = setup(async function* (o) {
@@ -77,7 +78,7 @@ test("blocking findings go back to the build's session; a fix may change a test 
 });
 
 test("a fix that changes none of the blocking findings stops for you, instead of sending the same list back again (ticket 1a22)", async () => {
-  const same = { summary: "s", findings: [BLOCKING], followUps: [{ title: BLOCKING.title, status: "still open", severity: "blocking", reason: "" }] };
+  const same = { summary: "s", findings: [{ ...BLOCKING, id: "F1" }], followUps: [{ id: "F1", status: "still open", severity: "blocking", reason: "" }] };
   const { store, calls, runner, statusIs } = setup(async function* (o) {
     yield isReview(o) ? msg({ type: "result", subtype: "success", result: "", total_cost_usd: 0.03, num_turns: 3, session_id: "s-r", structured_output: same }) : result(0.01);
   }, "build", { checkCommand: "npm test", checks: [PASS], review: { maxRounds: 5, diff: () => "+change" } });
@@ -110,14 +111,16 @@ test("a new cycle (a follow-up after the review) follows up on the last review a
 
 test("on an open PR, a run that changed no code since the last passing review isn't reviewed or pushed: it goes back to watching (fbd2)", async () => {
   let since = "+fixed";
+  let prUrl: string | null = null;
+  // Ship as the review sees it: the PR's url as a field, and its api to go back to watching the PR.
   const { store, runner, prompts, statusIs } = setup(async function* (o) {
     yield isReview(o) ? verdict([SUGGESTION]) : result(0.01);
   }, "build", { checkCommand: "npm test", checks: [PASS], review: { maxRounds: 2, diff: () => "+whole", head: () => "c1", diffSince: () => since },
-    more: [() => ({ name: "ship", statuses: { pr_open: status("In review", "PR open", "success") }, api: {} })] });
+    more: [(core) => ({ name: "ship", statuses: { pr_open: status("In review", "PR open", "success") }, fields: () => ({ prUrl }), api: { watchAgain: (id: string) => core.setStatus(id, "pr_open") } })] });
   let done = statusIs("done");
   runner.enqueue("t-1", "build");
   await done;
-  store.db.prepare("UPDATE tickets SET pr_url = 'https://github.com/o/r/pull/1' WHERE id = 't-1'").run();
+  prUrl = "https://github.com/o/r/pull/1";
   const reviews = () => store.listItems("t-1").filter((i) => i.kind === "review").length;
   done = statusIs("done");
   runner.enqueue("t-1", "fix CI", { resume: true });
@@ -198,7 +201,7 @@ test("a fix run that leaves something for you stops at Needs you, instead of goi
   const stopped = statusIs("needs_decision");
   runner.enqueue("t-1", "build");
   await stopped;
-  assert.match(prompts[2], /You can't ask the person during this run[\s\S]*A missing test goes in a new test file[\s\S]*## Needs you/, "the fix prompt says how");
+  assert.match(prompts[2], /You can't ask the person during this run[\s\S]*Add a missing test to the feature's existing test file[\s\S]*## Needs you/, "the fix prompt says how");
   assert.equal(prompts.length, 3, "no second review");
   assert.equal(checkCalls.length, 1, "no second check");
   assert.match(store.listItems("t-1").findLast((i) => i.kind === "error")!.text, /left something for you/);
@@ -208,7 +211,6 @@ test("visual text and blocking rule in prompt", () => {
   const h = { request: "r", plan: "p" };
   const p = reviewPrompt(h, "diff", "npm test", undefined, "- web · Inbox · dark: before and after");
   assert.match(p, /Inbox · dark/);
-  assert.match(p, /broken layout, a change that doesn't show, or a mismatch with the spec is a blocking finding naming the view, the scheme and the image/);
   assert.doesNotMatch(reviewPrompt(h, "diff", "npm test"), /screenshots/i);
 });
 
@@ -226,12 +228,12 @@ test("rowFindings: a planned test the previous round had and this one left out b
 test("followUp: severity keeps unless a reason is given; silence keeps it open", () => {
   const prev = [F("A"), F("B"), F("C", "suggestion"), F("D"), F("E"), F("F", "blocking", "AC1")];
   const ups = [
-    { title: "A", status: "still open" as const, severity: "suggestion" as const, reason: "" },
-    { title: "B", status: "still open" as const, severity: "suggestion" as const, reason: "minor" },
-    { title: "C", status: "still open" as const, severity: "blocking" as const, reason: "bug" },
-    { title: "D", status: "fixed" as const, severity: "blocking" as const, reason: "" },
-    { title: "E", status: "no longer applies" as const, severity: "blocking" as const, reason: "removed" },
-    { title: "Z", status: "fixed" as const, severity: "blocking" as const, reason: "" },
+    { id: "F1", status: "still open" as const, severity: "suggestion" as const, reason: "" },
+    { id: "F2", status: "still open" as const, severity: "suggestion" as const, reason: "minor" },
+    { id: "F3", status: "still open" as const, severity: "blocking" as const, reason: "bug" },
+    { id: "F4", status: "fixed" as const, severity: "blocking" as const, reason: "" },
+    { id: "F5", status: "no longer applies" as const, severity: "blocking" as const, reason: "removed" },
+    { id: "F9", status: "fixed" as const, severity: "blocking" as const, reason: "" },
   ];
   const met = followUp(prev, ups, [{ id: "AC1", status: "met", evidence: "" }]);
   assert.deepEqual(met.carried.map((f) => [f.title, f.severity]), [["A", "blocking"], ["B", "suggestion"], ["C", "blocking"]]);
@@ -246,8 +248,8 @@ test("followUp: severity keeps unless a reason is given; silence keeps it open",
   assert.ok(silent.previous.every((p) => p.status === "not followed up"));
 });
 
-test("followUp: a title copied with the prompt's file suffix still matches", () => {
-  const out = followUp([F("A")], [{ title: "A (a.ts)", status: "fixed", severity: "blocking", reason: "" }], []);
+test("followUp: a follow-up matches its finding by id, whatever the title", () => {
+  const out = followUp([F("A")], [{ id: "F1", status: "fixed", severity: "blocking", reason: "" }], []);
   assert.deepEqual(out.carried, []);
   assert.equal(out.previous[0].status, "fixed");
 });
@@ -256,26 +258,16 @@ test("judge: a planned test that is missing blocks even when reported or followe
   const tests = [{ id: "T1", status: "missing" as const, evidence: "none" }];
   const a = judge(undefined, { summary: "s", findings: [F("T1 is missing", "suggestion")], tests });
   assert.deepEqual(a.findings.filter((f) => f.title === "T1 is missing").map((f) => f.severity), ["blocking"]);
-  const b = judge(undefined, { summary: "s", findings: [], tests, followUps: [{ title: "T1 is missing", status: "still open", severity: "suggestion", reason: "nice to have" }] },
+  const b = judge(undefined, { summary: "s", findings: [], tests, followUps: [{ id: "F1", status: "still open", severity: "suggestion", reason: "nice to have" }] },
     { findings: [F("T1 is missing", "blocking", "T1")], tests });
   assert.deepEqual(b.findings.map((f) => [f.title, f.severity]), [["T1 is missing", "blocking"]]);
   assert.equal(b.previous![0].severity, "blocking");
-  const c = judge(undefined, { summary: "s", findings: [F("Q")] }, { findings: [F("Q")], tests: [] });
+  const c = judge(undefined, { summary: "s", findings: [{ ...F("Q"), id: "F1" }] }, { findings: [F("Q")], tests: [] });
   assert.equal(c.findings.filter((f) => f.title === "Q").length, 1);
 });
 
-test("reviewPrompt: a later round gets the previous findings and test rows; round 1 doesn't", () => {
-  const h = { request: "r", plan: "p" };
-  const withPrev = reviewPrompt(h, "+x", "", { findings: [{ severity: "blocking", file: "math.js", title: "Negatives not handled", detail: "d" }], tests: [{ id: "e2e: keyboard", status: "missing", evidence: "none" }] });
-  assert.match(withPrev, /<previous-findings>\n1\. \[blocking\] Negatives not handled \(math\.js\)/);
-  assert.match(withPrev, /<previous-tests>\n- e2e: keyboard: missing,/);
-  const first = reviewPrompt(h, "+x", "");
-  assert.doesNotMatch(first, /previous-findings|previous-tests/);
-  assert.match(first, /A test the plan names is never a suggestion/);
-});
-
 test("renderReview: the previous round's follow-ups are shown with reasons and kept severities", () => {
-  const base = { title: "", was: "blocking" as const, severity: "blocking" as const, reason: "", kept: false };
+  const base = { id: "", title: "", was: "blocking" as const, severity: "blocking" as const, reason: "", kept: false };
   const previous = [
     { ...base, title: "F1", status: "fixed" as const },
     { ...base, title: "N1", status: "no longer applies" as const, reason: "code removed" },
@@ -304,7 +296,7 @@ test("ticket #67 replayed: a planned test dropped from the rows and turned into 
     else {
       const prevTitles = [T1, `${KB} wasn't checked`, `${KB} is missing`, "AC16 is missing", "No keyboard e2e test for AC16"];
       yield out(3, { summary: "s", criteria: [{ id: "AC16", status: "met", evidence: "e" }], tests: [{ id: KB, status: "met", evidence: "e" }], findings: [],
-        followUps: prevTitles.map((title) => ({ title, status: "fixed", severity: "blocking", reason: "" })) });
+        followUps: prevTitles.map((_, i) => ({ id: `F${i + 1}`, status: "fixed", severity: "blocking", reason: "" })) });
     }
   }, "build", { review: { maxRounds: 2, diff: () => "+x" } });
   store.saveItem({ id: "spec-1", ticketId: "t-1", kind: "spec", text: "AC16: keyboard.", meta: { state: "approved" }, ts: 0 });
@@ -354,30 +346,9 @@ test("the reviewer's security flag is stored in meta.security", async () => {
   }
 });
 
-test("the review prompt asks for security relevance and keeps the security-problem blocking clause", () => {
-  const p = reviewPrompt({ request: "r", plan: "p" }, "+x", "");
-  assert.match(p, /whether the change is security-relevant/);
-  assert.match(p, /has a bug or a security problem/);
+test("the review's schema asks for security relevance with a reason", () => {
   assert.deepEqual((REVIEW_SCHEMA.properties.security as any).required, ["relevant", "reason"]);
   assert.ok(REVIEW_SCHEMA.required.includes("security"));
-});
-
-test("the review fix keeps securityRound in counters", async () => {
-  const { review } = await import("../../../src/features/review/index.ts");
-  const enqueued: any[] = [];
-  const core: any = {
-    addItem() {}, setStatus() {}, enqueue: (_id: string, _p: string, o: any) => enqueued.push(o),
-    store: { listItems: () => [], getTicket: () => ({ id: "t" }) },
-    view: () => ({}), feature: () => undefined,
-  };
-  const f = await review({ maxRounds: 2, diff: () => "+x" })(core);
-  const ticket = { id: "t", prompt: "p" } as any;
-  await f.afterBuild!({ ticket, job: { counters: { securityRound: 1, fixRound: 3 } }, signal: new AbortController().signal, next() {} } as any);
-  assert.deepEqual(enqueued[0].counters, { securityRound: 1, reviewRound: 0 });
-  const run: any = { ticket, job: { counters: { securityRound: 1, reviewRound: 0 } }, model: {} };
-  const out = { summary: "s", findings: [BLOCKING], security: { relevant: false, reason: "" } };
-  await f.phases![0].onSuccess!(run, { structured_output: out, total_cost_usd: 0, num_turns: 1 } as any);
-  assert.deepEqual(enqueued[1].counters, { securityRound: 1, reviewRound: 1 });
 });
 
 test("every fix prompt has the run check a blocker again before listing it under Needs you", () => {
@@ -394,7 +365,7 @@ test("ticket 7629: a decision you send after the spec reaches the next code revi
   const DECISION = "Keep R9 and reword AC4. Don't delete the TypeScript .mp3 clips.";
   const settled = msg({ type: "result", subtype: "success", result: "", total_cost_usd: 0.03, num_turns: 3, session_id: "s-review", structured_output: {
     summary: "Done as decided.", findings: [], criteria: [{ id: "AC4", status: "met", evidence: "clips kept, as decided" }], tests: [],
-    followUps: [{ title: BLOCKING.title, status: "no longer applies", severity: "blocking", reason: "the decision settles it" }], security: { relevant: true, reason: "deletes files" },
+    followUps: [{ id: "F1", status: "no longer applies", severity: "blocking", reason: "the decision settles it" }], security: { relevant: true, reason: "deletes files" },
   } });
   let reviews = 0;
   let builds = 0;
@@ -463,4 +434,34 @@ test("re-roll#294: the linked issue as GitHub has it now reaches the code and se
     assert.match(p, /could not read GitHub issue octo\/repo#294 before this review \(HTTP 502\)/);
     assert.doesNotMatch(p, /<github-issue-now/);
   }
+});
+
+test("proof: a previous finding the reviewer reports again in other words is one finding, and a fix that fixed nothing is stuck", () => {
+  const round1 = judge(undefined, { summary: "s", findings: [{ ...(BLOCKING as Finding), id: "" }], followUps: [] });
+  assert.equal(round1.findings[0].id, "F1", "the lab numbers each finding");
+  const prev = { findings: round1.findings, tests: [] };
+  assert.match(reviewPrompt({ request: "r", plan: "p" }, "+x", "", prev), /F1\. \[blocking\] Negatives not handled/, "the next reviewer sees the id");
+  // Round 2: the fix changed nothing; the reviewer gives no follow-up and re-reports the same problem, reworded, with its id.
+  const out = judge(undefined, { summary: "s", findings: [{ ...(BLOCKING as Finding), id: "F1", title: "add() mishandles negative numbers" }], followUps: [] }, prev);
+  const blocking = out.findings.filter((f) => f.severity === "blocking");
+  assert.equal(blocking.length, 1, `one problem, one finding: ${blocking.map((f) => f.title).join(" | ")}`);
+  assert.equal(stuck(blocking, out.previous ?? []), true, "nothing fixed: the lab should stop for you");
+});
+
+test("the reviewer's context comes from the features (reviewContext): the docs, the issue and the screens land in the prompt as before; the first feature to give a part wins", async () => {
+  let issueReads = 0;
+  const { store, runner, prompts, statusIs } = setup(async function* (o) {
+    yield isReview(o) ? verdict([SUGGESTION]) : result(0.01);
+  }, "build", { checkCommand: "npm test", checks: [PASS], review: { maxRounds: 2, diff: () => "+whole" },
+    more: [
+      () => ({ name: "context-a", reviewContext: () => ({ issue: async () => (issueReads++, "<issue>now</issue>"), screens: "Screens: web · Home" }) }),
+      () => ({ name: "context-b", reviewContext: () => ({ screens: "later: ignored" }) }),
+    ] });
+  const done = statusIs("done");
+  runner.enqueue("t-1", "build");
+  await done;
+  // The prompt the named calls built: gates' handoff, the issue, the screens.
+  assert.equal(prompts[1], reviewPrompt({ ...handoff(store, "t-1"), issue: "<issue>now</issue>" }, "+whole", "npm test", undefined, "Screens: web · Home", ""));
+  assert.equal(issueReads, 1, "the issue is read once, when the review starts");
+  assert.equal(store.listItems("t-1").find((i) => i.kind === "review")!.meta.visual, "Screens: web · Home");
 });

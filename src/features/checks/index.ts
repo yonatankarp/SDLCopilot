@@ -1,3 +1,4 @@
+import { minutes, type Settings, whole } from "../../core/settings.ts";
 import type { FeatureFactory, StepContext } from "../../core/feature.ts";
 import { found, HttpError } from "../../core/http.ts";
 import { status } from "../../core/statuses.ts";
@@ -6,11 +7,13 @@ import { fenced, when } from "../../core/markdown.ts";
 import { fixPrompt } from "./prompts.ts";
 import { ciPlanOutput, ciStepLines, parseCiOnly } from "./ci.ts";
 import { execFileSync } from "node:child_process";
+import { gitAsync } from "../../core/git.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { agentSandbox, blockedHosts, buildToolEnv, cantStart, commitPaths, gradleShared, ticketHome, type RunCheck } from "./sandbox.ts";
-import { changesTest, TEST_PATTERNS } from "./tests.ts";
+import { blockedHosts, buildToolEnv, cantStart, gradleShared, ticketHome, type RunCheck } from "./sandbox.ts";
+import { agentSandbox, commitPaths } from "../../core/sandbox.ts";
+import { changesTest, TEST_PATTERNS, testPatternsOf } from "./tests.ts";
 
 export interface CheckSettings {
   runCheck: RunCheck;
@@ -33,11 +36,22 @@ export interface CheckSettings {
   mergeBase?: (t: Ticket) => Promise<"merged" | "current" | "conflict">;
 }
 
+/** The checks' settings (the composition root lists them; the core checks them and fills in the defaults). */
+export const CHECK_SETTINGS: Settings = {
+  VERIFY_ALLOWED_DOMAINS: { meaning: "Comma-separated hosts checks and the agent's sandboxed Bash may reach (default none)" },
+  CHECK_TIMEOUT_MIN: { meaning: "Minutes per check run (default 15)", default: "15", check: minutes },
+  MAX_FIX_ROUNDS: { meaning: "Fix runs after failing checks (default 3)", default: "3", check: whole(0) },
+  TEST_PATTERNS: { meaning: "Comma-separated regular expressions for test files (default built in)", check: (v) => void testPatternsOf(v) },
+};
+
 /**
  * Step 03: runs the agreed checks after a successful build run. Pass: on to the next step (the review). Fail: the
  * agent gets the output and another run to fix it, until maxFixRounds; then the ticket waits for you. The command
  * is the ticket's `checkCommand` field (the plan's, as you approved it). None: nothing to run.
  */
+/** The checks' counts on a job: fix rounds in this chain, and whether the base branch was merged in once. */
+type CheckCounts = { fixRound: number; baseMerged: number };
+
 export const checks = (s: CheckSettings): FeatureFactory => (core) => {
   // Options are read where used (never copied here): the caller may pass getters, so a changed setting applies next time.
   const { runCheck, lastRoundModel, agentSandbox: box, platform = process.platform } = s;
@@ -48,15 +62,16 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
   /** retried: your "Retry checks" click, which buys one fix round past maxFixRounds (the agent hasn't seen this output). */
   async function verify({ ticket, job, signal, next }: StepContext, retried = false): Promise<void> {
     // An item-by-item build (tasks) checks one item at a time, then the full command; otherwise the plan's, as you approved it.
-    const scoped = core.feature<{ checkFor: (t: Ticket) => { command: string; label: string } | null }>("tasks")?.checkFor(ticket);
+    const scoped = core.feature("tasks")?.checkFor(ticket);
     const command = scoped ? scoped.command : core.view(ticket).checkCommand; // agreed with the plan (gates); none: nothing to run
     if (typeof command !== "string" || !command) return next();
-    const fixRound = job.counters.fixRound ?? 0;
+    const counts = core.counters<CheckCounts>(job);
+    const fixRound = counts.fixRound ?? 0;
     setStatus(ticket.id, "checking");
     const r = await runCheck(command, ticket.worktree, ticket.repo, signal);
     if (signal.aborted) return void setStatus(ticket.id, "cancelled");
     const passed = r.exitCode === 0 && !r.timedOut;
-    const tree = treeOf(ticket.worktree);
+    const tree = await treeOf(ticket.worktree);
     const last = core.store.listItems(ticket.id).findLast((i) => i.kind === "check");
     const meta = { command, passed, exitCode: r.exitCode, timedOut: r.timedOut, durationMs: r.durationMs, fixRound, tree, scope: scoped?.label ?? null };
     addItem(ticket.id, { kind: "check", text: r.output.slice(-16_000), meta });
@@ -79,11 +94,11 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
     // after your message (round 0) or retry: you may have fixed the environment, and the agent should see the new output.
     if (fixRound > 0 && !retried && tree && last && !last.meta.passed && last.meta.tree === tree) {
       // The fix may be on the base branch already (a test fixed there): merge it in and check once more, once per chain.
-      const merged = s.mergeBase && !job.counters.baseMerged ? await s.mergeBase(ticket).catch(() => "conflict" as const) : "current";
+      const merged = s.mergeBase && !counts.baseMerged ? await s.mergeBase(ticket).catch(() => "conflict" as const) : "current";
       if (signal.aborted) return void setStatus(ticket.id, "cancelled");
       if (merged === "merged") {
         addItem(ticket.id, { kind: "auto", text: "No file changed since the last failing check. The base branch has newer commits, so the lab merged them into the branch and runs the checks again.", meta: { baseMerged: true } });
-        return verify({ ticket, job: { ...job, counters: { ...job.counters, baseMerged: 1 } }, signal, next }, retried);
+        return verify({ ticket, job: { ...job, counters: core.withCounters(job, { ...counts, baseMerged: 1 }) }, signal, next }, retried);
       }
       const why = merged === "conflict" ? " Merging the base branch's newer commits conflicted, so the lab undid it." : "";
       addItem(ticket.id, { kind: "error", text: `No file changed since the last failing check, so another fix round would fail the same way.${why} The cause is likely outside the code: dependencies, the environment or the check command. Fix that, then send a message to try again.`, meta: {} });
@@ -91,7 +106,7 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
     }
     const round = fixRound + 1;
     enqueue(ticket.id, fixPrompt(command, r), {
-      resume: true, fix: true, label: `fix after checks, round ${round}`, counters: { ...job.counters, fixRound: round }, ...(round >= maxFixRounds() && lastRoundModel && { modelOf: lastRoundModel }),
+      resume: true, fix: true, label: `fix after checks, round ${round}`, counters: core.withCounters(job, { ...counts, fixRound: round }), ...(round >= maxFixRounds() && lastRoundModel && { modelOf: lastRoundModel }),
     });
   }
 
@@ -111,7 +126,7 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
         const ac = new AbortController();
         retries.set(id, ac);
         // Past the last fix round: a failure gets one extra fix round, whose own failure then stops (fixRound > max).
-        const ctx = { ticket, job: { ticketId: id, prompt: "", counters: { fixRound: maxFixRounds() } }, signal: ac.signal };
+        const ctx = { ticket, job: { ticketId: id, prompt: "", counters: core.withCounters({ counters: {} }, { fixRound: maxFixRounds() }) }, signal: ac.signal };
         void verify({ ...ctx, next: () => core.continueAfter("checks", ctx) }, true)
           .catch((e) => {
             if (ac.signal.aborted) return; // cancelled: the cancel already ended the ticket
@@ -123,8 +138,8 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
       },
     }],
     statuses: {
-      checking: status("Running", "Running checks", "active", { cancellable: true, afterRestart: "interrupted" }),
-      checks_failed: status("Needs you", "Checks failed", "danger", { cancellable: true, resting: true, followUp: true, recorded: true }),
+      checking: status("Running", "Running checks", "active", { cancellable: true, afterRestart: "interrupted", background: true, activity: "checks" }),
+      checks_failed: status("Needs you", "Checks failed", "danger", { cancellable: true, resting: true, followUp: true, recorded: true, stopped: true }),
     },
     summary: (t) => {
       if (t.status === "checking") return { phase: "Running checks" };
@@ -182,11 +197,11 @@ const madeHome = (home: string) => {
   return home;
 };
 
-export function treeOf(worktree: string): string | undefined {
+export async function treeOf(worktree: string): Promise<string | undefined> {
   const index = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "lab-tree-")), "index");
   try {
-    const git = (...args: string[]) => execFileSync("git", args, { cwd: worktree, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, GIT_INDEX_FILE: index } }).trim();
-    const real = path.resolve(worktree, execFileSync("git", ["rev-parse", "--git-path", "index"], { cwd: worktree, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim());
+    const git = async (...args: string[]) => (await gitAsync(worktree, args, { env: { ...process.env, GIT_INDEX_FILE: index } })).trim();
+    const real = path.resolve(worktree, (await gitAsync(worktree, ["rev-parse", "--git-path", "index"])).trim());
     if (fs.existsSync(real)) {
       fs.copyFileSync(real, index); // a head start: git rehashes only what changed
       // Keep the real index's time (rounded down to the second, never later): git rehashes an entry whose cached time is at
@@ -196,8 +211,8 @@ export function treeOf(worktree: string): string | undefined {
       const { atimeMs, mtimeMs } = fs.statSync(real);
       fs.utimesSync(index, Math.floor(atimeMs / 1000), Math.floor(mtimeMs / 1000));
     }
-    git("add", "-A");
-    return git("write-tree");
+    await git("add", "-A");
+    return await git("write-tree");
   } catch {
     return undefined;
   } finally {

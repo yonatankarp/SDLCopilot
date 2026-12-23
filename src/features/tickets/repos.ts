@@ -4,8 +4,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { gitAsync, parseGitHub } from "../../core/git.ts";
+import { gitAsync, gitEnv, parseGitHub } from "../../core/git.ts";
 import { isInside } from "../../core/permissions.ts";
+import type { Settings } from "../../core/settings.ts";
+import { assertGitRepo } from "../../core/worktree.ts";
 
 /**
  * Which repositories tickets can work on: git repos found under the folders you name (REPO_ROOTS), GitHub repos
@@ -25,6 +27,24 @@ export interface Repo {
 
 const SKIP = new Set(["node_modules", "build", "dist", "target", "vendor", "out"]);
 const MAX_REPOS = 500;
+
+/** The repos' settings: where the repos you can pick come from. */
+export const REPO_SETTINGS: Settings = {
+  REPO_ROOTS: { meaning: "Comma-separated folders searched for git repos you can pick (default ~/Projects)" },
+  TARGET_REPO: { meaning: "One more repo to offer, preselected in the form", check: (v) => void targetRepoOf(v) },
+};
+
+/** TARGET_REPO as a real git repo's path; null when not set. Throws a message naming it. */
+export function targetRepoOf(value: string | undefined): string | null {
+  if (!value) return null;
+  try {
+    const dir = fs.realpathSync(value);
+    assertGitRepo(dir);
+    return dir;
+  } catch (e) {
+    throw new Error(`TARGET_REPO: ${(e as NodeJS.ErrnoException).code === "ENOENT" ? `there is no folder ${value}` : (e as Error).message}`);
+  }
+}
 
 /** "~/Projects,/work" → absolute paths of the folders that exist. */
 export function repoRoots(value: string | undefined): string[] {
@@ -103,14 +123,14 @@ export async function cloneGitHub(input: string, s: RepoSettings): Promise<strin
   fs.mkdirSync(path.dirname(dir), { recursive: true });
   const slug = `${gh.owner}/${gh.name}`;
   try {
-    await run("gh", ["repo", "clone", slug, dir], { timeout: 10 * 60_000 });
+    await run("gh", ["repo", "clone", slug, dir], { timeout: 10 * 60_000, env: gitEnv() }); // gh runs git: no prompt there either
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") {
       fs.rmSync(dir, { recursive: true, force: true });
       throw new Error(`Could not clone ${slug}: ${String((e as { stderr?: string }).stderr || (e as Error).message).trim()}`);
     }
     try {
-      await run("git", ["clone", `https://github.com/${slug}.git`, dir], { timeout: 10 * 60_000 });
+      await run("git", ["clone", `https://github.com/${slug}.git`, dir], { timeout: 10 * 60_000, env: gitEnv() });
     } catch (e2) {
       fs.rmSync(dir, { recursive: true, force: true });
       throw new Error(`Could not clone ${slug}: ${String((e2 as { stderr?: string }).stderr || (e2 as Error).message).trim()}`);
@@ -133,24 +153,17 @@ export function baseRef(repo: string, s: RepoSettings): string {
  * started from (not whatever your checkout has open now; another branch would show main's new commits as the
  * ticket's). That branch gone, or none known: HEAD, as before.
  */
-export function ticketBaseRef(repo: string, s: RepoSettings, baseBranch: string | null): string {
+export async function ticketBaseRef(repo: string, s: RepoSettings, baseBranch: string | null): Promise<string> {
   const ref = baseRef(repo, s);
   if (!baseBranch) return ref;
   // A local branch first, as a bare name: baseCommit asks for its @{upstream}, which a refs/heads/ path doesn't resolve.
   // Then GitHub's copy: a clone has no local branches, and a branch you chose may only be on GitHub.
-  if (ref === "HEAD" && hasRef(repo, `refs/heads/${baseBranch}`)) return baseBranch;
+  if (ref === "HEAD" && (await hasRef(repo, `refs/heads/${baseBranch}`))) return baseBranch;
   const remote = `refs/remotes/origin/${baseBranch}`;
-  return hasRef(repo, remote) ? remote : ref;
+  return (await hasRef(repo, remote)) ? remote : ref;
 }
 
-const hasRef = (repo: string, ref: string) => {
-  try {
-    execFileSync("git", ["rev-parse", "--verify", "--quiet", ref], { cwd: repo, stdio: "ignore" });
-    return true;
-  } catch {
-    return false;
-  }
-};
+const hasRef = (repo: string, ref: string) => gitAsync(repo, ["rev-parse", "--verify", "--quiet", ref]).then(() => true, () => false);
 
 /**
  * Where a new ticket starts, and a line saying so for the ticket. The branch you chose: it must exist, locally or
@@ -161,15 +174,19 @@ const hasRef = (repo: string, ref: string) => {
 export async function startRef(repo: string, s: RepoSettings, branch?: string): Promise<{ ref: string; branch: string | null; note: string }> {
   const ref = baseRef(repo, s);
   if (!branch) {
+    if (ref !== "HEAD") {
+      const open = branchOf(repo, ref);
+      return { ref, branch: open, note: `Started from ${open ?? ref} on GitHub, fetched just now.` };
+    }
+    const hasOrigin = await gitOk(repo, "remote", "get-url", "origin"); // first: the server answers between it and resolveRepo's sync git
     const open = branchOf(repo, ref);
-    if (ref !== "HEAD") return { ref, branch: open, note: `Started from ${open ?? ref} on GitHub, fetched just now.` };
     const fallback = { ref, branch: open, note: `Started from your checkout${open ? `'s branch ${open}` : " (no branch checked out)"}: it has no origin to start from.` };
-    if (!gitOk(repo, "remote", "get-url", "origin")) return fallback;
+    if (!hasOrigin) return fallback;
     await gitAsync(repo, ["fetch", "--quiet", "origin"], { timeout: 5 * 60_000 }).catch(() => {}); // offline: the last fetched copy will do
-    if (!hasRef(repo, "refs/remotes/origin/HEAD")) gitOk(repo, "remote", "set-head", "origin", "--auto"); // a remote added by hand has no HEAD yet
+    await setHead(repo);
     const main = branchOf(repo, "refs/remotes/origin/HEAD");
     if (!main) return fallback;
-    const behind = open === main && Number(gitOut(repo, "rev-list", "--count", "HEAD..@{upstream}") ?? 0) > 0;
+    const behind = open === main && Number((await gitOut(repo, "rev-list", "--count", "HEAD..@{upstream}")) ?? 0) > 0;
     if (open === main && !behind) return { ref, branch: open, note: `Started from your checkout's branch ${main}, up to date with origin.` };
     const why = open === main ? `your checkout's ${main} is behind origin` : open ? `your checkout is on ${open}` : "your checkout has no branch open";
     return { ref: `refs/remotes/origin/${main}`, branch: main, note: `Started from origin/${main}, fetched just now: ${why}. To start from another branch, move the ticket while its spec or plan waits for you.` };
@@ -179,23 +196,22 @@ export async function startRef(repo: string, s: RepoSettings, branch?: string): 
   } catch {
     throw new Error(`"${branch}" is not a branch name`);
   }
-  const found = [...(ref === "HEAD" ? [`refs/heads/${branch}`] : []), `refs/remotes/origin/${branch}`].find((r) => hasRef(repo, r));
+  let found: string | undefined;
+  for (const r of [...(ref === "HEAD" ? [`refs/heads/${branch}`] : []), `refs/remotes/origin/${branch}`]) if (!found && (await hasRef(repo, r))) found = r;
   if (!found) throw new Error(`There is no branch "${branch}" in ${repo}${ref === "HEAD" ? " or its origin" : " on GitHub"}`);
   return { ref: found, branch, note: `Started from ${branch}, the branch you chose.` };
 }
 
-const gitOut = (repo: string, ...args: string[]): string | null => {
-  try {
-    return execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: "pipe", timeout: 5 * 60_000 }).trim();
-  } catch {
-    return null;
-  }
-};
-const gitOk = (repo: string, ...args: string[]) => gitOut(repo, ...args) !== null;
+const gitOut = (repo: string, ...args: string[]): Promise<string | null> => gitAsync(repo, args, { timeout: 5 * 60_000 }).then((o) => o.trim(), () => null);
+const gitOk = async (repo: string, ...args: string[]) => (await gitOut(repo, ...args)) !== null;
+/** origin/HEAD as GitHub has it now: git sets it once, at the clone, so a renamed default branch (main to trunk) is missed. */
+const setHead = (repo: string) => gitOut(repo, "remote", "set-head", "origin", "--auto"); // offline: the one we have will do
 
 /** Brings a clone up to date with GitHub before a ticket branches from it. Local repos: startRef fetches when it needs to. */
 export async function fetchClone(repo: string, s: RepoSettings): Promise<void> {
-  if (baseRef(repo, s) !== "HEAD") await gitAsync(repo, ["fetch", "--quiet", "origin"], { timeout: 5 * 60_000 });
+  if (baseRef(repo, s) === "HEAD") return;
+  await gitAsync(repo, ["fetch", "--quiet", "origin"], { timeout: 5 * 60_000 });
+  await setHead(repo);
 }
 
 /** The branch name behind `ref` at ticket creation: HEAD's branch (null if detached), or a clone's default branch. */

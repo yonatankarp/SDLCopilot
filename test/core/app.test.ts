@@ -10,133 +10,6 @@ import { execFileSync } from "node:child_process";
 import { assertNotInWorktree, defaultDataDir, startServer } from "../../src/app.ts";
 import type { QueryFn } from "../../src/core/runner.ts";
 
-test("defaultDataDir is ~/.sdlcopilot", () => {
-  assert.equal(defaultDataDir("/h"), path.join("/h", ".sdlcopilot"));
-  assert.equal(defaultDataDir(), path.join(os.homedir(), ".sdlcopilot"));
-});
-
-test("first start prints the token link, a restart names SDLCopilot and keeps the token", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sdlcopilot-app-"));
-  const env = { DATA_DIR: path.join(dir, "data"), REPO_ROOTS: path.join(dir, "repos"), PORT: "0", PR_POLL_MIN: "60" };
-  fs.mkdirSync(env.REPO_ROOTS);
-  const deps = {
-    env,
-    query: (() => (async function* () {})()) as unknown as QueryFn,
-    gh: async () => "",
-    runCheck: async () => ({ exitCode: 0, output: "", timedOut: false, durationMs: 0 }),
-  };
-  const lines: string[] = [];
-  const log = console.log;
-  console.log = (...a: unknown[]) => void lines.push(a.join(" "));
-  try {
-    const first = await startServer(deps);
-    assert.equal(typeof first.token, "string");
-    assert.ok(lines.includes("SDLCopilot: open this link once, your browser keeps the token:"));
-    assert.ok(lines.some((l) => l.includes(`#token=${first.token}`)));
-    first.server.close();
-    first.server.closeAllConnections();
-
-    lines.length = 0;
-    // A real port: the server only answers requests addressed to its own port.
-    const free = net.createServer().listen(0, "127.0.0.1");
-    await once(free, "listening");
-    env.PORT = String((free.address() as net.AddressInfo).port);
-    await new Promise((done) => free.close(done));
-    const second = await startServer(deps);
-    try {
-      assert.equal(second.token, undefined);
-      assert.ok(lines.some((l) => l.startsWith("SDLCopilot on http://localhost:") && l.includes("npm run link")));
-      assert.ok(!lines.some((l) => /agentic|SDLC lab/i.test(l)));
-      // npm run link while it runs: the new key works at once, the old one doesn't, and a 401 says what to run.
-      const call = (token: string) => fetch(`http://127.0.0.1:${second.port}/api/tickets`, { headers: { "X-SDLCopilot-Token": token } });
-      assert.equal((await call(first.token!)).status, 200);
-      const fresh = newToken(path.join(env.DATA_DIR, "token-hash")).token;
-      assert.equal((await call(fresh)).status, 200);
-      const old = await call(first.token!);
-      assert.equal(old.status, 401);
-      assert.match((await old.json()).error, /npm run link/);
-    } finally {
-      second.server.close();
-      second.server.closeAllConnections();
-    }
-  } finally {
-    console.log = log;
-  }
-});
-
-test("a second start on a busy port says the lab is already running, before it opens the database", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sdlcopilot-app-"));
-  const busy = net.createServer().listen(0, "127.0.0.1");
-  await once(busy, "listening");
-  const env = { DATA_DIR: path.join(dir, "data"), REPO_ROOTS: dir, PORT: String((busy.address() as net.AddressInfo).port) };
-  try {
-    await assert.rejects(startServer({ env, query: (() => {}) as unknown as QueryFn, gh: async () => "" }), /already running on http:\/\/localhost:\d+/);
-    assert.equal(fs.existsSync(path.join(env.DATA_DIR, "lab.db")), false, "the running lab's tickets are left alone");
-  } finally {
-    busy.close();
-  }
-});
-
-test("the server refuses to run from a ticket's worktree, and runs from anywhere else", () => {
-  const data = fs.mkdtempSync(path.join(os.tmpdir(), "lab-data-"));
-  const worktrees = path.join(data, "worktrees");
-  fs.mkdirSync(path.join(worktrees, "t-1"), { recursive: true });
-  assert.throws(() => assertNotInWorktree(path.join(worktrees, "t-1"), worktrees), /running from a ticket's worktree/);
-  assert.doesNotThrow(() => assertNotInWorktree(data, worktrees));
-  assert.doesNotThrow(() => assertNotInWorktree(path.dirname(import.meta.dirname), worktrees), "this checkout");
-});
-
-test("settings saved in the app override the environment's, DATA_DIR excepted, and apply on the next start", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sdlcopilot-app-"));
-  const env = { DATA_DIR: path.join(dir, "data"), REPO_ROOTS: dir, PORT: "0", PR_POLL_MIN: "60", MAX_PARALLEL: "2" };
-  const file = path.join(env.DATA_DIR, "settings.json");
-  fs.mkdirSync(env.DATA_DIR);
-  const deps = { env, query: (() => (async function* () {})()) as unknown as QueryFn, gh: async () => "", runCheck: async () => ({ exitCode: 0, output: "", timedOut: false, durationMs: 0 }) };
-  const log = console.log;
-  console.log = () => {};
-  try {
-    // A broken file stops the start before the port is taken, and says which file to fix.
-    fs.writeFileSync(file, "{ not json");
-    await assert.rejects(startServer(deps), (e: Error) => e.message.startsWith(`${file}: `) && /Fix or delete it/.test(e.message));
-
-    fs.writeFileSync(file, JSON.stringify({ MAX_PARALLEL: "5", DATA_DIR: "/elsewhere" }));
-    // A real port: the server only answers requests addressed to its own port.
-    const free = net.createServer().listen(0, "127.0.0.1");
-    await once(free, "listening");
-    env.PORT = String((free.address() as net.AddressInfo).port);
-    await new Promise((done) => free.close(done));
-    const lab = await startServer(deps);
-    try {
-      const base = `http://127.0.0.1:${lab.port}/api/settings`;
-      const headers = { "X-SDLCopilot-Token": lab.token!, "Content-Type": "application/json" };
-      const get = async () => (await (await fetch(base, { headers })).json().then((b) => (b.error ? assert.fail(b.error) : b))) as { file: string; settings: { name: string; env: string | null; saved: string | null; effective: string | null; source: string; restart: boolean }[] };
-      const one = (all: Awaited<ReturnType<typeof get>>, name: string) => all.settings.find((s) => s.name === name)!;
-      const first = await get();
-      assert.equal(first.file, file);
-      assert.deepEqual(one(first, "MAX_PARALLEL"), { ...one(first, "MAX_PARALLEL"), env: "2", saved: "5", effective: "5", source: "saved", restart: false });
-      assert.equal(first.settings.some((s) => s.name === "DATA_DIR"), false);
-      assert.ok(one(first, "TIER_BUILD"), "each phase's TIER_ setting is offered");
-
-      const post = (body: unknown) => fetch(base, { method: "POST", headers, body: JSON.stringify(body) });
-      const saved = await (await post({ name: "VERIFY_ALLOWED_DOMAINS", value: " registry.npmjs.org " })).json();
-      assert.deepEqual(one(saved, "VERIFY_ALLOWED_DOMAINS"), { ...one(saved, "VERIFY_ALLOWED_DOMAINS"), saved: "registry.npmjs.org", effective: "registry.npmjs.org", source: "saved", restart: false });
-      assert.deepEqual(lab.allowedDomains(), ["registry.npmjs.org"], "live, no restart");
-      const reset = await (await post({ name: "MAX_PARALLEL", value: null })).json();
-      assert.deepEqual(one(reset, "MAX_PARALLEL"), { ...one(reset, "MAX_PARALLEL"), saved: null, effective: "2", source: "env", restart: false });
-      assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { DATA_DIR: "/elsewhere", VERIFY_ALLOWED_DOMAINS: "registry.npmjs.org" });
-
-      assert.equal((await post({ name: "DATA_DIR", value: "/x" })).status, 400);
-      assert.equal((await post({ name: "MAX_PARALLEL", value: 4 })).status, 400);
-      assert.equal((await fetch(base, { method: "POST", headers: { ...headers, "X-SDLCopilot-Token": "wrong" }, body: "{}" })).status, 401);
-    } finally {
-      lab.server.close();
-      lab.server.closeAllConnections();
-    }
-  } finally {
-    console.log = log;
-  }
-});
-
 // Starts the server on a free port with fakes; the helpers below share it.
 async function boot(env: Record<string, string>, flags?: string[], opts: { dataDir?: string } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sdlcopilot-app-"));
@@ -168,6 +41,109 @@ const freePort = async () => {
   await new Promise((done) => free.close(done));
   return port;
 };
+
+test("defaultDataDir is ~/.sdlcopilot", () => {
+  assert.equal(defaultDataDir("/h"), path.join("/h", ".sdlcopilot"));
+  assert.equal(defaultDataDir(), path.join(os.homedir(), ".sdlcopilot"));
+});
+
+test("first start prints the token link, a restart names SDLCopilot and keeps the token", async () => {
+  const { e, deps } = await boot({});
+  const lines: string[] = [];
+  const log = console.log;
+  console.log = (...a: unknown[]) => void lines.push(a.join(" "));
+  try {
+    const first = await startServer(deps);
+    assert.equal(typeof first.token, "string");
+    assert.ok(lines.includes("SDLCopilot: open this link once, your browser keeps the token:"));
+    assert.ok(lines.some((l) => l.includes(`#token=${first.token}`)));
+    down(first);
+
+    lines.length = 0;
+    e.PORT = await freePort();
+    const second = await startServer(deps);
+    try {
+      assert.equal(second.token, undefined);
+      assert.ok(lines.some((l) => l.startsWith("SDLCopilot on http://localhost:") && l.includes("npm run link")));
+      assert.ok(!lines.some((l) => /agentic|SDLC lab/i.test(l)));
+      // npm run link while it runs: the new key works at once, the old one doesn't, and a 401 says what to run.
+      const call = (token: string) => fetch(`http://127.0.0.1:${second.port}/api/tickets`, { headers: { "X-SDLCopilot-Token": token } });
+      assert.equal((await call(first.token!)).status, 200);
+      const fresh = newToken(path.join(e.DATA_DIR, "token-hash")).token;
+      assert.equal((await call(fresh)).status, 200);
+      const old = await call(first.token!);
+      assert.equal(old.status, 401);
+      assert.match((await old.json()).error, /npm run link/);
+    } finally { down(second); }
+  } finally {
+    console.log = log;
+  }
+});
+
+test("a second start on a busy port says the lab is already running, before it opens the database", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sdlcopilot-app-"));
+  const busy = net.createServer().listen(0, "127.0.0.1");
+  await once(busy, "listening");
+  const env = { DATA_DIR: path.join(dir, "data"), REPO_ROOTS: dir, PORT: String((busy.address() as net.AddressInfo).port) };
+  try {
+    await assert.rejects(startServer({ env, query: (() => {}) as unknown as QueryFn, gh: async () => "" }), /already running on http:\/\/localhost:\d+/);
+    assert.equal(fs.existsSync(path.join(env.DATA_DIR, "lab.db")), false, "the running lab's tickets are left alone");
+  } finally {
+    busy.close();
+  }
+});
+
+test("the server refuses to run from a ticket's worktree, and runs from anywhere else", () => {
+  const data = fs.mkdtempSync(path.join(os.tmpdir(), "lab-data-"));
+  const worktrees = path.join(data, "worktrees");
+  fs.mkdirSync(path.join(worktrees, "t-1"), { recursive: true });
+  assert.throws(() => assertNotInWorktree(path.join(worktrees, "t-1"), worktrees), /running from a ticket's worktree/);
+  assert.doesNotThrow(() => assertNotInWorktree(data, worktrees));
+  assert.doesNotThrow(() => assertNotInWorktree(path.dirname(import.meta.dirname), worktrees), "this checkout");
+});
+
+test("settings saved in the app override the environment's, DATA_DIR excepted, and apply at once", async () => {
+  const { e, deps, file } = await boot({ MAX_PARALLEL: "2" });
+  fs.mkdirSync(e.DATA_DIR);
+  await quietly(async () => {
+    // A broken file stops the start before the port is taken, and says which file to fix.
+    fs.writeFileSync(file, "{ not json");
+    await assert.rejects(startServer(deps), (err: Error) => err.message.startsWith(`${file}: `) && /Fix or delete it/.test(err.message));
+
+    fs.writeFileSync(file, JSON.stringify({ MAX_PARALLEL: "5", DATA_DIR: "/elsewhere" }));
+    e.PORT = await freePort();
+    const lab = await startServer(deps);
+    try {
+      const a = api(lab);
+      const one = async (name: string) => (await a.rows()).find((s) => s.name === name)!;
+      assert.equal((await a.get("/api/settings")).file, file);
+      assert.deepEqual(await one("MAX_PARALLEL"), { ...(await one("MAX_PARALLEL")), env: "2", saved: "5", effective: "5", source: "saved", restart: false });
+      assert.equal(await one("DATA_DIR"), undefined);
+      assert.ok(await one("TIER_BUILD"), "each phase's TIER_ setting is offered");
+
+      assert.equal((await a.post("VERIFY_ALLOWED_DOMAINS", " registry.npmjs.org ")).status, 200);
+      assert.deepEqual(await one("VERIFY_ALLOWED_DOMAINS"), { ...(await one("VERIFY_ALLOWED_DOMAINS")), saved: "registry.npmjs.org", effective: "registry.npmjs.org", source: "saved", restart: false });
+      assert.deepEqual(lab.allowedDomains(), ["registry.npmjs.org"], "live, no restart");
+      assert.equal((await a.post("MAX_PARALLEL", null)).status, 200);
+      assert.deepEqual(await one("MAX_PARALLEL"), { ...(await one("MAX_PARALLEL")), saved: null, effective: "2", source: "env", restart: false });
+      assert.deepEqual(JSON.parse(fs.readFileSync(file, "utf8")), { DATA_DIR: "/elsewhere", VERIFY_ALLOWED_DOMAINS: "registry.npmjs.org" });
+
+      assert.equal((await a.post("DATA_DIR", "/x")).status, 400);
+      assert.equal((await a.post("MAX_PARALLEL", 4 as never)).status, 400, "a value that isn't a string");
+      assert.equal((await api(lab, "wrong").post("MAX_PARALLEL", "3")).status, 401);
+    } finally { down(lab); }
+  });
+});
+
+test("the server installs the item-by-item build (tasks), so a plan of three or more items is built item by item", async () => {
+  const { deps } = await boot({});
+  const lab = await quietly(() => startServer(deps));
+  try {
+    assert.ok(lab.lab.core.feature("tasks"), "tasks is installed");
+  } finally {
+    down(lab);
+  }
+});
 
 test("proof: the data folder is private to you (0700): it holds lab.db, the token hash and every worktree", { skip: process.platform === "win32" && "Windows has no POSIX modes" }, async () => {
   const { deps, e } = await boot({});
@@ -213,6 +189,21 @@ test("a flag beats the environment, a saved value beats the flag at once, and re
   });
 });
 
+test("a saved setting longer than 4000 characters is refused with 400 and nothing is saved", async () => {
+  const { e, deps, file } = await boot({});
+  e.PORT = await freePort();
+  await quietly(async () => {
+    const lab = await startServer(deps);
+    try {
+      const res = await api(lab).post("VERIFY_ALLOWED_DOMAINS", "a".repeat(4001));
+      assert.equal(res.status, 400);
+      assert.match(((await res.json()) as { error: string }).error, /at most 4000 characters/);
+      assert.equal(fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")).VERIFY_ALLOWED_DOMAINS : undefined, undefined);
+      assert.equal((await api(lab).post("VERIFY_ALLOWED_DOMAINS", "a".repeat(4000))).status, 200, "4000 is still allowed");
+    } finally { down(lab); }
+  });
+});
+
 test("invalid values are refused, on save and at start", async () => {
   const { e, deps, file } = await boot({});
   e.PORT = await freePort();
@@ -233,7 +224,7 @@ test("invalid values are refused, on save and at start", async () => {
       }
     } finally { down(lab); }
   });
-  const reject = async (env: Record<string, string>, flags: string[]) => (await boot(env, flags)).deps && quietly(async () => { const b = await boot(env, flags); return startServer(b.deps).then(() => null, (err: Error) => err.message); });
+  const reject = async (env: Record<string, string>, flags: string[]) => quietly(async () => startServer((await boot(env, flags)).deps).then(() => null, (err: Error) => err.message));
   const viaEnv = await reject({ MAX_PARALLEL: "0" }, []);
   assert.match(viaEnv!, /MAX_PARALLEL must be a whole number of 1 or more/);
   assert.equal(await reject({}, ["--max-parallel=0"]), viaEnv, "a flag gives the environment's message");

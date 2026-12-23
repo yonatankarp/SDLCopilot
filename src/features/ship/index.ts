@@ -9,7 +9,7 @@ import { createShipper, decidedSection, fileStats, type MergeMethod, prState, sh
 export interface ShipSettings {
   gh: Gh;
   /** The ticket's change without the audit trail: what ships, and the diff view. */
-  diff: (t: Ticket) => string;
+  diff: (t: Ticket) => string | Promise<string>;
   /** How often to look at open PRs (minutes). 0: never (tests). */
   pollMin: number;
   /** Agent runs the lab starts for an open PR since your last message (09c). */
@@ -59,14 +59,14 @@ export const shipping = (s: ShipSettings): FeatureFactory => (core) => {
     name: "ship",
     statuses: {
       done: { column: "Needs you", label: "Ready to merge", step: "ship", shippable: true },
-      shipping: status("Running", "Shipping", "active", { step: "ship", afterRestart: "ship_failed" }), // the work is done: Retry ships it, no agent run needed
-      ship_failed: status("Needs you", "Ship failed", "danger", { step: "ship", cancellable: true, resting: true, followUp: true, shippable: true }),
-      pr_open: status("In review", "PR open", "success", { step: "ship", followUp: true }), // a follow-up's commits go to the same PR
+      shipping: status("Running", "Shipping", "active", { step: "ship", afterRestart: "ship_failed", workDone: true }), // the work is done: Retry ships it, no agent run needed
+      ship_failed: status("Needs you", "Ship failed", "danger", { step: "ship", cancellable: true, resting: true, followUp: true, shippable: true, workDone: true }),
+      pr_open: status("In review", "PR open", "success", { step: "ship", followUp: true, workDone: true, activity: "pr open" }), // a follow-up's commits go to the same PR
       // The lab stopped looking after the PR (09c): CI fails on a commit it already tried, a merge failed, the run cap.
-      pr_needs_you: status("Needs you", "PR needs you", "danger", { step: "ship", followUp: true }),
-      pr_held: status("Needs you", "Ready to merge", "success", { step: "ship", followUp: true }), // risky paths: waits for your Merge
-      merged: status("Done", "Merged", "merged", { step: "finished" }), // merged and pr_closed: the worktree is gone
-      pr_closed: status("Stopped", "PR closed", "neutral", { step: "ship" }),
+      pr_needs_you: status("Needs you", "PR needs you", "danger", { step: "ship", followUp: true, workDone: true }),
+      pr_held: status("Needs you", "Ready to merge", "success", { step: "ship", followUp: true, workDone: true }), // risky paths: waits for your Merge
+      merged: status("Done", "Merged", "merged", { step: "finished", workDone: true }), // merged and pr_closed: the worktree is gone
+      pr_closed: status("Stopped", "PR closed", "neutral", { step: "ship", workDone: true }),
       // CI failed on the base branch after a lab merge: waits for you, nothing runs until you send a message.
       base_red: status("Needs you", "Base CI failed", "danger", { followUp: true, resting: true, cancellable: true, recorded: true }),
     },
@@ -99,7 +99,7 @@ export const shipping = (s: ShipSettings): FeatureFactory => (core) => {
     on: {
       created: (t, { baseBranch }) => shipper.started(t.id, baseBranch),
       // After the audit commit, before the next job: shipping is set before anything else can start on the ticket.
-      settled: (id, s) => s === "done" && shipper.afterDone(id),
+      settled: (id, s) => void (s === "done" && shipper.afterDone(id)),
       // A run that ended well: its resolved merge is committed before the steps after it (checks, review) start.
       message: (run, msg) => msg.type === "result" && msg.subtype === "success" && shipper.commitResolvedMerge(run.ticket.id),
     },
@@ -107,22 +107,22 @@ export const shipping = (s: ShipSettings): FeatureFactory => (core) => {
       {
         method: "GET",
         path: /^\/api\/tickets\/([\w-]+)\/diff$/,
-        handle: ({ params: [id] }) => {
+        handle: async ({ params: [id] }) => {
           const ticket = ticketOf(id);
           const { prUrl } = shipFields(core, id);
           if (!fs.existsSync(ticket.worktree)) throw new HttpError(410, prUrl ? `The worktree is removed: see ${prUrl}` : "The worktree is removed");
-          return { diff: diff(ticket) };
+          return { diff: await diff(ticket) };
         },
       },
       {
         // The changed files with their line counts, for the screens that list them: asked for only when one shows.
         method: "GET",
         path: /^\/api\/tickets\/([\w-]+)\/changes$/,
-        handle: ({ params: [id] }) => {
+        handle: async ({ params: [id] }) => {
           const ticket = ticketOf(id);
           if (!fs.existsSync(ticket.worktree)) return { changes: null, changesError: "The worktree is removed" };
           try {
-            return { changes: fileStats(diff(ticket)), changesError: null };
+            return { changes: fileStats(await diff(ticket)), changesError: null };
           } catch (e) {
             return { changes: null, changesError: e instanceof Error ? e.message : String(e) };
           }
@@ -164,6 +164,19 @@ export const shipping = (s: ShipSettings): FeatureFactory => (core) => {
       const again = () => setTimeout(() => { void poll().finally(again); }, (s.pollMin || 1) * 60_000).unref();
       void poll().finally(again);
     },
-    api: { setBase: shipper.started, ship: shipper.ship, hold: shipper.hold, mergeHeld: shipper.mergeHeld, heldOf: shipper.heldOf, ciOf: shipper.ciOf, afterDone: shipper.afterDone, poll: shipper.poll },
+    api: {
+      setBase: shipper.started, ship: shipper.ship, hold: shipper.hold, mergeHeld: shipper.mergeHeld, heldOf: shipper.heldOf, ciOf: shipper.ciOf, afterDone: shipper.afterDone, poll: shipper.poll,
+      /** The open PR's change is unchanged (a run that edited nothing): back to pr_open, and the polling keeps watching. */
+      watchAgain: (id: string) => core.setStatus(id, "pr_open"),
+    } satisfies ShipApi,
   };
 };
+
+export type ShipApi = Pick<ReturnType<typeof createShipper>, "ship" | "hold" | "mergeHeld" | "heldOf" | "ciOf" | "afterDone" | "poll"> & {
+  setBase: ReturnType<typeof createShipper>["started"];
+  watchAgain: (id: string) => void;
+};
+
+declare module "../../core/feature.ts" {
+  interface FeatureApis { ship: ShipApi }
+}

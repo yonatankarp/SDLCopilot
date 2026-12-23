@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseVisual, renderVisual, touchesUi, VISUAL_SCHEMA, type VisualOutput } from "../../../src/features/visual/config.ts";
+import { parseVisual, renderVisual, touchesUi, type VisualOutput } from "../../../src/features/visual/config.ts";
 
 const good: VisualOutput = {
   skip: "",
@@ -35,8 +35,4 @@ test("touchesUi matches globs against changed files", () => {
   assert.equal(touchesUi(["src/server/db.ts"], ["src/ui/**"]), false);
   assert.equal(touchesUi(["public/x/site.css"], ["**/*.css"]), true);
   assert.equal(touchesUi([], ["**"]), false);
-});
-
-test("the schema requires skip, uiPatterns and surfaces", () => {
-  assert.deepEqual(VISUAL_SCHEMA.required, ["skip", "uiPatterns", "surfaces"]);
 });

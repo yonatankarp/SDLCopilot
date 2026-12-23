@@ -51,8 +51,9 @@ $("new").addEventListener("reset", () => setTimeout(() => {
   lockNote.hidden = true;
 }));
 registerHead((t) => [
-  ...(t.autoApprove ? [el("span", { className: "pill tone-neutral", title: "This ticket runs without stopping for your approval" }, "Auto-approve")] : []),
-  ...(t.plannerAsks ? [el("span", { className: "pill tone-neutral", title: "The planner may stop to ask you questions on this ticket" }, "Planner asks")] : []),
+  // The setting and what it means, both in view (not in a tooltip).
+  ...(t.autoApprove ? [el("span", {}, el("span", { className: "pill tone-neutral" }, "Auto-approve"), " nothing stops for you")] : []),
+  ...(t.plannerAsks ? [el("span", {}, el("span", { className: "pill tone-neutral" }, "Planner asks"), " it may stop to ask you")] : []),
 ]);
 
 // The spec and the plan in History: always a record. Earlier versions are folded under a one-line summary.
@@ -137,7 +138,8 @@ function docNow(kind) {
       const check = state.items.findLast((i) => i.kind === "plancheck");
       if (check && !check.meta.approved && !check.meta.passed) body.push(el("div", { className: "plancheck-findings" }, el("strong", {}, "Plan check: needs you"), md(check.text)));
     }
-    if (!["pending", "checking"].includes(docState)) return { turn: "you", say, next, item: it, body: [...body, el("p", { className: "muted" }, "Waiting for the plan check")] };
+    // Not waiting for you (yet): the plan check still reads it.
+    if (!["pending", "checking"].includes(docState)) return { turn: "lab", say: "the plan check is reading the plan", next: "the plan comes to you if it finds problems", item: it, body };
     const blocker = isPlan ? (it.meta.blocker ?? "") : "";
     // Moving the ticket to another branch: the answer to a blocked plan, and tucked away otherwise.
     const branch = el("input", { className: "cmd", placeholder: "Branch name, e.g. feature/kotlin", ariaLabel: "Branch to start from" });
@@ -173,16 +175,28 @@ function docNow(kind) {
     if (sendFindings) sendFindings.onclick = () => api("POST", `/api/tickets/${it.ticketId}/${kind}`, { approve: false, feedback: `A fresh reader checked the plan against the approved spec and found this:\n\n${findings}${note.value.trim() ? `\n\n${note.value.trim()}` : ""}` }).catch(report);
     // A blocked plan can't be approved: the server refuses it too.
     if (blocker) return { turn: "you", say: "unblock the plan", next: "then it is planned again", item: it, body, bar: el("div", { className: "actions" }, note, revise) };
-    return { turn: "you", say, next, item: it, body, bar: el("div", { className: "actions" }, note, ...(sendFindings ? [sendFindings] : []), approve, revise) };
+    return { turn: "you", say, next, item: it, body, bar: el("div", { className: "actions" }, note, ...(sendFindings ? [sendFindings] : []), approve, revise, whatNext(isPlan, t)) };
   };
 }
+/** One line under Approve: what it starts, up to the merge, so approving never surprises you. */
+function whatNext(isPlan, t) {
+  const github = state.detail?.github;
+  const merge = github
+    ? "A pull request opens and merges by itself once CI is green (a change to a risky path waits for your Merge; Hold the merge on the pull request stops it)."
+    : `Then it waits for you to merge it into ${t.baseBranch ?? "its branch"}.`;
+  const text = isPlan
+    ? `Approve and build: the agent builds it, then the checks and reviews run. ${merge}`
+    : "Approve and plan: the plan is written next. When the plan check finds nothing wrong, the build starts without stopping for you.";
+  return el("p", { className: "muted action-note what-next" }, el("strong", {}, "What happens next: "), text);
+}
+
 /** A spec that says the ticket is too big: the parts it proposes, which one this ticket keeps, and your two answers. */
 function splitNow(t) {
   const it = state.items.findLast((i) => i.kind === "spec");
   const split = it?.meta.split;
   const say = "split the ticket, or keep it as one";
   if (!split) return { turn: "you", say, next: "", body: [] };
-  const where = t.issue ? "new GitHub issues, linked to this one" : "new tickets in the lab";
+  const where = t.issue ? "new GitHub issues, linked to this one" : "new tickets in SDLCopilot";
   const card = (p, kept) => el("li", { className: `split-part${kept ? " kept" : ""}` },
     el("h4", {}, p.title), kept ? el("span", { className: "pill tone-success" }, "This ticket") : "", md(p.body || "(no description)"));
   const kept = split.parts[split.keep];

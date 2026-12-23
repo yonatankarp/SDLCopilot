@@ -89,7 +89,7 @@ button.link:hover:not(:disabled) { background: none; text-decoration: none; }
 
 /* The phases as a track: done in the accent, the current one bold, a failed one red. */
 .phase-track { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; margin: 0; padding: 0; list-style: none; }
-.phase-track li { padding-top: 7px; border-top: 4px solid var(--fill-strong); font-size: 10.5px; color: var(--label-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.phase-track li { padding-top: 7px; border-top: 4px solid var(--fill-strong); font-size: 10.5px; line-height: 1.2; color: var(--label-2); overflow: hidden; text-overflow: ellipsis; } /* a two-word step wraps, never clips ("Plan check") */
 .phase-track li.done { border-color: color-mix(in srgb, var(--accent) 55%, transparent); }
 .phase-track li.now { border-color: var(--accent); color: var(--label); font-weight: 600; }
 .phase-track li.now.failed { border-color: var(--tone-danger); }

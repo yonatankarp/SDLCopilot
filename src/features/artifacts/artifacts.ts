@@ -2,7 +2,7 @@ import { PRODUCT_SLUG } from "../../core/product.ts";
 import fs from "node:fs";
 import path from "node:path";
 import type { Item, Store, Ticket } from "../../core/store.ts";
-import { labGit } from "../../core/git.ts";
+import { labGitAsync } from "../../core/git.ts";
 import { tableCell, when } from "../../core/markdown.ts";
 import { ticketName } from "../../core/worktree.ts";
 
@@ -62,7 +62,7 @@ export function renderApprovals(t: Ticket, items: Item[]): string | null {
  * Re-renders the ticket's artifacts from the database into its worktree and commits that folder only
  * (the agent's code stays uncommitted). Returns false when nothing changed.
  */
-export function recordArtifacts(store: Store, ticketId: string, milestone: string, sections: Section[] = []): boolean {
+export async function recordArtifacts(store: Store, ticketId: string, milestone: string, sections: Section[] = []): Promise<boolean> {
   const t = store.getTicket(ticketId);
   if (!t) return false;
   const items = store.listItems(ticketId);
@@ -73,10 +73,10 @@ export function recordArtifacts(store: Store, ticketId: string, milestone: strin
   const files: Record<string, string | null> = Object.assign({ "intent.md": renderIntent(t) }, ...sections.map((f) => f(t, items)), { "approvals.md": renderApprovals(t, items) });
   for (const [name, text] of Object.entries(files)) if (text !== null) fs.writeFileSync(path.join(dir, name), text);
 
-  const git = labGit(t.worktree);
-  git("add", "--", rel);
-  if (!git("status", "--porcelain", "--", rel).trim()) return false;
+  const git = await labGitAsync(t.worktree);
+  await git("add", "--", rel);
+  if (!(await git("status", "--porcelain", "--", rel)).trim()) return false;
   // With paths, commit takes only those: whatever else the agent changed or staged stays as it is.
-  git("commit", "--no-verify", "-m", `${PRODUCT_SLUG}: ${milestone} (${t.id})`, "--", rel);
+  await git("commit", "--no-verify", "-m", `${PRODUCT_SLUG}: ${milestone} (${t.id})`, "--", rel);
   return true;
 }

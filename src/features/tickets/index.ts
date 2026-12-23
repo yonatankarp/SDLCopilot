@@ -186,21 +186,22 @@ export function tickets({ lab, repos, worktreeRoot }: TicketDeps): Routes {
         path: /^\/api\/tickets\/([\w-]+)\/base$/,
         handle: async ({ req, params: [id] }) => {
           const ticket = ticketOf(id);
-          const kind = ticket.status === "spec_review" ? "spec" : ticket.status === "plan_review" ? "plan" : null;
+          const gates = lab.core.feature("gates");
+          const kind = gates?.waiting(ticket) ?? null;
           if (!kind) throw new HttpError(409, "Only a ticket whose spec or plan waits for you can move to another branch: after that, code is built on this one");
           const branch = text((await readJson(req)).branch, "branch", 255);
           const was = (lab.view(ticket).baseBranch as string | null | undefined) ?? null;
           if (branch === was) throw new HttpError(409, `The ticket already starts from ${branch}`);
           await or(502, () => fetchClone(ticket.repo, repos));
           const start = await or(400, () => startRef(ticket.repo, repos, branch));
-          const from = baseCommit(ticket.repo, ticket.worktree, ticketBaseRef(ticket.repo, repos, was));
+          const from = await baseCommit(ticket.repo, ticket.worktree, await ticketBaseRef(ticket.repo, repos, was));
+          await lab.core.feature("artifacts")?.idle(id); // its audit commit runs async: a rebase meanwhile would collide
           await or(409, () => moveBranch(ticket.worktree, from, start.ref));
           // shortcut: node_modules stays the old base's; reinstall here if a moved ticket's checks fail on dependencies.
-          lab.core.feature<{ setBase: (id: string, branch: string | null) => void }>("ship")?.setBase(id, branch);
+          lab.core.feature("ship")?.setBase(id, branch);
           lab.addItem(id, { kind: "setup", text: `Moved the ticket to start from ${branch}${was ? ` (it started from ${was})` : ""}.`, meta: {} });
-          const gates = lab.core.feature<{ reviewSpec: (id: string, ok: boolean, fb: string) => boolean; reviewPlan: (id: string, ok: boolean, fb: string) => boolean }>("gates")!;
           const feedback = `The ticket's branch now starts from ${branch}${was ? `, not ${was}` : ""}. Read the code again on this branch and write the ${kind} again.`;
-          (kind === "spec" ? gates.reviewSpec : gates.reviewPlan)(id, false, feedback);
+          (kind === "spec" ? gates!.reviewSpec : gates!.reviewPlan)(id, false, feedback); // kind: gates answered
           return reply(202, { ok: true });
         },
       },

@@ -4,6 +4,7 @@ import type { FeatureFactory } from "../../core/feature.ts";
 import { found, HttpError, readJson, reply, text } from "../../core/http.ts";
 import { labGit } from "../../core/git.ts";
 import type { QueryFn } from "../../core/runner.ts";
+import type { Settings } from "../../core/settings.ts";
 import { status } from "../../core/statuses.ts";
 import type { Ticket } from "../../core/store.ts";
 import { allowedTarget, type Instructions } from "./instructions.ts";
@@ -89,6 +90,11 @@ export function applyChanges(worktree: string, changes: Change[]): void {
  * proposal is a ticket of its own, waiting for you; approving it ships the change like any other. Nothing is written
  * to the default branch except through that ship.
  */
+/** The retro's setting. */
+export const RETRO_SETTINGS: Settings = {
+  RETRO: { meaning: "on or off: the retro after a merge (default on)", default: "on", check: (v) => { if (v !== "on" && v !== "off") throw new Error("RETRO must be on or off"); } },
+};
+
 export const retro = (s: RetroSettings): FeatureFactory => (core) => {
   const { store, addItem, setStatus, milestone } = core;
   const inflight = new Set<string>();
@@ -179,7 +185,7 @@ export const retro = (s: RetroSettings): FeatureFactory => (core) => {
     name: "retro",
     migrations: [`CREATE TABLE retro_proposal (ticket_id TEXT PRIMARY KEY, source_id TEXT NOT NULL, repo TEXT NOT NULL, changes TEXT NOT NULL)`],
     // Only for the model picker and TIER_RETRO: the call is made here, never queued as a run.
-    phases: [{ name: "retro", order: 60, tools: [], model: { tier: "balanced", effort: "medium" }, schema: RETRO_SCHEMA as unknown as Record<string, unknown> }],
+    phases: [{ name: "retro", order: 60, tools: [], maxTurns: 5, model: { tier: "balanced", effort: "medium" }, schema: RETRO_SCHEMA as unknown as Record<string, unknown> }],
     statuses: {
       proposal_review: status("Needs you", "Approve proposal", "attention", { cancellable: true, resting: true }),
       proposing: status("Running", "Revising proposal", "active", { afterRestart: "proposal_review" }),
@@ -196,7 +202,7 @@ export const retro = (s: RetroSettings): FeatureFactory => (core) => {
     },
     on: {
       status: (t, st) => {
-        if (st !== "merged" || !s.enabled || row(t.id) || inflight.has(t.id)) return;
+        if (core.statuses[st]?.step !== "finished" || !s.enabled || row(t.id) || inflight.has(t.id)) return;
         inflight.add(t.id);
         void retroFor(store.getTicket(t.id) ?? t).finally(() => inflight.delete(t.id));
       },
@@ -234,7 +240,7 @@ export const retro = (s: RetroSettings): FeatureFactory => (core) => {
           addItem(id, { kind: "user", text: "Approved the proposal.", meta: {} });
           milestone(id, "proposal approved");
           setStatus(id, "done");
-          core.feature<{ afterDone: (id: string) => void }>("ship")?.afterDone(id);
+          core.feature("ship")?.afterDone(id);
         } else throw new HttpError(400, "decision must be approve, revise or reject");
         return reply(202, { ok: true });
       },
@@ -244,12 +250,10 @@ export const retro = (s: RetroSettings): FeatureFactory => (core) => {
       return { "proposal.md": it ? `${it.text}\n\nState: ${String(it.meta.state)}\n` : null };
     },
     fields: (t) => ({ retroSource: row(t.id)?.source_id ?? null }),
-    api: {
-      /** A proposal ticket's PR description: the proposal, evidence included. */
-      prNote: (id: string): string | undefined => {
-        const it = row(id) ? itemOf(id) : undefined;
-        return it && `Proposed changes to this repo's instructions, from ticket \`${row(id)!.source_id}\`. Nothing changes until this is merged.\n\n${it.text}`;
-      },
+    // A proposal ticket's PR description: the proposal, evidence included.
+    prBody: (t) => {
+      const it = row(t.id) ? itemOf(t.id) : undefined;
+      return it ? { opening: `Proposed changes to this repo's instructions, from ticket \`${row(t.id)!.source_id}\`. Nothing changes until this is merged.\n\n${it.text}` } : undefined;
     },
   };
 };

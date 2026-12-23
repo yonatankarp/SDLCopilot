@@ -6,7 +6,7 @@ import path from "node:path";
 import { SECURITY_TOOLS } from "../../../src/features/security/index.ts";
 import { SECURITY_PATTERNS } from "../../../src/features/security/patterns.ts";
 import { renderSecurityReviews } from "../../../src/features/security/index.ts";
-import { PASS, setup, result, isReview, isSecurity, verdict, verdictFlag, secVerdict, SEC_BLOCKING, SUGGESTION } from "../../lab.ts";
+import { PASS, setup, result, isReview, isSecurity, verdict, verdictFlag, secVerdict, SEC_BLOCKING } from "../../lab.ts";
 
 const SHELL = "diff --git a/src/x.ts b/src/x.ts\n+++ b/src/x.ts\n+execSync(`git ${b}`)";
 const DOCS = "diff --git a/README.md b/README.md\n+++ b/README.md\n+Some docs";
@@ -100,7 +100,7 @@ test("the security call is read-only, fresh, strong and high", async () => {
 
 test("blocking finding: the fix resumes the build; then review and security run again, in order; round 2 prompt has previous findings", async () => {
   let n = 0;
-  const { store, runner, calls, prompts, order, statusIs } = lab({ sec: () => (++n === 1 ? secVerdict([SEC_BLOCKING]) : secVerdict([], [{ title: "Shell injection", status: "fixed", note: "execFile now" }])) });
+  const { store, runner, calls, prompts, order, statusIs } = lab({ sec: () => (++n === 1 ? secVerdict([SEC_BLOCKING]) : secVerdict([], [{ id: "F1", status: "fixed", severity: "blocking", reason: "execFile now" }])) });
   const done = statusIs("done");
   runner.enqueue("t-1", "build");
   await done;
@@ -150,7 +150,7 @@ for (const autoApprove of [false, true]) {
 test("round 2 runs although the diff no longer matches", async () => {
   let d = 0;
   let n = 0;
-  const { store, runner, statusIs } = lab({ sec: () => (++n === 1 ? secVerdict([SEC_BLOCKING]) : secVerdict([], [{ title: "Shell injection", status: "fixed", note: "gone" }])) }, { diff: () => (++d === 1 ? SHELL : DOCS) });
+  const { store, runner, statusIs } = lab({ sec: () => (++n === 1 ? secVerdict([SEC_BLOCKING]) : secVerdict([], [{ id: "F1", status: "fixed", severity: "blocking", reason: "gone" }])) }, { diff: () => (++d === 1 ? SHELL : DOCS) });
   const done = statusIs("done");
   runner.enqueue("t-1", "build");
   await done;
@@ -193,7 +193,7 @@ test("round 2: prompt has previous-findings; an unanswered blocking finding is c
 
 test("security.md has both rounds with trigger, file:line, exploit, fix and follow-ups", async () => {
   let n = 0;
-  const { store, runner, statusIs } = lab({ sec: () => (++n === 1 ? secVerdict([SEC_BLOCKING]) : secVerdict([], [{ title: "Shell injection", status: "fixed", note: "execFile now" }])) });
+  const { store, runner, statusIs } = lab({ sec: () => (++n === 1 ? secVerdict([SEC_BLOCKING]) : secVerdict([], [{ id: "F1", status: "fixed", severity: "blocking", reason: "execFile now" }])) });
   const done = statusIs("done");
   runner.enqueue("t-1", "build");
   await done;

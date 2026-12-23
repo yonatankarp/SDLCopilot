@@ -63,14 +63,14 @@ export function moveBranch(worktree: string, from: string, to: string): void {
 }
 
 /** The commit the ticket's branch started from: where it left `baseRef` (the repo's HEAD, or a clone's default branch). */
-export function baseCommit(repo: string, worktree: string, baseRef = "HEAD"): string {
-  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: "pipe" }).trim();
-  const base = git(worktree, "merge-base", "HEAD", git(repo, "rev-parse", baseRef));
+export async function baseCommit(repo: string, worktree: string, baseRef = "HEAD"): Promise<string> {
+  const git = async (cwd: string, ...args: string[]) => (await gitAsync(cwd, args)).trim();
+  const base = await git(worktree, "merge-base", "HEAD", await git(repo, "rev-parse", baseRef));
   // The lab may have merged the base branch's newer commits from GitHub (09c) while your checkout is behind: then
   // the branch left from where its upstream is, or the reviewer would see those commits as the ticket's.
   try {
-    const newer = git(worktree, "merge-base", "HEAD", git(repo, "rev-parse", `${baseRef}@{upstream}`));
-    execFileSync("git", ["merge-base", "--is-ancestor", base, newer], { cwd: worktree, stdio: "ignore" });
+    const newer = await git(worktree, "merge-base", "HEAD", await git(repo, "rev-parse", `${baseRef}@{upstream}`));
+    await git(worktree, "merge-base", "--is-ancestor", base, newer);
     return newer;
   } catch {
     return base; // no upstream, or it isn't newer
@@ -78,33 +78,56 @@ export function baseCommit(repo: string, worktree: string, baseRef = "HEAD"): st
 }
 
 /** The files a ticket changed since its base: committed, uncommitted and new (not ignored), without the audit trail. */
-export function changedFiles(repo: string, worktree: string, baseRef = "HEAD", exclude: string[] = []): string[] {
-  const git = (...args: string[]) => execFileSync("git", args, { cwd: worktree, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  const base = baseCommit(repo, worktree, baseRef);
+export async function changedFiles(repo: string, worktree: string, baseRef = "HEAD", exclude: string[] = []): Promise<string[]> {
+  const git = (...args: string[]) => gitAsync(worktree, args);
+  const base = await baseCommit(repo, worktree, baseRef);
   const skip = exclude.map((p) => `:(exclude)${p}`);
-  const names = [...git("diff", "--name-only", "-z", base, "--", ".", ...skip).split("\0"), ...git("ls-files", "--others", "--exclude-standard", "-z", "--", ".", ...skip).split("\0")];
+  const names = [...(await git("diff", "--name-only", "-z", base, "--", ".", ...skip)).split("\0"), ...(await git("ls-files", "--others", "--exclude-standard", "-z", "--", ".", ...skip)).split("\0")];
   return [...new Set(names.filter(Boolean))];
 }
+
+/** The first `bytes` of a file, never through a link (O_NOFOLLOW: one swapped in after the lstat fails to open). */
+function readStart(file: string, bytes: number): Buffer {
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0));
+  try {
+    const buf = Buffer.alloc(bytes);
+    return buf.subarray(0, fs.readSync(fd, buf, 0, bytes, 0));
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** Lockfiles and generated files: a dependency bump is thousands of lines no reviewer reads, and would push the code past the cut. */
+const GENERATED = ["package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb", "Cargo.lock", "go.sum", "poetry.lock", "Pipfile.lock", "uv.lock", "Gemfile.lock", "composer.lock", "gradle.lockfile", "*.min.js", "*.min.css", "*.map"];
 
 /**
  * The ticket's change, for the reviewer: everything in the worktree that differs from where the branch left
  * `base` (the repo's current commit, or a clone's GitHub default branch; committed or not), plus new files, which `git diff` doesn't list. Paths in
- * `exclude` are left out (the audit trail: the server wrote it). Cut at `max` characters, with a note saying so.
+ * `exclude` (the audit trail: the server wrote it) and GENERATED are left out. Cut at `max` characters, with a note saying so.
  */
-export function reviewDiff(repo: string, worktree: string, baseRef = "HEAD", max = 150_000, exclude: string[] = []): string {
-  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-  const base = baseCommit(repo, worktree, baseRef);
-  const skip = exclude.map((p) => `:(exclude)${p}`);
-  let diff = git(worktree, "diff", base, "--", ".", ...skip);
-  for (const file of git(worktree, "ls-files", "--others", "--exclude-standard", "-z", "--", ".", ...skip).split("\0").filter(Boolean)) {
+export async function reviewDiff(repo: string, worktree: string, baseRef = "HEAD", max = 150_000, exclude: string[] = []): Promise<string> {
+  const git = (...args: string[]) => gitAsync(worktree, args);
+  const base = await baseCommit(repo, worktree, baseRef);
+  const skip = [...exclude.map((p) => `:(exclude)${p}`), ...GENERATED.map((g) => `:(exclude,glob)**/${g}`)];
+  let diff = await git("diff", base, "--", ".", ...skip);
+  let unread = 0; // new files' bytes past the cut: counted, never read (an agent can leave a 50 MB log behind)
+  for (const file of (await git("ls-files", "--others", "--exclude-standard", "-z", "--", ".", ...skip)).split("\0").filter(Boolean)) {
     // lstat, not stat: the agent can make a link to a file outside its worktree (a key in home) that its sandbox can't read.
     const full = path.join(worktree, file);
     const st = fs.lstatSync(full);
-    const text = st.isSymbolicLink() ? null : st.isFile() ? fs.readFileSync(full, "utf8") : "\0";
+    const head = `diff --git a/${file} b/${file}\nnew file\n--- /dev/null\n+++ b/${file}\n`;
+    if (diff.length > max && st.isFile()) {
+      unread += head.length + st.size;
+      continue;
+    }
+    const bytes = st.isFile() ? Math.min(st.size, max + 1) : 0;
+    unread += st.isFile() ? st.size - bytes : 0;
+    const text = st.isSymbolicLink() ? null : st.isFile() ? readStart(full, bytes).toString("utf8") : "\0";
     const body = text === null ? `+symlink -> ${fs.readlinkSync(full)}\n` : text.includes("\0") ? "Binary file\n" : text.split("\n").map((l) => `+${l}`).join("\n") + "\n";
-    diff += `diff --git a/${file} b/${file}\nnew file\n--- /dev/null\n+++ b/${file}\n${body}`;
+    diff += head + body;
   }
-  return diff.length > max ? `${diff.slice(0, max)}\n\n[The diff is cut here: ${diff.length} characters in all. Read the files for the rest.]` : diff;
+  const total = diff.length + unread;
+  return total > max ? `${diff.slice(0, max)}\n\n[The diff is cut here: ${total} characters in all. Read the files for the rest.]` : diff;
 }
 
 /**

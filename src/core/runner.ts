@@ -223,18 +223,50 @@ export function createLab(deps: LabDeps) {
     },
     sections: () => features.flatMap((f) => (f.artifacts ? [f.artifacts] : [])),
     planOutputs: () => features.flatMap((f) => (f.planOutput ? [f.planOutput] : [])),
+    prParts: (t) => features.flatMap((f) => f.prBody?.(t) ?? []),
+    reviewContext: (t) => Object.assign({}, ...features.map((f) => f.reviewContext?.(t) ?? {}).reverse()),
     feature: (name) => features.find((f) => f.name === name)?.api as never,
+    counters: (job) => (job.counters[""] ?? {}) as never,
+    withCounters: (job, mine) => ({ ...job.counters, "": mine }),
     callOptions: () => ({ env: agentEnv(process.env), settingSources: [], strictMcpConfig: true, mcpServers: {}, maxBudgetUsd: deps.maxBudgetUsd }),
   };
 
+  // Who registered each status first (a feature adding to the core's, like ship's done, doesn't own it).
+  const owner = new Map<string, string>();
+  /** The core as one feature sees it: it sets only its own statuses and the core's, and keeps its own counters. */
+  function coreFor(name: () => string): Core {
+    const mine: Core = Object.create(core);
+    mine.setStatus = (id, s) => {
+      const by = owner.get(s);
+      if (by && by !== name()) throw new Error(`Feature ${name()} set the status "${s}", which is ${by}'s: ask ${by} through its api`);
+      setStatus(id, s);
+    };
+    mine.counters = (job) => (job.counters[name()] ?? {}) as never;
+    mine.withCounters = (job, counts) => {
+      const steps = features.filter((f) => f.afterBuild).map((f) => f.name);
+      const at = steps.indexOf(name());
+      return { ...Object.fromEntries(Object.entries(job.counters).filter(([k]) => !steps.slice(0, Math.max(at, 0)).includes(k))), [name()]: counts };
+    };
+    return mine;
+  }
+
   // Install the features: each sees the core; the core collects what they bring, in their order.
   for (const make of deps.features ?? []) {
-    const f = make(core) as Feature;
+    let self = "";
+    const f = make(coreFor(() => self)) as Feature;
+    self = f.name;
     features.push(f);
     // A new status, or more about one that exists (ship: done is where shipping starts).
-    for (const [name, info] of Object.entries(f.statuses ?? {})) statuses[name] = { ...statuses[name], ...info } as StatusInfo;
+    for (const [name, info] of Object.entries(f.statuses ?? {})) {
+      if (!statuses[name]) owner.set(name, f.name);
+      statuses[name] = { ...statuses[name], ...info } as StatusInfo;
+    }
     for (const p of f.phases ?? []) phases.set(p.name, p);
     if (f.migrations) store.migrateFeature(f.name, f.migrations);
+  }
+  for (const f of features) {
+    const missing = (f.requires ?? []).filter((r) => !features.some((g) => g.name === r));
+    if (missing.length) throw new Error(`Feature ${f.name} needs ${missing.join(", ")}, which isn't installed`);
   }
   const ordered = [...phases.values()].sort((a, b) => a.order - b.order);
   store.knowPhases(ordered);
@@ -247,6 +279,12 @@ export function createLab(deps: LabDeps) {
     if (chosen) return chosen;
     const d = core.models.defaults[phase] ?? core.models.defaults.build;
     return { ...d, model: core.models.tiers[d.tier] };
+  }
+
+  /** The fallback when `model` is overloaded: the balanced tier's model, or the strong one's for a balanced run. */
+  function fallback(model: string): string | undefined {
+    const { strong, balanced } = core.models.tiers;
+    return [balanced, strong].find((m) => m && m !== model);
   }
 
   async function run(job: Job): Promise<void> {
@@ -267,7 +305,6 @@ export function createLab(deps: LabDeps) {
       failedStatus = phase.failed ?? "failed";
       const side = !!phase.ownSession;
       slot.running = phase.running ?? "running";
-      setStatus(ticket.id, slot.running);
       let sessionId = ticket.sessionId;
       const fresh = side || !(job.resume && ticket.sessionId);
       // The SDK reports cost per session. A new session starts from what the ticket has spent so far.
@@ -285,7 +322,9 @@ export function createLab(deps: LabDeps) {
         (hook("decision", r, id, res.behavior === "allow" ? how : res.message === AUTO_DENIED ? "auto-approve: denied without asking" : `${how}: denied`), res);
 
       // What features add to this session: none (the usual case without CLAUDE.md or skills) leaves the options as they were.
-      const named = features.flatMap((f) => { try { const add = f.session?.(r); return add ? [{ feature: f.name, add }] : []; } catch (err) { console.error(`Feature ${f.name}: session:`, err); return []; } });
+      // Async: reading the repo's instructions and skills runs git, and the server answers meanwhile.
+      const named = (await Promise.all(features.map(async (f) => { try { const add = await f.session?.(r); return add ? [{ feature: f.name, add }] : []; } catch (err) { console.error(`Feature ${f.name}: session:`, err); return []; } }))).flat();
+      setStatus(ticket.id, slot.running); // after the awaited hooks: running means the SDK is about to start
       const adds = named.map((n) => n.add);
       r.loaded = { files: adds.flatMap((a) => a.files ?? []), promptChars: job.prompt.length, added: named.filter((n) => n.add.instructions).map((n) => ({ feature: n.feature, chars: n.add.instructions!.length })) };
       const instructions = adds.map((a) => a.instructions).filter(Boolean).join("\n\n");
@@ -346,7 +385,9 @@ export function createLab(deps: LabDeps) {
             );
           },
           includePartialMessages: true,
-          maxTurns: deps.maxTurns,
+          maxTurns: Math.min(phase.maxTurns ?? Infinity, deps.maxTurns),
+          // When the model is overloaded: another tier's, so the run goes on instead of failing (the next turn tries the first again).
+          ...(fallback(model.model) && { fallbackModel: fallback(model.model) }),
           maxBudgetUsd: capped ? Math.max(left, 0.01) : phaseBudget,
           abortController: abort,
         },
@@ -532,7 +573,7 @@ export function createLab(deps: LabDeps) {
     const i = queue.findIndex((j) => j.ticketId === ticketId);
     if (i < 0) {
       // Nothing queued or running: a feature may still have work of its own going (the checks' retry).
-      if (status !== "checking") return false;
+      if (!status || !statuses[status]?.background) return false;
       hook("cancelling", ticketId, status);
       setStatus(ticketId, "cancelled");
       milestone(ticketId, "cancelled");

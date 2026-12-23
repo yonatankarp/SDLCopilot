@@ -107,7 +107,7 @@ export function renderReportMarkdown(report, when) {
 
 const KEYS = ["agent", "lab", "you", "ci", "queued"];
 const msOf = (report, key) => report.split.rows.find((r) => r.key === key)?.ms ?? 0;
-const LABELS = { agent: "Agent working", lab: "Lab working", you: "Waiting for you", ci: "Waiting for CI", queued: "Queued" };
+const LABELS = { agent: "Agent working", lab: "SDLCopilot working", you: "Waiting for you", ci: "Waiting for CI", queued: "Queued" };
 
 function merge(lists) {
   const counts = new Map();

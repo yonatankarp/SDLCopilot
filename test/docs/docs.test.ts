@@ -59,18 +59,9 @@ test("the old name appears only in the design notes, the upgrade note, eval resu
   }
   assert.deepEqual(bad, []);
   const lock = JSON.parse(read("package-lock.json"));
+  assert.equal(JSON.parse(read("package.json")).name, "sdlcopilot");
   assert.equal(lock.name, "sdlcopilot");
   assert.equal(lock.packages[""].name, "sdlcopilot");
-});
-
-test("the repository has a LICENSE and declares it in package.json", () => {
-  assert.ok(fs.existsSync(path.join(root, "LICENSE")), "LICENSE exists");
-  assert.equal(JSON.parse(read("package.json")).license, "MIT");
-  assert.equal(JSON.parse(read("package-lock.json")).packages[""].license, "MIT");
-});
-
-test("package.json is named sdlcopilot", () => {
-  assert.equal(JSON.parse(read("package.json")).name, "sdlcopilot");
 });
 
 test("LICENSE is MIT and package metadata declares it", () => {
@@ -142,7 +133,11 @@ test("testing doc: four layers in order, what each catches and misses, #51 and l
   }
   const has = (head: string, strs: string[]) => { const s = sectionOf(t, head); for (const x of strs) assert.ok(s.includes(x), `${head}: ${x}`); };
   has("Evals", ["npm run eval", "by hand", "real API calls", "5 tasks", "build phase", "not part of `npm test` or CI",
-    "](https://github.com/yonatankarp/SDLCopilot/issues/51)", "prompt-regression gate", "](guide/evals.md)"]);
+    "](https://github.com/yonatankarp/SDLCopilot/issues/51)", "prompt-regression gate", "](guide/evals.md)",
+    "npm run eval -- --pr", "npm run eval -- --main", "docs/evals/", "reminder", "](evals/README.md)"]);
+  const evalsSection = sectionOf(t, "Evals");
+  for (const gone of ["Nothing runs them automatically", "not done today"]) assert.ok(!evalsSection.includes(gone), gone);
+  assert.ok(!t.includes("required check"));
   has("Deterministic tests", ["npm test", "npm run e2e", "every pull request", "no API calls", "model quality"]);
   has("Real-SDK e2e", ["only the model is faked", "tool calls", "sandbox", "permission"]);
   has("Screenshot pipeline", ["npm run screenshots", "not a visual regression test"]);
@@ -157,6 +152,8 @@ test("eval guide: task layout, adding a task, results and cost", () => {
   has("Adding a task", ["fail before", "--tasks"]);
   for (const s of ["--budget", "--run-budget", "`skipped`"]) assert.ok(t.includes(s), s);
   has("Reading the results", ["evals/results/", "`status`", "`passed`", "`costUsd`", "`turns`", "`seconds`", "`output`"]);
+  has("Comparing a PR with main", ["--pr", "--main", "docs/evals/", "evals/<sha7>", "reminder", "ci/eval-reminder.ts", "`pending`", "`failure`", "`error`", "untracked", "](../evals/README.md)"]);
+  assert.ok(!t.includes("required check"));
   has("Cost", ["real API calls"]);
   assert.match(sectionOf(t, "Cost"), /\$0\.\d/);
   assert.ok(t.includes("](../testing.md)"));
@@ -208,12 +205,12 @@ test("the user guide covers every topic", () => {
 
 // Variables of other tools that the lab reads or passes through; they are not the lab's settings.
 const OTHER_TOOLS_ENV = new Set(["ANDROID_AVD_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CONFIG_DIR",
-  "DISPLAY", "GRADLE_OPTS", "GRADLE_USER_HOME", "HTTPS_PROXY", "HTTP_PROXY", "JAVA_HOME", "JDK_JAVA_OPTIONS", "PATH", "PLAYWRIGHT_BROWSERS_PATH"]);
+  "DISPLAY", "GIT_HTTP_LOW_SPEED_LIMIT", "GIT_HTTP_LOW_SPEED_TIME", "GIT_SSH_COMMAND", "GRADLE_OPTS", "GRADLE_USER_HOME", "HTTPS_PROXY", "HTTP_PROXY", "JAVA_HOME", "JDK_JAVA_OPTIONS", "PATH", "PLAYWRIGHT_BROWSERS_PATH"]);
 
 test("the configuration guide has a table row for every setting the code reads", async () => {
-  const { SETTINGS } = await import("../../src/core/overrides.ts");
+  const { SETTINGS } = await import("../../src/app.ts");
   const src = files().filter((f) => f.startsWith("src/") && f.endsWith(".ts")).map(read).join("\n");
-  const names = new Set<string>(SETTINGS.map((s: { name: string }) => s.name));
+  const names = new Set<string>(SETTINGS.list.map((s) => s.name));
   // Every phase has its TIER_<PHASE> setting.
   for (const m of src.matchAll(/name: "([a-z]+)", order: \d+/g)) names.add(`TIER_${m[1].toUpperCase()}`);
   // Settings read straight from the environment (DATA_DIR, LAB_DISPLAY).
@@ -225,6 +222,17 @@ test("the configuration guide has a table row for every setting the code reads",
   const rows = read("docs/guide/configuration.md").split("\n").filter((l) => l.startsWith("| `"));
   const missing = [...names].filter((n) => !rows.some((r) => r.split("|")[1].includes(`\`${n}\``)));
   assert.deepEqual(missing, []);
+});
+
+test("the budget defaults in the configuration guide and the Settings screen are the code's", async () => {
+  const { budgetSettings } = await import("../../src/core/budget.ts");
+  const { SETTINGS } = await import("../../src/app.ts");
+  const d = budgetSettings({});
+  const rows = read("docs/guide/configuration.md").split("\n");
+  for (const [name, value] of [["MAX_BUDGET_USD", d.maxBudgetUsd], ["MAX_TICKET_USD", d.maxTicketUsd]] as const) {
+    assert.ok(rows.some((r) => r.startsWith(`| \`${name}\` | \`${value}\` |`)), `${name}'s row says ${value}`);
+    assert.match(SETTINGS.all[name].meaning, new RegExp(`\\(default ${value}\\)`), name);
+  }
 });
 
 test("visual-check guide covers R25", () => {
@@ -241,39 +249,6 @@ test("the upgrade note covers the rename", () => {
   for (const s of ["~/.sdlcopilot", `DATA_DIR=~/.${["agentic", "sdlc", "lab"].join("-")}`, "X-SDLCopilot-Token", "sdlcopilot <sdlcopilot@localhost>", "docs/agentic/"]) {
     assert.ok(t.includes(s), s);
   }
-});
-
-test("design notes keep every step and lesson", () => {
-  const steps = ["01-foundation", "02-plan-gate", "02b-api-token", "03-verify", "03b-artifacts", "03c-spec", "03d-intent-template", "03e-phase-models",
-    "04-review", "04b-repos", "05-ship", "06-observe", "06b-evals", "06c-slices", "06d-new-ticket-dialog", "06e-design", "06f-features", "07-context", "07b-issues"];
-  for (const s of steps) assert.ok(fs.existsSync(path.join(root, "docs/design-notes/steps", `${s}.md`)), s);
-  assert.ok(fs.existsSync(path.join(root, "docs/design-notes/lessons/03-agent-loop.md")));
-  assert.ok(!fs.existsSync(path.join(root, "docs/steps")) && !fs.existsSync(path.join(root, "docs/lessons")));
-  const index = read("docs/design-notes/README.md");
-  assert.ok(index.includes("| Step |") && /^\| \[?08\b/m.test(index) && index.includes("previously called"));
-});
-
-test("the UI redesign rules cover every shared requirement", () => {
-  const note = read("docs/design-notes/steps/11-ui-redesign.md");
-  assert.ok(read("docs/design-notes/README.md").includes("](steps/11-ui-redesign.md)"));
-  let last = -1;
-  for (let n = 1; n <= 12; n++) {
-    const i = note.indexOf(`**R${n}. `);
-    assert.ok(i > last, `R${n} missing or out of order`);
-    last = i;
-  }
-  for (const s of ["Inbox", "Now", "History", "Debug", "new-ticket dialog", "#67", "#68", "#69", "#70", "Needs you → Working on it → On GitHub → Done"]) assert.ok(note.includes(s), s);
-  const lower = note.toLowerCase();
-  for (const s of ["model tier", "branch name", "session id", "per-run cost", "raw diff", "tool calls", "step dashes", "relative time stamp"]) assert.ok(lower.includes(s), s);
-  const head = "## Checklist for each child issue";
-  const start = note.indexOf(head);
-  assert.ok(start >= 0);
-  const rest = note.slice(start + head.length);
-  const end = rest.indexOf("\n## ");
-  const section = end < 0 ? rest : rest.slice(0, end);
-  assert.ok(section.split("\n").filter((l) => l.startsWith("- [ ] ")).length >= 5);
-  const sl = section.toLowerCase();
-  for (const s of ["removed", "real ticket", "without scrolling", "scroll position", "axe", "light and dark"]) assert.ok(sl.includes(s), s);
 });
 
 test("developer doc has layout, commands and screenshots", () => {

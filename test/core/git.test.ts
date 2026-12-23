@@ -4,7 +4,9 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { labGit, parseGitHub } from "../../src/core/git.ts";
+import http from "node:http";
+import { once } from "node:events";
+import { gitAsync, labGit, labGitAsync, parseGitHub } from "../../src/core/git.ts";
 
 test("parseGitHub: owner/name or a github.com link; nothing else is cloned", () => {
   for (const input of ["octo/repo", "https://github.com/octo/repo", "https://github.com/octo/repo.git", "github.com/octo/repo/", "git@github.com:octo/repo.git"])
@@ -33,4 +35,35 @@ test("labGit refuses a worktree whose branch says `ref: refs/heads/main`: its co
   fs.writeFileSync(path.join(repo, ".git", "refs", "heads", "agent", "t-1"), "ref: refs/heads/main\n"); // the agent may write its ref
   assert.throws(() => labGit(wt), /refs\/heads\/agent\/t-1 points at another branch \(refs\/heads\/main\)/);
   labGit(repo)("status"); // your checkout, on main: fine
+});
+
+test("a fetch from a remote that never answers ends within a bound, instead of hanging the poll", async () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "labgit-"));
+  execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+  // A server that accepts the connection and never answers: a stalled network, or a proxy that went quiet.
+  const server = http.createServer(() => {}).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const port = (server.address() as { port: number }).port;
+  execFileSync("git", ["remote", "add", "origin", `http://127.0.0.1:${port}/octo/repo.git`], { cwd: repo });
+  const was = process.env.GIT_HTTP_LOW_SPEED_TIME;
+  process.env.GIT_HTTP_LOW_SPEED_TIME = "1"; // git's stall check, a minute by default, shortened to fit the test
+  try {
+    const git = await labGitAsync(repo);
+    const fetched = git("fetch", "origin", "main").then(() => "done", () => "failed");
+    const bound = new Promise((r) => setTimeout(() => r("still running"), 3000));
+    assert.notEqual(await Promise.race([fetched, bound]), "still running", "git fetch has no timeout of its own");
+  } finally {
+    if (was === undefined) delete process.env.GIT_HTTP_LOW_SPEED_TIME;
+    else process.env.GIT_HTTP_LOW_SPEED_TIME = was;
+    server.closeAllConnections(); // ends the stuck fetch
+    server.close();
+  }
+});
+
+test("the server's git never prompts for credentials (GIT_TERMINAL_PROMPT=0)", async () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), "labgit-"));
+  execFileSync("git", ["init", "-q"], { cwd: repo });
+  // An alias that starts with ! runs in git's own environment: what a credential prompt would see.
+  const seen = (await gitAsync(repo, ["-c", "alias.promptenv=!echo \"[$GIT_TERMINAL_PROMPT]\"", "promptenv"])).trim();
+  assert.equal(seen, "[0]");
 });

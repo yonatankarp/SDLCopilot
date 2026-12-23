@@ -10,8 +10,16 @@ export interface StatusInfo {
   label: string;
   /** Its colour on the page. */
   tone: "neutral" | "active" | "attention" | "danger" | "success" | "merged";
-  /** Where it puts the ticket in the phases on the page, when that isn't the ticket's phase. */
+  /** Where it puts the ticket in the phases on the page, when that isn't the ticket's phase ("finished": past the last one). */
   step?: string;
+  /** The work is finished: what's left is shipping it, or it has shipped (done on). */
+  workDone?: boolean;
+  /** The work stopped before it finished and waits for you to start it again (failed, cancelled…). */
+  stopped?: boolean;
+  /** A feature's own work runs with no agent run (the checks): Cancel ends it at once. */
+  background?: boolean;
+  /** What the ticket is doing, in a word, where its step says too little ("checks", "pr open"): the issue label shows it. */
+  activity?: string;
   /** Nothing runs and the worktree is there: a message from you starts a new run. */
   followUp: boolean;
   /** Waiting for you with nothing running: Cancel ends it right away (otherwise Cancel stops the run). */
@@ -39,15 +47,16 @@ export const CORE_STATUSES: Record<string, StatusInfo> = {
   running: status("Running", "Running", "active", { cancellable: true, afterRestart: "interrupted" }),
   needs_input: status("Needs you", "Answer needed", "attention", { cancellable: true, afterRestart: "interrupted" }),
   // A fix run that left something only you can settle (its "## Needs you" section): it waits, nothing runs.
-  needs_decision: status("Needs you", "Decision needed", "attention", { followUp: true, resting: true, cancellable: true, recorded: true }),
+  needs_decision: status("Needs you", "Decision needed", "attention", { followUp: true, resting: true, cancellable: true, recorded: true, stopped: true }),
   // The lab held back a run (or a run used what was left) because the ticket reached MAX_TICKET_USD. It survives a restart.
   cost_cap: status("Needs you", "Cost cap reached", "attention", { followUp: true, resting: true, cancellable: true, recorded: true }),
-  done: status("Done", "Done", "success", { followUp: true, recorded: true }),
+  done: status("Done", "Done", "success", { followUp: true, recorded: true, workDone: true }),
   // You marked it done: nothing needed to change (Mark done). Nothing ships; a reply starts a new run.
   no_change: status("Done", "Nothing to change", "success", { followUp: true, recorded: true }),
-  failed: status("Stopped", "Failed", "danger", { followUp: true, recorded: true }),
-  interrupted: status("Stopped", "Interrupted", "neutral", { followUp: true }),
-  cancelled: status("Stopped", "Cancelled", "neutral", { followUp: true, recorded: true }),
+  // Failed or cut off by a restart: your turn. Retry (a message) resumes it where it stopped; Cancel closes it.
+  failed: status("Needs you", "Failed", "danger", { followUp: true, resting: true, cancellable: true, recorded: true, stopped: true }),
+  interrupted: status("Needs you", "Interrupted", "danger", { followUp: true, resting: true, cancellable: true, stopped: true }),
+  cancelled: status("Stopped", "Cancelled", "neutral", { followUp: true, recorded: true, stopped: true }),
 };
 
 /** The home screen's wording for a ticket in a status. The status's owner (core or feature) supplies it. */
@@ -66,6 +75,8 @@ export interface Summary {
 export function coreSummary(t: { status: string; phase: string }): Summary | undefined {
   if (t.status === "needs_input") return { line: "a question is waiting for your answer", action: "Answer" };
   if (t.status === "cost_cap") return { line: "it reached its cost cap", action: "Decide" };
+  if (t.status === "failed") return { line: "the run failed: Retry resumes it", action: "See what failed" };
+  if (t.status === "interrupted") return { line: "a restart stopped the run: Retry resumes it", action: "See what failed" };
   if (t.status === "queued") return { phase: "Queued · waiting to start" };
   if (t.status === "running") return { phase: t.phase === "build" ? "Building" : `Working on the ${t.phase}` };
   return undefined;

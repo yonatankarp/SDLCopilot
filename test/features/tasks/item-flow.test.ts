@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { writesAudit } from "../../../src/features/artifacts/index.ts";
+import { renderVerification } from "../../../src/features/checks/index.ts";
 import { FAIL, PASS } from "../../lab.ts";
 import { git, limit, ok, scenario } from "./harness.ts";
 
@@ -35,6 +35,49 @@ test("AC5: four items, review installed, real audit commits: the review gets all
   const audit = git(s.worktree, "log", "--format=%H %s", `${s.base}..HEAD`).split("\n").filter((l) => !/: t-1 item \d\/4: /.test(l) && l);
   assert.ok(audit.length >= 4, "audit commits exist");
   for (const l of audit) assert.ok(filesOf(s.worktree, l.split(" ")[0]).every((f) => f.startsWith("docs/agentic")), `an audit commit holds only the trail: ${l}`);
+  // Each item in a fresh session, carrying the earlier items' notes; its own check, then the full one once.
+  const builds = s.calls.filter((c) => !(c.outputFormat as any)?.schema);
+  assert.equal(builds.length, 4);
+  assert.ok(builds.every((c) => c.resume === undefined), "each item in a fresh session");
+  assert.deepEqual(s.log().filter((m) => / item \d\/4: /.test(m)), [1, 2, 3, 4].map((n) => `sdlcopilot: t-1 item ${n}/4: Step ${n}`).reverse());
+  assert.ok(s.prompts[1].includes("Do only item 2: Step 2") && s.prompts[1].includes("Did item 1."), "progress carries the earlier note");
+  const scopes = s.store.listItems("t-1").filter((i) => i.kind === "check").map((i) => i.meta.scope);
+  assert.deepEqual(scopes, ["item 1", "item 2", "item 3", "item 4", "full check"]);
+  const md = renderVerification(s.store.getTicket("t-1")!, s.store.listItems("t-1"))!;
+  assert.match(md, /\| item 2 \|/);
+  assert.match(md, /\| full check \|/);
+  assert.ok(s.recorded.includes("item 4 of 4 done"));
+  assert.ok(Math.abs(s.store.getTicket("t-1")!.costUsd - 0.43) < 1e-9, "cost sums the four runs and the review");
+});
+
+test("item 3 check fails: a fix in its session, then item 4", async () => {
+  const s = scenario(5, { checks: [PASS, PASS, FAIL, PASS] });
+  s.lab.reviewPlan("t-1", true, "");
+  await s.until(() => s.status() === "done", "done");
+  const fix = s.calls.findIndex((c) => c.resume !== undefined);
+  assert.ok(fix > 0, "a fix run resumed item 3's session");
+  assert.match(s.prompts[fix], /expected 5, got -1/);
+  assert.deepEqual(s.commands.slice(0, 5), ["check 1", "check 2", "check 3", "check 3", "check 4"]);
+  assert.ok(s.log().includes("sdlcopilot: t-1 item 3/5: Step 3"));
+});
+
+test("MAX_TURNS on item 4: one fresh continuation, then failed at item 4; a message resumes at item 4", async () => {
+  const s = scenario(6, { run: (item, o) => (item === 4 && !o.resume ? limit() : undefined) });
+  s.lab.reviewPlan("t-1", true, "");
+  await s.until(() => s.status() === "failed" && s.view().taskProgress?.stopped, "failed at item 4");
+  const fours = s.prompts.filter((p) => p.includes("Do only item 4"));
+  assert.equal(fours.length, 2, "the run and one continuation");
+  assert.match(fours[1], /Continue it\./);
+  assert.ok(s.calls.every((c) => c.resume === undefined));
+  assert.equal(s.view().taskProgress.n, 4);
+  const before = s.log();
+  // Your message resumes the same item; items 1 to 3 don't run again.
+  s.lab.enqueue("t-1", "Try again, smaller.", { resume: true });
+  await s.until(() => ["checks_failed", "done"].includes(s.status()), "the item 4 rerun");
+  assert.ok(s.prompts.some((p) => p === "Try again, smaller."), "the message is item 4's next run");
+  assert.equal(s.prompts.filter((p) => p.includes("Do only item 1")).length, 1);
+  assert.deepEqual(s.log().slice(-before.length), before, "earlier commits are unchanged");
+  assert.ok(s.commands.includes("check 4"));
 });
 
 test("AC9: the server restarts during item 2: the ticket resumes at item 2, item 1 is not run again", async () => {

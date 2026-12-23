@@ -12,42 +12,43 @@ import { openStore, type Ticket } from "./core/store.ts";
 import { eventStream } from "./core/web/events.ts";
 import { requests } from "./core/web/requests.ts";
 import { envSettings, settings } from "./core/web/settings.ts";
-import { overridesFile, readOverrides, SETTINGS } from "./core/overrides.ts";
+import { overridesFile, readOverrides } from "./core/overrides.ts";
+import { CORE_SETTINGS, MODEL_SETTINGS, settingsFrom } from "./core/settings.ts";
 import { createConfig, parseFlags } from "./core/config.ts";
-import { userRegExp } from "./core/pattern.ts";
 import { modelSettings } from "./core/models.ts";
 import { staticFiles } from "./core/web/static.ts";
 import { ARTIFACTS_ROOT } from "./features/artifacts/artifacts.ts";
 import { artifacts } from "./features/artifacts/index.ts";
-import { checks, treeOf } from "./features/checks/index.ts";
-import { createCheckRunner, ENV_KEEP, runInSandbox, startSandbox, toolchainDirs, type RunCheck } from "./features/checks/sandbox.ts";
-import { TEST_PATTERNS } from "./features/checks/tests.ts";
+import { CHECK_SETTINGS, checks, treeOf } from "./features/checks/index.ts";
+import { createCheckRunner, type RunCheck } from "./features/checks/sandbox.ts";
+import { ENV_KEEP, runInSandbox, toolchainDirs } from "./core/sandbox.ts";
+import { testPatternsOf } from "./features/checks/tests.ts";
 import { debug } from "./features/debug/index.ts";
 import { context } from "./features/context/index.ts";
 import { gates } from "./features/gates/index.ts";
-import { autoStartSettings } from "./features/issues/auto.ts";
+import { autoStartSettings, ISSUE_SETTINGS } from "./features/issues/auto.ts";
 import { issues } from "./features/issues/index.ts";
 import { report } from "./features/report/index.ts";
 import { claudeCode } from "./features/sessions/index.ts";
 import { readInstructions } from "./features/retro/instructions.ts";
-import { retro } from "./features/retro/index.ts";
-import { review } from "./features/review/index.ts";
+import { RETRO_SETTINGS, retro } from "./features/retro/index.ts";
+import { review, REVIEW_SETTINGS } from "./features/review/index.ts";
 import { createCaptureRunner } from "./features/visual/capture.ts";
 import { visual } from "./features/visual/index.ts";
-import { security } from "./features/security/index.ts";
+import { security, SECURITY_SETTINGS } from "./features/security/index.ts";
 import { parsePatterns } from "./features/security/patterns.ts";
 import { tasks } from "./features/tasks/index.ts";
 import { shipping } from "./features/ship/index.ts";
 import { ticketForms } from "./features/tickets/feature.ts";
 import { openTicket, startTicket, tickets } from "./features/tickets/index.ts";
 import { repoPicker } from "./features/tickets/repo-routes.ts";
-import { baseRef, listRepos, repoRoots, resolveRepo, ticketBaseRef, type RepoSettings } from "./features/tickets/repos.ts";
+import { baseRef, listRepos, REPO_SETTINGS, repoRoots, resolveRepo, targetRepoOf, ticketBaseRef, type RepoSettings } from "./features/tickets/repos.ts";
 import { hasApiToken, isAllowedRequest, loadOrCreateTokenHash, openInBrowser, tokenLink } from "./core/web/guard.ts";
 import { type Gh, labGit } from "./core/git.ts";
-import { assertGitRepo, baseCommit, changedFiles, mergeBaseInto, reviewDiff } from "./core/worktree.ts";
+import { baseCommit, changedFiles, mergeBaseInto, reviewDiff } from "./core/worktree.ts";
 import { isInside } from "./core/permissions.ts";
 import { parseRiskyPaths } from "./features/ship/risky.ts";
-import { MERGE_METHODS, type MergeMethod } from "./features/ship/ship.ts";
+import { type MergeMethod, SHIP_SETTINGS } from "./features/ship/ship.ts";
 
 /**
  * The server must not run from a ticket's worktree: it would serve that ticket's code (old, or half-built), and
@@ -58,7 +59,7 @@ export function assertNotInWorktree(codeDir: string, worktreeRoot: string): void
     throw new Error(`${PRODUCT_NAME} is running from a ticket's worktree (${codeDir}). Start it from your own checkout of the project.`);
 }
 
-export const DEFAULT_PORT = 3457;
+export const DEFAULT_PORT = Number(CORE_SETTINGS.PORT.default);
 
 /** Where the data lives when DATA_DIR is not set. */
 export function defaultDataDir(home: string = os.homedir()): string {
@@ -76,56 +77,16 @@ export interface AppDeps {
   flags?: string[];
 }
 
-/** TARGET_REPO as a real git repo's path; null when not set. Throws a message naming it. */
-export function targetRepoOf(env: NodeJS.ProcessEnv): string | null {
-  if (!env.TARGET_REPO) return null;
-  try {
-    const dir = fs.realpathSync(env.TARGET_REPO);
-    assertGitRepo(dir);
-    return dir;
-  } catch (e) {
-    throw new Error(`TARGET_REPO: ${(e as NodeJS.ErrnoException).code === "ENOENT" ? `there is no folder ${env.TARGET_REPO}` : (e as Error).message}`);
-  }
-}
-
-/** TEST_PATTERNS as regular expressions; unset: the built-in list. */
-function testPatternsOf(env: NodeJS.ProcessEnv): RegExp[] {
-  return env.TEST_PATTERNS ? env.TEST_PATTERNS.split(",").map((p) => userRegExp(p.trim(), "TEST_PATTERNS")) : TEST_PATTERNS;
-}
+/**
+ * Every setting the server has, declared by the core and the features that read them (the Settings screen lists
+ * them in this order; the page groups them). DATA_DIR is not here: it says where saved settings are.
+ */
+export const SETTINGS = settingsFrom(REPO_SETTINGS, CORE_SETTINGS, CHECK_SETTINGS, REVIEW_SETTINGS, SECURITY_SETTINGS, SHIP_SETTINGS, ISSUE_SETTINGS, RETRO_SETTINGS, MODEL_SETTINGS);
 
 /** Every setting's value, checked: throws the first problem, naming the setting. Used at start and before a save. */
 export function checkSettings(env: NodeJS.ProcessEnv, phases: { name: string; model: { tier: string; effort: string } }[]): void {
-  const whole = (name: string, fallback: number, min: number) => {
-    const v = env[name];
-    const n = Number(v ?? fallback);
-    if (!Number.isInteger(n) || n < min) throw new Error(`${name} must be a whole number of ${min} or more, not "${v}"`);
-  };
-  const minutes = (name: string, fallback: number) => {
-    const v = env[name];
-    const n = Number(v ?? fallback);
-    if (!Number.isFinite(n) || n <= 0) throw new Error(`${name} must be a positive number of minutes, not "${v}"`);
-  };
-  const maxParallel = Number(env.MAX_PARALLEL ?? 3);
-  if (!Number.isInteger(maxParallel) || maxParallel < 1) throw new Error(`MAX_PARALLEL must be a whole number of 1 or more, not "${env.MAX_PARALLEL}"`);
-  whole("PORT", DEFAULT_PORT, 0);
-  whole("MAX_TURNS", 80, 1);
-  whole("MAX_FIX_ROUNDS", 3, 0);
-  whole("MAX_PR_RUNS", 3, 0);
-  whole("MAX_REVIEW_ROUNDS", 2, 0);
-  whole("MAX_SECURITY_ROUNDS", 2, 0);
-  minutes("CHECK_TIMEOUT_MIN", 15);
-  minutes("PR_POLL_MIN", 3);
-  const ciWatchMin = Number(env.MAIN_CI_WATCH_MIN ?? 120);
-  if (!Number.isFinite(ciWatchMin) || ciWatchMin <= 0) throw new Error("MAIN_CI_WATCH_MIN must be a positive number of minutes");
-  if ((env.RETRO ?? "on") !== "on" && env.RETRO !== "off") throw new Error("RETRO must be on or off");
-  if (!MERGE_METHODS.includes((env.MERGE_METHOD ?? "merge") as never)) throw new Error(`MERGE_METHOD must be merge, squash or rebase, not "${env.MERGE_METHOD}"`);
-  budgetSettings(env); // MAX_BUDGET_USD, MAX_BUILD_BUDGET_USD, MAX_TICKET_USD
-  parsePatterns(env.SECURITY_PATTERNS);
-  parseRiskyPaths(env.RISKY_PATHS);
-  testPatternsOf(env);
-  autoStartSettings(env); // AUTO_START, ISSUE_POLL_MIN
-  targetRepoOf(env);
-  modelSettings(env, phases);
+  SETTINGS.check(env);
+  modelSettings(env, phases); // MODEL_*, and each phase's TIER_<PHASE>
 }
 
 /**
@@ -139,9 +100,11 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
   if (process.platform !== "win32") fs.chmodSync(dataDir, 0o700); // a folder made before this, with the default umask
   const file = overridesFile(dataDir);
   // Priority: saved in the app > flags (npm start -- --name=value) > environment > default (DATA_DIR: the environment's only).
-  const flags = parseFlags(argv ?? [], (n) => SETTINGS.some((x) => x.name === n) || /^TIER_[A-Z0-9_]+$/.test(n));
+  const flags = parseFlags(argv ?? [], (n) => SETTINGS.has(n) || /^TIER_[A-Z0-9_]+$/.test(n));
   const config = createConfig({ given, flags, file });
   const env = config.env; // one object, updated in place when a setting is saved: read it where used
+  /** A setting's value now, else its declared default. */
+  const setting = (name: string) => SETTINGS.value(env, name);
   /** A bad value that was saved in the app says so: it may be what keeps the server from starting. */
   const checked = (phases: Parameters<typeof checkSettings>[1]) => {
     try {
@@ -165,7 +128,7 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
   });
 
   // TARGET_REPO is optional: it's added to the repos you can pick, and the form starts on it. Read each time: a saved change applies at once.
-  const targetRepo = () => targetRepoOf(env);
+  const targetRepo = () => targetRepoOf(env.TARGET_REPO);
   const repos: RepoSettings = {
     get roots() { return repoRoots(env.REPO_ROOTS); },
     clones: path.join(dataDir, "repos"),
@@ -195,7 +158,7 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
   /** A ticket's change since it started, without the audit trail: what the reviewer reads, ships and the diff view shows. */
   // The branch it started from is ship's column, read through the lab (set below, before any ticket runs).
   const baseOf = (t: Ticket) => ticketBaseRef(t.repo, repos, (lab.view(t).baseBranch as string | null | undefined) ?? null);
-  const changeOf = (t: Ticket) => reviewDiff(t.repo, t.worktree, baseOf(t), undefined, [ARTIFACTS_ROOT]);
+  const changeOf = async (t: Ticket) => reviewDiff(t.repo, t.worktree, await baseOf(t), undefined, [ARTIFACTS_ROOT]);
 
   // The retro opens its proposal tickets through the lab it is part of: set once the lab exists.
   let open: (x: Parameters<typeof openTicket>[1]) => Promise<Ticket> = async () => { throw new Error("The lab is not ready"); };
@@ -208,15 +171,15 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
     events,
     query,
     // Getters: read for each run, so a saved change applies to the next one.
-    get maxTurns() { return Number(env.MAX_TURNS ?? 80); },
+    get maxTurns() { return Number(setting("MAX_TURNS")); },
     get maxBudgetUsd() { return budgetSettings(env).maxBudgetUsd; },
     get maxBuildBudgetUsd() { return budgetSettings(env).maxBuildBudgetUsd; },
     get maxTicketUsd() { return budgetSettings(env).maxTicketUsd; },
-    get maxParallel() { return Number(env.MAX_PARALLEL ?? 3); },
+    get maxParallel() { return Number(setting("MAX_PARALLEL")); },
     env, // TIER_<PHASE>, MODEL_STRONG/BALANCED/FAST; a typo stops the server here
     features: [
       // The repo's CLAUDE.md and skills, read at the commit the ticket started from.
-      context({ baseOf: (t) => baseCommit(t.repo, t.worktree, baseOf(t)), dir: path.join(dataDir, "context") }),
+      context({ baseOf: async (t) => baseCommit(t.repo, t.worktree, await baseOf(t)), dir: path.join(dataDir, "context") }),
       gates({ start: (b) => begin(b) }),
       checks({
         get allowedDomains() { return allowedDomains(); },
@@ -224,41 +187,40 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
         runCheck: runCheck ?? await createCheckRunner({
           dataDir,
           get allowedDomains() { return allowedDomains(); },
-          get timeoutMs() { return Number(env.CHECK_TIMEOUT_MIN ?? 15) * 60_000; },
+          get timeoutMs() { return Number(setting("CHECK_TIMEOUT_MIN")) * 60_000; },
         }),
-        get maxFixRounds() { return Number(env.MAX_FIX_ROUNDS ?? 3); },
+        get maxFixRounds() { return Number(setting("MAX_FIX_ROUNDS")); },
         lastRoundModel: "plan", // the last fix round runs on the model that wrote the plan
-        mergeBase: (t) => mergeBaseInto(t.repo, t.worktree, baseOf(t)),
-        get testPatterns() { return testPatternsOf(env); },
+        mergeBase: async (t) => mergeBaseInto(t.repo, t.worktree, await baseOf(t)),
+        get testPatterns() { return testPatternsOf(env.TEST_PATTERNS); },
         // checkHome: the checks' build-tool caches (createCheckRunner makes it), so Gradle runs in the agent's sandbox too.
         agentSandbox: { get allowedDomains() { return allowedDomains(); }, env, home: os.homedir(), checkHome: path.join(fs.realpathSync.native(dataDir), "check-home") },
       }),
+      // A plan of three or more items is built one item at a time: each item's check, then its commit; after the checks, before visual and the review.
+      tasks(),
       // The UI before and after the change, for the reviewer and the PR: after the checks, before the review.
       visual({
-        runCapture: createCaptureRunner({ dataDir, get allowedDomains() { return allowedDomains(); }, get timeoutMs() { return Number(env.CHECK_TIMEOUT_MIN ?? 15) * 60_000; } }, {
-          // The checks' sandbox, handed over here: a feature never imports another.
+        runCapture: createCaptureRunner({ dataDir, get allowedDomains() { return allowedDomains(); }, get timeoutMs() { return Number(setting("CHECK_TIMEOUT_MIN")) * 60_000; } }, {
+          // The core sandbox runtime the checks and the agent's Bash share (runInSandbox starts it).
           envKeep: ENV_KEEP,
           toolchainDirs,
-          run: async (p, domains, command, cenv, timeoutMs, signal) => {
-            await startSandbox(domains);
-            return runInSandbox(p, domains, command, cenv, timeoutMs, signal);
-          },
+          run: runInSandbox,
         }),
         treeOf,
-        baseOf: (t) => baseCommit(t.repo, t.worktree, baseOf(t)),
-        changedFiles: (t) => changedFiles(t.repo, t.worktree, baseOf(t), [ARTIFACTS_ROOT]),
+        baseOf: async (t) => baseCommit(t.repo, t.worktree, await baseOf(t)),
+        changedFiles: async (t) => changedFiles(t.repo, t.worktree, await baseOf(t), [ARTIFACTS_ROOT]),
         dataDir,
       }),
-      review({ get maxRounds() { return Number(env.MAX_REVIEW_ROUNDS ?? 2); }, diff: changeOf, head: (t) => labGit(t.worktree)("rev-parse", "HEAD").trim(), diffSince: (t, commit) => reviewDiff(t.repo, t.worktree, commit, undefined, [ARTIFACTS_ROOT]) }),
-      security({ get maxRounds() { return Number(env.MAX_SECURITY_ROUNDS ?? 2); }, diff: changeOf, get patterns() { return parsePatterns(env.SECURITY_PATTERNS); } }),
+      review({ get maxRounds() { return Number(setting("MAX_REVIEW_ROUNDS")); }, diff: changeOf, head: (t) => labGit(t.worktree)("rev-parse", "HEAD").trim(), diffSince: (t, commit) => reviewDiff(t.repo, t.worktree, commit, undefined, [ARTIFACTS_ROOT]) }),
+      security({ get maxRounds() { return Number(setting("MAX_SECURITY_ROUNDS")); }, diff: changeOf, get patterns() { return parsePatterns(env.SECURITY_PATTERNS); } }),
       artifacts(),
-      shipping({ gh, diff: changeOf, get pollMin() { return Number(env.PR_POLL_MIN ?? 3); }, get maxPrRuns() { return Number(env.MAX_PR_RUNS ?? 3); }, get ciWatchMin() { return Number(env.MAIN_CI_WATCH_MIN ?? 120); }, get riskyPaths() { return parseRiskyPaths(env.RISKY_PATHS); }, get mergeMethod() { return (env.MERGE_METHOD ?? "merge") as MergeMethod; }, open: (x) => open(x) }),
+      shipping({ gh, diff: changeOf, get pollMin() { return Number(setting("PR_POLL_MIN")); }, get maxPrRuns() { return Number(setting("MAX_PR_RUNS")); }, get ciWatchMin() { return Number(setting("MAIN_CI_WATCH_MIN")); }, get riskyPaths() { return parseRiskyPaths(env.RISKY_PATHS); }, get mergeMethod() { return setting("MERGE_METHOD") as MergeMethod; }, open: (x) => open(x) }),
       // After a merge: propose changes to the repo's own instructions from the ticket's record (you approve them).
-      retro({ get enabled() { return (env.RETRO ?? "on") === "on"; }, query, open: (x) => open(x), readInstructions, baseRef: (repo) => baseRef(repo, repos) }),
+      retro({ get enabled() { return setting("RETRO") === "on"; }, query, open: (x) => open(x), readInstructions, baseRef: (repo) => baseRef(repo, repos) }),
       // The intent forms, for other features (issues fills one in from an issue form).
       ticketForms(repos),
       // Tickets from GitHub issues you pick; only for the repos the lab offers.
-      issues({ gh, query, autoStart: { get enabled() { return autoStartSettings(env).enabled; }, get pollMin() { return autoStartSettings(env).pollMin; }, get maxParallel() { return Number(env.MAX_PARALLEL ?? 3); }, offered: () => listRepos(repos).map((r) => r.path), start: (b) => begin(b) }, allowed: (repo) => { try { return !!resolveRepo(repo, repos); } catch { return false; } } }),
+      issues({ gh, query, autoStart: { get enabled() { return autoStartSettings(env).enabled; }, get pollMin() { return autoStartSettings(env).pollMin; }, get maxParallel() { return Number(setting("MAX_PARALLEL")); }, offered: () => listRepos(repos).map((r) => r.path), start: (b) => begin(b) }, allowed: (repo) => { try { return !!resolveRepo(repo, repos); } catch { return false; } } }),
       debug(),
       report(),
       // The Claude Code sessions running on this machine, read-only (CLAUDE_CONFIG_DIR, as Claude Code reads it).
@@ -277,7 +239,7 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
   lab.restarted(interrupted);
 
   // The routes: the core's, the lab's front door (tickets, repos), then the features'. The first match wins.
-  const groups = [staticFiles(), eventStream(events), settings(() => lab.core.models, lab.statuses, lab.core.store, lab.weekly), envSettings({ config, started, validate: (cand) => checkSettings(cand, phaseDefs), phases: phaseDefs.map((p) => p.name), onChange: () => lab.settingsChanged() }), repoPicker(repos, targetRepo), tickets({ lab, repos, worktreeRoot }), requests(lab)];
+  const groups = [staticFiles(), eventStream(events), settings(() => lab.core.models, lab.statuses, lab.core.store, lab.weekly), envSettings({ config, settings: SETTINGS, started, validate: (cand) => checkSettings(cand, phaseDefs), phases: phaseDefs.map((p) => p.name), onChange: () => lab.settingsChanged() }), repoPicker(repos, targetRepo), tickets({ lab, repos, worktreeRoot }), requests(lab)];
   const route = router([...groups.flatMap((g) => g.routes), ...lab.routes()]);
 
   handle = async (req, res) => {

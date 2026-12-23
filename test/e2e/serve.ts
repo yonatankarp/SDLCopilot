@@ -261,6 +261,11 @@ if (process.env.E2E_SEED === "1") {
   seed("renamed", "Seed renamed folder", "merged", { prUrl: pr, items: reviewed, repoPath: path.join(dir, "repos", "old-name") }); // a folder you renamed
   seed("queued", "Seed queued", "queued");
   seed("running", "Seed running", "running", { items: (add) => add("tool", "Bash: npm test", { tool: "Bash", toolUseId: "u1", input: { command: "npm test" } }) });
+  // A merged ticket's retro, and the instruction proposal it opened (the retro feature's two screens).
+  seed("retro", "Seed retro", "merged", { prUrl: pr, items: (add) => (reviewed(add), add("retro", "One rule: build test paths with path.join.", { costUsd: 0.02, proposed: 1, signals: 2 })) });
+  const changes = [{ file: "CLAUDE.md", action: "append", find: "", text: "- Build test paths with path.join.", reason: "Windows CI failed on a slash", evidence: [{ ref: "CI failure on abc123", quote: "ENOENT a/b" }] }];
+  seed("proposal", "Seed proposal", "proposal_review", { items: (add) => add("proposal", "## Proposed changes\n\n1. CLAUDE.md: append `- Build test paths with path.join.`", { state: "pending", changes }) });
+  store.db.prepare("INSERT INTO retro_proposal (ticket_id, source_id, repo, changes) VALUES (?, ?, ?, ?)").run("t-seed-proposal", "t-seed-retro", repo, JSON.stringify(changes));
   seed("checks", "Seed checks failed", "checks_failed", {
     checkCommand: "npm test",
     items: (add) => add("check", Array.from({ length: 200 }, (_, i) => `output line ${i + 1}`).join("\n"), { command: "npm test", passed: false, exitCode: 1, durationMs: 2000, fixRound: 0 }),
