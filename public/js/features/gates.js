@@ -7,15 +7,53 @@ import { state } from "../core/state.js";
 // The spec and the plan: approve, or send back with feedback (the server's gates feature).
 stylesheet("/css/features/gates.css");
 
-// A new ticket starts with the spec unless you untick it (the server's gates feature reads specFirst).
-const specFirst = el("label", { title: "Agree on the requirements (what and why) before the implementation plan (how). Untick for small fixes." },
-  el("input", { type: "checkbox", name: "specFirst", checked: true, defaultChecked: true }), " Spec first");
-$("new").querySelector(".dialog-foot").prepend(specFirst);
-// Off unless you tick it, for this ticket only: the spec and plan are approved without you, the agent decides instead of
-// asking, and a command outside the sandbox is denied. Failures still stop for you; a GitHub PR merges when green.
-specFirst.after(el("label", { title: "Run the whole pipeline without stopping for your approval: the spec and plan are approved for you, the agent decides instead of asking, and commands outside the sandbox are denied. Failures still stop for you." },
-  el("input", { type: "checkbox", name: "autoApprove", checked: false, defaultChecked: false }), " Auto-approve"));
-registerHead((t) => (t.autoApprove ? [el("span", { className: "pill tone-neutral", title: "This ticket runs without stopping for your approval" }, "Auto-approve")] : []));
+// The per-ticket run settings, one section above the footer: what stops for you, and what the agent decides.
+// Each is a block: name, its meaning in one line, then its switch. Sent by name (the server's gates feature and
+// the tickets feature read specFirst, plannerDecides and autoApprove); fixed when the ticket is made.
+function runSetting(name, label, meaning, on) {
+  const box = el("input", { type: "checkbox", id: "run-" + name, name, role: "switch", className: "switch", checked: on, defaultChecked: on });
+  box.setAttribute("aria-describedby", "run-" + name + "-note");
+  const text = el("div", { className: "run-setting-text" },
+    el("label", { htmlFor: "run-" + name }, label),
+    el("p", { className: "muted", id: "run-" + name + "-note" }, meaning));
+  return { row: el("div", { className: "run-setting" }, text, box), box, text };
+}
+const spec = runSetting("specFirst", "Spec first", "You agree on what and why before the plan. Turn off for small fixes.", true);
+const planner = runSetting("plannerDecides", "Planner decides", "The planner doesn't stop to ask: it decides, and lists its choices in the plan.", true);
+const auto = runSetting("autoApprove", "Auto-approve", "Nothing stops for you: the spec and plan are approved for you, and the agent never asks.", false);
+const lockNote = el("p", { className: "run-setting-lock", hidden: true }, "Auto-approve: nobody is asked");
+planner.text.append(lockNote);
+const section = el("section", { className: "run-settings" },
+  el("h3", { id: "run-settings-heading" }, "How this ticket runs"),
+  el("p", { className: "muted" }, "What stops for you, and what the agent decides on its own."),
+  spec.row, planner.row, auto.row);
+section.setAttribute("aria-labelledby", "run-settings-heading");
+$("new").querySelector(".dialog-foot").before(section);
+// Auto-approve asks nobody, so Planner decides shows on and is locked; turned off again, it returns to what it was.
+let before = planner.box.checked;
+function lock() {
+  if (auto.box.checked) {
+    if (!planner.box.disabled) before = planner.box.checked;
+    planner.box.checked = true;
+    planner.box.disabled = true;
+    lockNote.hidden = false;
+  } else {
+    if (planner.box.disabled) planner.box.checked = before;
+    planner.box.disabled = false;
+    lockNote.hidden = true;
+  }
+}
+auto.box.addEventListener("change", lock);
+$("new").addEventListener("reset", () => setTimeout(() => {
+  planner.box.disabled = false;
+  planner.box.checked = planner.box.defaultChecked;
+  before = planner.box.checked;
+  lockNote.hidden = true;
+}));
+registerHead((t) => [
+  ...(t.autoApprove ? [el("span", { className: "pill tone-neutral", title: "This ticket runs without stopping for your approval" }, "Auto-approve")] : []),
+  ...(t.plannerAsks ? [el("span", { className: "pill tone-neutral", title: "The planner may stop to ask you questions on this ticket" }, "Planner asks")] : []),
+]);
 
 // The spec and the plan in History: always a record. Earlier versions are folded under a one-line summary.
 /** The plan's task list, with each item's check command: you approve the plan and the list together. */

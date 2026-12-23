@@ -66,6 +66,7 @@ test("auto-approve: a plan the check flags goes back to the planner, then is bui
   assert.equal(revisions.length, AUTO_PLAN_REVISIONS);
   assert.match(revisions[0], /changes to the plan[\s\S]*AC1/, "the planner hears what the check found");
   assert.equal(calls[prompts.indexOf(revisions[0])].resume, "s-1", "in the planner's session");
+  assert.ok(!(calls[prompts.indexOf(revisions[0])].tools as string[]).includes("AskUserQuestion"), "a revision can't ask");
   const plans = items.filter((i) => i.kind === "plan");
   assert.deepEqual(plans.map((p) => p.meta.state), ["changes_requested", "changes_requested", "approved"]);
   assert.match(items.findLast((i) => i.kind === "auto")!.text, /after 2 revisions/);
@@ -144,4 +145,19 @@ test("auto-approve: a fix run that leaves something for you doesn't stop the tic
   assert.ok(!seen.includes("needs_decision"));
   assert.equal(checkCalls.length, 2, "checked again after the fix");
   assert.match(store.listItems("t-1").findLast((i) => i.kind === "auto")!.text, /Auto-approve goes on/);
+});
+
+test("auto-approve with Planner decides off: neither the spec nor the plan can ask", async () => {
+  let runs = 0;
+  const { runner, calls, statusIs } = setup(async function* () {
+    runs++;
+    if (runs === 1) yield specResult(SPEC);
+    else if (runs === 2) yield planResult("node --test");
+    else if (runs === 3) yield planCheck(true);
+    else yield result(0.02);
+  }, "spec", { autoApprove: true, plannerAsks: true });
+  const done = statusIs("done");
+  runner.enqueue("t-1", "spec it");
+  await done;
+  for (const i of [0, 1]) assert.ok(!(calls[i].tools as string[]).includes("AskUserQuestion"));
 });

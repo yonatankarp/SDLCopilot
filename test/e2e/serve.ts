@@ -83,7 +83,7 @@ const query: QueryFn = ({ prompt, options }) => (async function* () {
   } else if ("links" in props) {
     // Suggested dependencies: one that closes a loop, as #6 already waits on #5.
     yield result({ links: [{ issue: "octo/demo#5", blockedBy: "octo/demo#6", reason: "The docs describe the fixed add()." }] }) as never;
-  } else if ("plan" in props) yield result({ plan: "## Steps\n1. Use + in add().", checkCommand: "" }) as never;
+  } else if ("plan" in props) yield result({ plan: "## Steps\n1. Use + in add().\n\n## Decided without you\n\n- Kept add() in math.js.", checkCommand: "" }) as never;
   else if ("findings" in props) {
     // One row per acceptance criterion in the spec it was given: a skipped one would block (09d).
     const criteria = [...new Set(text.match(/\bAC\d+\b/g) ?? [])].map((id) => ({ id, status: "met", evidence: "math.js" }));

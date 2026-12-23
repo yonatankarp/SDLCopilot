@@ -47,6 +47,16 @@ The build's tools no longer include AskUserQuestion (`TOOLS` in `core/permission
 
 Ship copies those sections into the pull request (`decisions()` in `ship.ts`), so you review the agent's choices where you review its code. Questions during the spec still come to you: that's where a guess would get built exactly as guessed.
 
+### The planner decides too
+
+Each ticket has **Planner decides**, on by default: in the new-ticket dialog, for API calls that leave the field out, for tickets started from an issue, and for older tickets. A split part takes its parent's value. It is fixed when the ticket is made, like Auto-approve.
+
+- While it is on, the plan phase loses AskUserQuestion (the gates feature takes it out of each plan-phase session with `withoutTools`) and the plan ends with a **Decided without you** section. The spec phase still asks.
+- The plan check judges each of those decisions. It reports one that contradicts the spec or the note you approved it with, or that settles what to build (behaviour, scope, a requirement) that the spec should have settled. That plan goes the way any plan with a problem goes: back to the planner on Auto-approve, otherwise to you.
+- The plan card and `plan.md` show the section. The pull request body groups the decisions under **Plan** (the approved plan only) and **Build**, and leaves an empty group out.
+- The dialog groups Spec first, Planner decides and Auto-approve under **How this ticket runs**, each with a one-line meaning. Auto-approve asks nobody, so it locks Planner decides on; turned off again, it returns to what it was.
+- A ticket made with it off shows a "Planner asks" pill in its header.
+
 ## Part b: fewer reasons to wait
 
 ### A fix round that changed nothing stops the rounds
@@ -134,7 +144,7 @@ In Kotlin terms: the model fills in a data class; the verdict is a pure function
 ## Still waiting for you
 
 - **The spec.** That's the decision step 09 leaves with you on purpose.
-- **A question while planning.** The plan phase still has AskUserQuestion, so a planner that asks parks the ticket in "Needs you".
+- **A question while planning**, only on a ticket made with "Planner decides" off.
 - **A pull request the lab can't merge on its own**: no CI, a draft, a required review. See part c.
 
 ## Try it yourself

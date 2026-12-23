@@ -205,3 +205,29 @@ test("a setup ticket for a repo new to the lab: the lab's own request and title,
     server.closeAllConnections();
   }
 });
+
+test("a new ticket's Planner decides: on unless turned off, and on with Auto-approve", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "sdlcopilot-decides-")));
+  const repo = path.join(dir, "repos", "big");
+  fs.mkdirSync(repo, { recursive: true });
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: "pipe" }).trim();
+  git("init", "-q");
+  git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "first");
+  const env = { DATA_DIR: path.join(dir, "data"), REPO_ROOTS: path.join(dir, "repos"), PORT: "", PR_POLL_MIN: "60" };
+  fs.mkdirSync(env.DATA_DIR);
+  const { server, call } = await serve(env);
+  try {
+    const asks = async (extra: Record<string, unknown>) => {
+      const res = await call("POST", "/api/tickets", { repo, prompt: "Fix add", ...extra });
+      assert.equal(res.status, 201);
+      return (await res.json()).plannerAsks;
+    };
+    assert.equal(await asks({}), false, "no field (the API): the planner decides");
+    assert.equal(await asks({ issue: 12 }), false, "the body an issue auto-start sends");
+    assert.equal(await asks({ plannerDecides: false }), true, "turned off in the dialog");
+    assert.equal(await asks({ plannerDecides: false, autoApprove: true }), false, "Auto-approve asks nobody");
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});
