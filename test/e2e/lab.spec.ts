@@ -421,8 +421,50 @@ test("Bug form without the spec: the answers are the request, and it goes straig
 
   await expect(page.locator("#drawer")).toContainText("What happens");
   await page.getByRole("tab", { name: "Conversation" }).click();
+  await expect(page.locator("#now-body")).toContainText("Decided without you");
+  await expect(page.locator("#now-body")).toContainText("Kept add() in math.js.");
   await page.getByRole("button", { name: "Approve and build" }).click();
   await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 });
+});
+
+test("How this ticket runs: three settings in one section; Auto-approve locks Planner decides; a Planner asks pill", async ({ page }) => {
+  const title = unique("Planner asks");
+  const dialog = await openDialog(page);
+  const section = dialog.getByRole("region", { name: "How this ticket runs" });
+  await expect(section).toBeVisible();
+  await expect(section).toContainText("What stops for you, and what the agent decides on its own.");
+  expect(await section.locator("label").allTextContents()).toEqual(["Spec first", "Planner decides", "Auto-approve"]);
+  await expect(section).toContainText("You agree on what and why before the plan.");
+  await expect(section).toContainText("The planner doesn't stop to ask");
+  await expect(section).toContainText("Nothing stops for you: the spec and plan are approved for you");
+  const spec = section.getByLabel("Spec first");
+  const planner = section.getByLabel("Planner decides");
+  const auto = section.getByLabel("Auto-approve");
+  await expect(spec).toBeChecked();
+  await expect(planner).toBeChecked();
+  await expect(auto).not.toBeChecked();
+  await expect(dialog.locator(".dialog-foot input[type=checkbox]")).toHaveCount(0);
+  await expect(dialog.locator(".dialog-foot").getByRole("button", { name: "Create ticket" })).toBeVisible();
+
+  await planner.uncheck();
+  await auto.check();
+  await expect(planner).toBeChecked();
+  await expect(planner).toBeDisabled();
+  await expect(section.getByText("Auto-approve: nobody is asked")).toBeVisible();
+  await auto.uncheck();
+  await expect(planner).not.toBeChecked();
+  await expect(planner).toBeEnabled();
+  await expect(section.getByText("Auto-approve: nobody is asked")).toBeHidden();
+
+  await dialog.getByRole("button", { name: "Blank" }).click();
+  await dialog.getByLabel("Title", { exact: true }).fill(title);
+  await dialog.getByLabel("Intent").fill("add() subtracts.");
+  const [req] = await Promise.all([
+    page.waitForRequest((r) => r.url().endsWith("/api/tickets") && r.method() === "POST"),
+    dialog.getByRole("button", { name: "Create ticket" }).click(),
+  ]);
+  expect(req.postDataJSON().plannerDecides).toBe(false);
+  await expect(page.locator("#drawer-head").getByText("Planner asks", { exact: true })).toBeVisible();
 });
 
 test("Auto-approve: off by default; ticked, the ticket goes to its PR without stopping for you", async ({ page }) => {
@@ -439,6 +481,8 @@ test("Auto-approve: off by default; ticked, the ticket goes to its PR without st
     dialog.getByRole("button", { name: "Create ticket" }).click(),
   ]);
   expect(req.postDataJSON().autoApprove).toBe(true);
+  expect(req.postDataJSON().plannerDecides).toBe(true);
+  await expect(page.locator("#drawer-head").getByText("Planner asks")).toHaveCount(0);
   await expect(page.locator("#drawer").getByText("Auto-approve", { exact: true })).toBeVisible();
   // The spec, the plan (the fake check gives no verdict) and the build: no button pressed.
   await expect(card(page, title)).toContainText("PR open", { timeout: 20_000 });

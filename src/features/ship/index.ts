@@ -4,7 +4,7 @@ import { found, HttpError, or } from "../../core/http.ts";
 import { status } from "../../core/statuses.ts";
 import type { Ticket } from "../../core/store.ts";
 import { type Gh, githubOrigin } from "../../core/git.ts";
-import { createShipper, decisions, fileStats, type MergeMethod, prState, shipFields } from "./ship.ts";
+import { createShipper, decidedSection, fileStats, type MergeMethod, prState, shipFields } from "./ship.ts";
 
 export interface ShipSettings {
   gh: Gh;
@@ -94,7 +94,7 @@ export const shipping = (s: ShipSettings): FeatureFactory => (core) => {
     // The changed files are left out: a diff can take seconds on a big change, and most screens never show them (see /changes).
     detail: (t) => {
       const ci = shipper.ciOf(t.id);
-      return { github: !!githubOrigin(t.repo), ci: ci && ci.readAt ? ci : null, held: !!ci?.draft, riskyHeld: shipper.heldOf(t.id), riskyFlag: !!prState(core, t.id)?.risky, decided: decisions(core.store.listItems(t.id)) };
+      return { github: !!githubOrigin(t.repo), ci: ci && ci.readAt ? ci : null, held: !!ci?.draft, riskyHeld: shipper.heldOf(t.id), riskyFlag: !!prState(core, t.id)?.risky, decided: decidedSection(core.store.listItems(t.id)) };
     },
     on: {
       created: (t, { baseBranch }) => shipper.started(t.id, baseBranch),

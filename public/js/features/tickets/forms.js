@@ -82,9 +82,9 @@ function answers(f, form) {
 }
 
 // A repo can bring its own intent forms (docs/agentic/templates), so they follow the chosen repo.
-/** What features add to the dialog, sent by name: footer checkboxes (gates: Spec first), and fields marked data-option (issues: the issue). */
+/** What features add to the dialog, sent by name: the run settings (gates: Spec first, Planner decides, Auto-approve), and fields marked data-option (issues: the issue). */
 const options = (f) => ({
-  ...Object.fromEntries([...f.querySelectorAll(".dialog-foot input[type=checkbox]")].map((i) => [i.name, i.checked])),
+  ...Object.fromEntries([...f.querySelectorAll("#new .run-settings input[type=checkbox]")].map((i) => [i.name, i.checked])),
   ...Object.fromEntries([...f.querySelectorAll("[data-option]")].filter((i) => i.value).map((i) => [i.name, i.value])),
 });
 
