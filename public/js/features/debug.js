@@ -121,7 +121,7 @@ function ctxBox(run) {
   return details(`ctx:${run.id}`, false, "ctx", ["Context"],
     div("label", "Instructions loaded"),
     l ? div("", ...l.files.map((f) => div("line", span("grow", el("code", {}, f.path)), span("", chars(f.chars)))),
-        div("line", span("grow", "Lab prompt"), span("", chars(l.promptChars))), ...l.added.map((a) => div("line", span("grow", `Added by ${a.feature}`), span("", chars(a.chars)))),
+        div("line", span("grow", "SDLCopilot prompt"), span("", chars(l.promptChars))), ...l.added.map((a) => div("line", span("grow", `Added by ${a.feature}`), span("", chars(a.chars)))),
         l.files.length ? "" : div("muted", "No CLAUDE.md files"))
       : div("muted", "not recorded"),
     div("label", "Skills"), div("", "Used: ", chips(counted(c.usedSkills))), div("", "Available, unused: ", chips(c.unusedSkills)),

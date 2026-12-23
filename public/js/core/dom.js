@@ -52,11 +52,13 @@ function lock(button) {
   const all = [button, ...[...row.querySelectorAll("button")].filter((b) => b !== button && !b.disabled)];
   for (const b of all) b.disabled = true;
   button.setAttribute("aria-busy", "true");
+  noteOf(row)?.remove(); // the last try's error goes when you try again
   return all;
 }
 
 export async function api(method, url, body) {
-  const locked = method === "GET" ? [] : lock(pressed);
+  const from = method === "GET" ? null : pressed; // its error shows under this button's row (report)
+  const locked = lock(from);
   try {
     const res = await fetch(url, {
       method,
@@ -65,7 +67,7 @@ export async function api(method, url, body) {
     });
     const data = await res.json().catch(() => ({}));
     if (res.status === 401) noKey();
-    if (!res.ok) throw new Error(data.error || res.statusText);
+    if (!res.ok) throw Object.assign(new Error(data.error || res.statusText), { near: from });
     return data;
   } finally {
     for (const b of locked) b.disabled = false; // a screen redrawn meanwhile has new buttons: these are gone
@@ -81,9 +83,9 @@ function noKey() {
   $("new-open").hidden = true; // nothing works without the key
   const cmd = el("code", {}, "npm run link");
   $("board").replaceChildren(el("section", { className: "no-key", role: "alert" },
-    el("h2", {}, "This browser has no key for the lab"),
-    el("p", {}, "The lab only answers a browser that has its key. In the lab's folder, run ", cmd,
-      ": it makes a new key and opens the lab with it. Browsers with the old key need the new link too.")));
+    el("h2", {}, "This browser has no key for SDLCopilot"),
+    el("p", {}, "SDLCopilot only answers a browser that has its key. In SDLCopilot's folder, run ", cmd,
+      ": it makes a new key and opens SDLCopilot with it. Browsers with the old key need the new link too.")));
 }
 
 /** A part waiting for its data: a spinner and what it waits for, read out once. */
@@ -91,7 +93,53 @@ export const loading = (text = "Loading…") => el("p", { className: "loading", 
 /** A part whose data didn't come: says so in place, instead of loading forever. */
 export const loadFailed = (what, err) => el("p", { className: "load-failed", role: "alert" }, `Couldn't load ${what}: ${err.message}`);
 
-export const report = (err) => keyless || alert(err.message); // no key: the page already says so
+/** A failed action, in the page: under the row of the button that started it (err.near), else at the foot of the page. */
+export const report = (err) => keyless || say(err.message, err.near); // no key: the page already says so
+
+const rowOf = (b) => b?.closest(".actions, form") ?? b?.parentElement;
+const noteOf = (row) => (row?.nextElementSibling?.classList.contains("inline-note") ? row.nextElementSibling : null);
+/** A message under a button's row; with no row on the page any more, at the foot of the page until you close it. */
+export function say(text, near, tone = "danger") {
+  const row = near?.isConnected ? rowOf(near) : null;
+  if (row) {
+    noteOf(row)?.remove();
+    return row.after(el("p", { className: `inline-note tone-${tone}`, role: "alert" }, text));
+  }
+  $("page-note")?.remove();
+  const close = el("button", { type: "button", className: "icon", ariaLabel: "Close" }, "✕");
+  const note = el("div", { id: "page-note", className: `inline-note tone-${tone}`, role: "alert" }, el("span", {}, text), close);
+  close.onclick = () => note.remove();
+  document.body.append(note);
+}
+
+/**
+ * Asks before an action you can't take back, in the page under `after`: what it does, then the action and Keep.
+ * run(): the action; its error shows in the box. Resolves true once it ran, false on Keep (or Escape).
+ */
+export function ask(after, { title, text, yes, no = "Keep it", run, danger = true }) {
+  after.parentElement.querySelector(":scope > .ask")?.remove();
+  return new Promise((done) => {
+    const go = el("button", { type: "button", className: danger ? "danger-fill" : "primary" }, yes);
+    const keep = el("button", { type: "button" }, no);
+    const box = el("div", { className: "ask", role: "alertdialog", ariaLabel: title }, el("strong", {}, title), el("p", {}, text), el("div", { className: "actions" }, go, keep));
+    const end = (ran) => {
+      box.remove();
+      done(ran);
+    };
+    go.onclick = async () => {
+      try {
+        await run();
+        end(true);
+      } catch (err) {
+        report(err);
+      }
+    };
+    keep.onclick = () => end(false);
+    box.onkeydown = (e) => e.key === "Escape" && (e.stopPropagation(), end(false));
+    after.after(box);
+    keep.focus();
+  });
+}
 export const money = (n) => `$${(n || 0).toFixed(2)}`;
 /** A ticket's cost, against the cost cap when there is one; attention styling at or over it. */
 export const costSpan = (t) =>

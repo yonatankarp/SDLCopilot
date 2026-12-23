@@ -131,3 +131,21 @@ label.opt { display: block; margin: 3px 0; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0s !important; animation-iteration-count: 1 !important; transition-duration: 0s !important; scroll-behavior: auto !important; }
 }
+
+/* A failed action, said in the page (dom.js say()): under its button's row, or at the foot of the page. */
+.inline-note { margin: var(--space-2) 0 0; padding: 6px var(--space-3); border-radius: var(--r-sm); font-size: var(--text-sm);
+  color: color-mix(in srgb, var(--tone) 75%, var(--label)); background: color-mix(in srgb, var(--tone) 10%, var(--surface));
+  box-shadow: inset 3px 0 0 var(--tone); }
+#page-note { position: fixed; left: 50%; bottom: var(--space-4); z-index: 10; transform: translateX(-50%); max-width: min(560px, 90vw);
+  display: flex; align-items: center; gap: var(--space-3); box-shadow: var(--shadow-lg), inset 3px 0 0 var(--tone); }
+#page-note button.icon { flex: none; width: 24px; height: 24px; }
+/* Asked before an action you can't take back (dom.js ask()): what it does, the action in red, Keep beside it. */
+.ask { margin-top: var(--space-2); padding: var(--space-3); border-radius: var(--r-md); background: var(--surface);
+  box-shadow: var(--shadow), inset 3px 0 0 var(--tone-danger); }
+.ask strong { display: block; font-size: var(--text-lg); }
+.ask p { margin: var(--space-1) 0 0; color: var(--label-2); font-size: var(--text-sm); }
+.ask .actions { margin-top: var(--space-3); }
+button.danger-fill { background: var(--tone-danger); color: var(--on-tone); }
+button.danger-fill:hover:not(:disabled) { background: color-mix(in srgb, var(--tone-danger) 88%, #000); }
+/* One line under an action: what it does. */
+.action-note { margin: 0; flex-basis: 100%; }

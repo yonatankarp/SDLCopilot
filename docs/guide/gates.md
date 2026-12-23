@@ -10,7 +10,7 @@ After you create a ticket: first the spec, then the plan.
 
 ## What you see and do
 
-1. **Spec:** what and why, with acceptance criteria. Read it, then **Approve and plan**, or write feedback and **Request changes**; the agent revises.
+1. **Spec:** what and why, with acceptance criteria. Read it, then **Approve and plan**, or write feedback and **Send back**; the agent revises.
 2. **Plan:** how, plus the check command to run. After an approved spec, a **plan check** reads it first: one row per acceptance criterion, covered or not. All covered and nothing else wrong: the build starts without you. Otherwise the plan waits for you with the check's findings above it. **Send back with these findings** is the main button: one click sends them to the planner (with your note, if you wrote one). **Approve and build** builds it as it is, and **Send back** takes your own feedback. A plan you sent back always comes back to you. The plan shows the list of CI steps the check can't run ("CI only"), and the plan check flags CI steps that are in neither the check command nor that list.
 
 **A blocked plan.** When the plan can't be built from the ticket's branch as it is (the code it changes lives on another branch, or it needs access or a decision only you have), the planner says so instead of planning around it. The plan skips the plan check and waits for you, on auto-approve too, with the reason first and no **Approve and build**: the lab refuses to build it. Either name the branch that has the code under **Start from this branch**, or answer in the feedback box and **Send back**. Both write the plan again.

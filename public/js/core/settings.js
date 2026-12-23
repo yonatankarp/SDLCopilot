@@ -21,11 +21,11 @@ const svg = (d) => {
 
 // kind: text, number (unit), money, list (comma-separated), toggle (on/off values), choice (options), model, tier.
 const SECTIONS = [
-  { id: "general", title: "General", blurb: "Where the lab finds repos, and how it starts.", tone: "--series-1", icon: ["M3 6.5h5l1.5 2H17v7.5H3z"], settings: {
+  { id: "general", title: "General", blurb: "Where SDLCopilot finds repos, and how it starts.", tone: "--series-1", icon: ["M3 6.5h5l1.5 2H17v7.5H3z"], settings: {
     REPO_ROOTS: { title: "Repo folders", kind: "list", hint: "Folders searched for git repos you can pick." },
     TARGET_REPO: { title: "Extra repo", kind: "text", hint: "One more repo to offer, picked first in the new-ticket form." },
-    PORT: { title: "Port", kind: "number", hint: "The lab listens on 127.0.0.1 at this port." },
-    OPEN_BROWSER: { title: "Open the browser on first start", kind: "toggle", on: "1", off: "0", fallback: "0", hint: "Opens the link with the page's key when the lab starts." },
+    PORT: { title: "Port", kind: "number", hint: "SDLCopilot listens on 127.0.0.1 at this port." },
+    OPEN_BROWSER: { title: "Open the browser on first start", kind: "toggle", on: "1", off: "0", fallback: "0", hint: "Opens the link with the page's key when SDLCopilot starts." },
   } },
   { id: "runs", title: "Agent runs", blurb: "How many agents work at once, and how far each may go.", tone: "--series-3", icon: ["M6 4.5v11l9-5.5z"], settings: {
     MAX_PARALLEL: { title: "Tickets at once", kind: "number", unit: "tickets", hint: "Tickets whose agent runs at the same time." },
@@ -47,15 +47,15 @@ const SECTIONS = [
   } },
   { id: "prs", title: "Pull requests", blurb: "Watching PRs, and what waits for you before a merge.", tone: "--tone-merged", icon: ["M7.5 5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z", "M7.5 15a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z", "M15.5 5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z", "M6 6.5v7", "M14 6.5c0 4-8 3-8 7"], settings: {
     RISKY_PATHS: { title: "Risky paths", kind: "list", mono: true, hint: "Globs: a PR changing one waits for you before it merges. Built-in ones unless set; remove them all to turn it off." },
-    MERGE_METHOD: { title: "Merge method", kind: "choice", options: ["merge", "squash", "rebase"], fallback: "merge", hint: "How the lab merges a pull request: a merge commit, one squashed commit, or the commits rebased. Pick one the repository allows." },
-    PR_POLL_MIN: { title: "Look at open PRs every", kind: "number", unit: "min", hint: "How often the lab reads CI, reviews and comments on its pull requests." },
+    MERGE_METHOD: { title: "Merge method", kind: "choice", options: ["merge", "squash", "rebase"], fallback: "merge", hint: "How SDLCopilot merges a pull request: a merge commit, one squashed commit, or the commits rebased. Pick one the repository allows." },
+    PR_POLL_MIN: { title: "Look at open PRs every", kind: "number", unit: "min", hint: "How often SDLCopilot reads CI, reviews and comments on its pull requests." },
     MAX_PR_RUNS: { title: "Agent runs per PR", kind: "number", unit: "runs", hint: "Runs on one open PR since your last message." },
-    MAIN_CI_WATCH_MIN: { title: "Wait for CI to start after a merge", kind: "number", unit: "min", hint: "How long the lab waits for CI to start on the merge commit. Checks still running are followed for up to 24 hours, to catch a merge that breaks the base branch." },
+    MAIN_CI_WATCH_MIN: { title: "Wait for CI to start after a merge", kind: "number", unit: "min", hint: "How long SDLCopilot waits for CI to start on the merge commit. Checks still running are followed for up to 24 hours, to catch a merge that breaks the base branch." },
     RETRO: { title: "Retro after a merge", kind: "toggle", on: "on", off: "off", fallback: "on", hint: "The agent looks back at the ticket and proposes instruction changes." },
   } },
   { id: "issues", title: "Issues", blurb: "Starting GitHub issues without you.", tone: "--series-5", icon: ["M4 4.5h12v8H11l-3 3v-3H4z"], settings: {
     AUTO_START: { title: "Start ready issues", kind: "toggle", on: "on", off: "off", fallback: "off", hint: "Starts open issues labelled \u201cagent: ready\u201d by owners, members and collaborators, in the GitHub repos you can pick." },
-    ISSUE_POLL_MIN: { title: "Look for ready issues every", kind: "number", unit: "min", hint: "How often the lab looks for issues to start, while Start ready issues is on." },
+    ISSUE_POLL_MIN: { title: "Look for ready issues every", kind: "number", unit: "min", hint: "How often SDLCopilot looks for issues to start, while Start ready issues is on." },
   } },
   { id: "models", title: "Models", blurb: "Which model each tier is, and each phase's tier and effort.", tone: "--tone-active", icon: ["M6 6h8v8H6z", "M8 3v3M12 3v3M8 14v3M12 14v3M3 8h3M3 12h3M14 8h3M14 12h3"], settings: {
     MODEL_STRONG: { title: "Strong tier", kind: "model", hint: "The model behind the strong tier: any name the agent SDK accepts." },
@@ -221,7 +221,7 @@ function render(data) {
   const shown = q ? sections.map(({ sec, list }) => ({ sec, list: list.filter((s) => matches(s, q)) })).filter((x) => x.list.length) : sections.filter((x) => x.sec.id === ui.tab);
   const restart = settings.filter((s) => s.restart).map((s) => s.name);
   const body = el("div", { className: "settings-body" },
-    ...(restart.length ? [el("div", { className: "settings-banner", role: "status" }, el("strong", {}, "Restart the lab to apply "), restart.join(" and "), ". The rest of your changes already apply.")] : []),
+    ...(restart.length ? [el("div", { className: "settings-banner", role: "status" }, el("strong", {}, "Restart SDLCopilot to apply "), restart.join(" and "), ". The rest of your changes already apply.")] : []),
     ...(shown.length ? shown.map(({ sec, list }) => el("section", { className: "settings-section", ariaLabel: sec.title, style: `--tab: var(${sec.tone})` },
       el("div", { className: "section-head" },
         el("span", { className: "tab-icon large" }, svg(sec.icon)),

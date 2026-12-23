@@ -18,7 +18,7 @@ const pct = (share) => `${Math.round(share * 100)}%`;
 const card = (title, ...body) => el("section", { className: "report-card" }, el("h3", {}, title), ...body);
 const none = (text) => el("p", { className: "muted" }, text);
 const countBars = (groups) => (groups.length ? hbars(groups.map((g) => ({ label: g.reason, value: g.count, text: String(g.count) }))) : none("None."));
-const KEYS = [["agent", "Agent working"], ["lab", "Lab working"], ["you", "Waiting for you"], ["ci", "Waiting for CI"], ["queued", "Queued"]];
+const KEYS = [["agent", "Agent working"], ["lab", "SDLCopilot working"], ["you", "Waiting for you"], ["ci", "Waiting for CI"], ["queued", "Queued"]];
 const rowSplit = (r) => KEYS.map(([key, label]) => ({ key, label, ms: r[key] }));
 
 /** Cost of the tickets created each day, oldest first, with the empty days between. */
@@ -47,10 +47,10 @@ function render(data) {
   const s = data.summary;
   if (!s.count) return root.replaceChildren(bar, asOf, el("p", {}, "No tickets match these filters."));
 
-  const head = ["Title", "Repo", "Status", "Created", "Time split", "Agent", "Lab", "You", "CI", "Queued", "Asks", "Runs", "Cost"];
+  const head = ["Title", "Repo", "Status", "Created", "Time split", "Agent", "SDLCopilot", "You", "CI", "Queued", "Asks", "Runs", "Cost"];
   const rows = data.rows.map((r) => {
     const tr = el("tr", { className: "report-row", tabIndex: 0 },
-      td(r.title, ...(r.active ? [" ", pill("in progress")] : []), ...(r.partial ? [" ", pill("partial data", "Started before the lab recorded all of this")] : [])),
+      td(r.title, ...(r.active ? [" ", pill("in progress")] : []), ...(r.partial ? [" ", pill("partial data", "Started before SDLCopilot recorded all of this")] : [])),
       el("td", { title: r.repo }, repoName(r.repo)), td(r.statusLabel), td(day(r.createdAt)), td(stack(rowSplit(r), duration, undefined, "mini")),
       td(duration(r.agent)), td(duration(r.lab)), td(duration(r.you)), td(duration(r.ci)), td(duration(r.queued)), td(String(r.asks)), td(String(r.runs)), td(money(r.cost)));
     tr.onclick = () => select(r.id);

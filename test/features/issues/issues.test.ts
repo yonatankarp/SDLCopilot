@@ -98,6 +98,9 @@ test("the issue's label: the step, or that it needs you or stopped; none once me
   assert.equal(at("needs_input", "build"), "agent: needs you");
   assert.equal(at("spec_review", "spec", status("Needs you", "Approve spec", "attention")), "agent: needs you");
   assert.equal(at("cancelled", "build"), "agent: stopped");
+  // Your turn on the board, but on the issue the agent stopped: the label stays "stopped".
+  assert.equal(at("failed", "build"), "agent: stopped");
+  assert.equal(at("interrupted", "build"), "agent: stopped");
   assert.equal(at("pr_open", "build", status("In review", "PR open", "success", { step: "ship" })), "agent: pr open");
   assert.equal(at("done", "build", status("Needs you", "Ready to merge", "success", { step: "ship" })), "agent: shipping");
   assert.equal(at("merged", "build", status("Done", "Merged", "merged", { step: "finished" })), null);
