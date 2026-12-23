@@ -1,22 +1,12 @@
-import { el, money, stylesheet } from "../core/dom.js";
+import { el, stylesheet } from "../core/dom.js";
 import { activityNow, askCancel, registerItem, registerNow } from "../core/drawer.js";
 import { md } from "../core/markdown.js";
+import { reviewCard } from "../core/review-card.js";
 import { state } from "../core/state.js";
 
 stylesheet("/css/features/review.css");
 
-// The reviewer's findings: blocking ones went back to the build (or, past the last round, wait for you).
-registerItem("review", (it) => {
-  const { round, blocking, costUsd, turns, tier, effort, model } = it.meta;
-  const verdict = blocking ? `Review ${round}: ${blocking} blocking` : `Review ${round}: passed`;
-  return el(
-    "div",
-    { className: `item review ${blocking ? "fail" : "pass"}` },
-    el("strong", {}, verdict),
-    md(it.text),
-    `${money(costUsd)} · ${turns ?? "?"} turns · ${tier} (${effort}), ${model}`,
-  );
-});
+registerItem("review", reviewCard("Review"));
 
 registerNow("reviewing", activityNow("Review"));
 
@@ -31,4 +21,4 @@ registerNow("review_failed", (t) => {
   const cancel = el("button", { className: "danger", type: "button" }, "Cancel");
   cancel.onclick = () => askCancel(t, cancel.parentElement);
   return { turn: "you", say: "the review failed", item: it, next: "reply below to send the agent back", body, bar: el("div", { className: "actions" }, cancel) };
-});
+}, { reads: ["review"] });

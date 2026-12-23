@@ -6,12 +6,17 @@ import type { Weekly } from "../runner.ts";
 import { EFFORTS, TIERS, type ModelSettings } from "../models.ts";
 import type { Store } from "../store.ts";
 import { COLUMNS, type StatusInfo } from "../statuses.ts";
+import type { PhaseDef } from "../feature.ts";
 
-/** What the page needs to draw the board and the new-ticket form: statuses and their columns, tiers and efforts. */
-export function settings(models: () => ModelSettings, statuses: Record<string, StatusInfo>, store: Store, weekly: () => Weekly | null): Routes {
+/**
+ * What the page needs to draw the board and the new-ticket form: statuses and their columns, the steps' labels
+ * (a phase's own label; the page capitalises the rest), tiers and efforts.
+ */
+export function settings(models: () => ModelSettings, statuses: Record<string, StatusInfo>, store: Store, weekly: () => Weekly | null, phases: PhaseDef[] = []): Routes {
+  const steps = Object.fromEntries(phases.flatMap((p) => (p.label ? [[p.name, p.label]] : [])));
   return {
     routes: [
-      { method: "GET", path: "/api/statuses", handle: () => ({ columns: COLUMNS, statuses }) },
+      { method: "GET", path: "/api/statuses", handle: () => ({ columns: COLUMNS, statuses, steps }) },
       { method: "GET", path: "/api/spend", handle: ({ url }) => ({ usd: store.spentSince(Number(url.searchParams.get("since")) || 0) }) },
       { method: "GET", path: "/api/plan", handle: () => ({ weekly: weekly() }) },
       { method: "GET", path: "/api/models", handle: () => ({ tiers: TIERS, efforts: EFFORTS, defaults: models().defaults }) },

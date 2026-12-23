@@ -1,6 +1,6 @@
 import { ago, renderBoard, stepper, toneIcon } from "./board.js";
 import { $, api, ask, duration, el, loadFailed, loading, money, report } from "./dom.js";
-import { keepDecisions } from "./keep.js";
+import { keepOne } from "./keep.js";
 import { md } from "./markdown.js";
 import { repoName, state, status } from "./state.js";
 
@@ -11,13 +11,13 @@ import { repoName, state, status } from "./state.js";
 const cards = new Map(); // item kind → render(item), or null: recorded, not shown in the conversation
 const tabs = [{ id: "now", render: () => (renderNow(), renderConversation()) }];
 const heads = []; // (ticket) → nodes, shown in the muted line of Now
-const nows = new Map(); // status → render(ticket) → { turn, say, next, body, bar }
+const nows = new Map(); // status → { render(ticket) → { turn, say, next, body, bar, banner }, reads, keeps }
 let tab = "now";
 let lastStatus = null;
 let detailError = null; // the open ticket's detail didn't load: the conversation says so instead of loading forever
-let kept = new Map(); // the screen's card waiting for you, kept across redraws (keep.js)
+let kept = null; // the screen waiting for you, kept across redraws (keep.js)
 function forgetDrafts() {
-  kept = new Map();
+  kept = null;
   $("drawer-head").querySelector(".ask")?.remove(); // a Cancel asked on another ticket
 }
 
@@ -25,13 +25,16 @@ const repeats = new Set(); // item kinds that repeat the agent's last message (a
 /** render(item) → node; null: recorded, not shown. `repeatsAssistant`: the item's text is the message before it. */
 export const registerItem = (kind, render, { repeatsAssistant = false } = {}) => (cards.set(kind, render), repeatsAssistant && repeats.add(kind));
 export const registerHead = (render) => heads.push(render);
-// A run the cost cap held back: Continue runs it once.
-registerHead((t) => (t.status === "cost_cap" && t.held
-  ? [el("button", { type: "button", onclick: () => api("POST", `/api/tickets/${t.id}/continue`).catch(report) }, `Continue: ${t.held}`)]
-  : []));
-/** The Now screen of a status (or several): render(ticket) → { turn: "you" | "lab", say, next, body: Node[], bar?: Node, item? }.
- * `item`: the conversation's item the screen shows (the spec waiting, the question): the conversation leaves it out. */
-export const registerNow = (statuses, render) => [statuses].flat().forEach((s) => nows.set(s, render));
+/**
+ * The Now screen of a status (or several): render(ticket) → { turn: "you" | "lab", say, next, body: Node[], bar?: Node,
+ * banner?: Node[], item? }. `item`: the conversation's item the screen shows (the spec waiting, the question): the
+ * conversation leaves it out. `banner`: buttons in the turn banner.
+ * reads: the item kinds it shows, so it is drawn again when one changes in place (a new item always redraws it).
+ * keeps: the item kinds it waits on; while that item is pending and unchanged, the screen keeps its nodes, so what
+ * you chose or typed, and the focus, survive the redraw.
+ */
+export const registerNow = (statuses, render, { reads = [], keeps = [] } = {}) =>
+  [statuses].flat().forEach((s) => nows.set(s, { render, reads, keeps }));
 
 /** A tab and its panel, after the conversation. */
 export function registerTab(id, label, render) {
@@ -176,39 +179,22 @@ export const askCancel = (t, after) => ask(after, {
   run: () => api("POST", `/api/tickets/${t.id}/cancel`),
 });
 
-/** Retry or Resume: a message on the ticket's own session (the server's follow-up path), so it goes on from where it stopped. */
-function resumeButton(t, label) {
-  const b = el("button", { type: "button", className: "primary" }, label);
-  b.onclick = () => api("POST", `/api/tickets/${t.id}/messages`, { prompt: "Carry on from where you stopped." }).catch(report);
-  return b;
-}
-/** A ticket that stopped: what happened, then Retry (or Resume) with what it does, the reply box below for anything else. */
-function stoppedNow(t, { turn, say, heading, text, label, item }) {
-  return {
-    // item: the error it shows, left out of the conversation above.
-    turn, say, item, next: `${label} goes on from where it stopped`,
-    body: [el("section", { className: "stopped-why" }, el("h3", {}, heading), el("p", {}, text)), costLine(t)],
-    bar: el("div", { className: "actions" }, resumeButton(t, label),
-      el("p", { className: "muted action-note" }, `${label} picks up the same session. To change what it does, write that in the reply box instead.`)),
-  };
-}
-
-const genericNow = (t) => ({ turn: turnOf(t), say: status(t).label ?? t.status, next: "", body: [] });
+const genericNow = { render: (t) => ({ turn: turnOf(t), say: status(t).label ?? t.status, next: "", body: [] }), reads: [], keeps: [] };
 
 // What the Now screen was last built from: a form you are filling in (a question, a note) is not rebuilt by an
 // event that changes nothing on this screen.
 let nowSig = "";
 let nowItem = null; // the id of the item the Now screen shows, left out of the conversation
-const SCREEN_KINDS = ["spec", "plan", "plancheck", "request", "ship", "check", "review", "security", "error", "run"];
-const signature = (t) => JSON.stringify([t, { ...state.detail, items: 0 }, state.items.length, state.items.filter((it) => SCREEN_KINDS.includes(it.kind)).map((it) => [it.id, it.meta.state, it.text.length, it.meta.turns ?? 0]), activity()]);
+const signature = (t, reads) => JSON.stringify([t, { ...state.detail, items: 0 }, state.items.length, state.items.filter((it) => reads.includes(it.kind)).map((it) => [it.id, it.meta.state, it.text.length, it.meta.turns ?? 0]), activity()]);
 
 function renderNow() {
   const t = state.tickets.get(state.selectedId);
   if (!t) return;
-  const sig = signature(t);
+  const screen = nows.get(t.status) ?? genericNow;
+  const sig = signature(t, screen.reads);
   const same = sig === nowSig;
   nowSig = sig;
-  const now = (nows.get(t.status) ?? genericNow)(t);
+  const now = screen.render(t);
   const arrived = (now.item?.id ?? null) !== nowItem;
   if (arrived) {
     nowItem = now.item?.id ?? null;
@@ -219,8 +205,7 @@ function renderNow() {
   $("d-turn").className = `turn-banner tone-${tone}`;
   $("d-turn").replaceChildren(toneIcon(now.turn === "you" && tone === "active" ? "attention" : tone),
     el("div", {}, el("strong", { className: `turn ${now.turn}` }, `${now.turn === "you" ? "Your turn" : "Nothing for you"}: ${now.say}`), ...(now.next ? [el("span", { className: "turn-next" }, now.next)] : [])),
-    // Nothing needed to change (the build changed no code): close it as done, not cancelled.
-    ...(t.status === "needs_decision" ? [el("button", { type: "button", className: "mark-done", title: "Nothing needs to change: close the ticket as done", onclick: () => api("POST", `/api/tickets/${t.id}/done`).catch(report) }, "Mark done")] : []));
+    ...(now.banner ?? []));
   $("d-title").textContent = t.title;
   const parts = [el("span", { className: "repo-tag", title: t.repo }, repoName(t.repo)), ...heads.flatMap((h) => h(t))];
   $("d-sub").replaceChildren(...parts.flatMap((p, i) => (i ? [" · ", p] : [p])));
@@ -228,12 +213,10 @@ function renderNow() {
   if (!same) {
     // A screen that waits for you (a question, a spec or plan, an approval) keeps its nodes while its item is unchanged:
     // its step, what you chose or typed, and the focus survive the redraw.
-    const it = state.items.findLast((i) => ["request", "spec", "plan"].includes(i.kind) && ["pending", "checking"].includes(i.meta.state));
-    const waiting = !!it && now.turn === "you" && (!!now.bar || now.body.some((n) => n.classList?.contains("request")));
-    const unit = { classList: { contains: (c) => waiting && c === "decision" }, body: now.body, bar: now.bar };
-    const swapped = keepDecisions(kept, [{ id: "now", status: t.status, item: it }], [unit]);
+    const it = state.items.findLast((i) => screen.keeps.includes(i.kind) && ["pending", "checking"].includes(i.meta.state));
+    const swapped = keepOne(kept, it && now.turn === "you" ? { status: t.status, item: it } : null, { body: now.body, bar: now.bar });
     kept = swapped.kept;
-    const screen = swapped.nodes[0];
+    const shown = swapped.node;
     const box = $("now-body").contains(document.activeElement) ? $("now-body") : $("now-bar").contains(document.activeElement) ? $("now-bar") : null;
     const active = box ? document.activeElement : null;
     let start, end, dir;
@@ -244,9 +227,9 @@ function renderNow() {
         dir = active.selectionDirection;
       } catch {}
     }
-    $("now-body").replaceChildren(...screen.body);
-    $("now-bar").replaceChildren(...(screen.bar ? [screen.bar] : []));
-    $("now-bar").hidden = !screen.bar;
+    $("now-body").replaceChildren(...shown.body);
+    $("now-bar").replaceChildren(...(shown.bar ? [shown.bar] : []));
+    $("now-bar").hidden = !shown.bar;
     if (active && active.isConnected && document.activeElement !== active) {
       active.focus({ preventScroll: true });
       if (typeof start === "number") try { active.setSelectionRange(start, end, dir ?? "none"); } catch {}
@@ -341,17 +324,6 @@ function plain(it) {
 registerItem("tool", null);
 for (const kind of ["user", "assistant"]) registerItem(kind, (it) => el("div", { className: `item ${it.kind}` }, md(it.text)));
 registerItem("thinking", (it) => el("details", { className: "item thinking" }, el("summary", {}, "Thinking"), md(it.text)));
-
-registerNow("running", (t) => activityNow(t.phase)(t));
-registerNow("queued", () => ({ turn: "lab", say: "queued", next: "it starts when a slot is free", body: [el("p", {}, "Waiting for a free slot.")] }));
-registerNow("failed", (t) => {
-  const error = state.items.findLast((it) => it.kind === "error");
-  return stoppedNow(t, { turn: "you", say: "it failed", heading: "What went wrong", label: "Retry", item: error, text: error?.text ?? "The run failed." });
-});
-registerNow("interrupted", (t) => stoppedNow(t, { turn: "you", say: "a restart stopped the run", heading: "What happened", label: "Retry",
-  text: "Interrupted by a restart. Nothing is lost: the worktree and the agent's session are kept." }));
-registerNow("cancelled", (t) => stoppedNow(t, { turn: "lab", say: "you cancelled it", heading: "Cancelled", label: "Resume",
-  text: "Nothing runs. The worktree and the agent's session are kept, so you can pick it up again." }));
 
 $("followup").onsubmit = async (e) => {
   e.preventDefault();

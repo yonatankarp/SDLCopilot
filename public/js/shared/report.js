@@ -1,8 +1,7 @@
-// The report's data (kept with the Debug tab's functions it is built on, so the two can't disagree): one calculation for report.md, the Report screen and (through the Debug tab's own functions) the Debug tab. No DOM.
-import { askGroups, buildTree, costByPhase, isFailed, timeSplit } from "./model.js";
-import { duration } from "../../core/format.js";
-
-export { duration };
+// The report's data (kept with the Debug tab's functions it is built on, runs.js, so the two can't disagree): one
+// calculation for the server's report.md and (through runs.js) the Debug tab. No DOM: the server imports it.
+import { askGroups, buildTree, costByPhase, isFailed, timeSplit } from "./runs.js";
+import { duration } from "../core/format.js";
 
 export const NOT_COUNTED = new Set(["Done", "Stopped"]);
 export const TOOL_ASK_STATUS = "needs_input";

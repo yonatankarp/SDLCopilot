@@ -3,7 +3,7 @@ import type { FeatureFactory } from "../../core/feature.ts";
 import { when } from "../../core/markdown.ts";
 import type { Ticket } from "../../core/store.ts";
 // @ts-ignore: browser module, plain JS
-import { aggregate, matchesFilter, renderReportMarkdown, rowOf, ticketReport } from "../../../public/js/features/debug/report.js";
+import { aggregate, matchesFilter, renderReportMarkdown, rowOf, ticketReport } from "../../../public/js/shared/report.js";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 

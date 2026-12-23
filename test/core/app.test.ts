@@ -120,6 +120,8 @@ test("settings saved in the app override the environment's, DATA_DIR excepted, a
       assert.deepEqual(await one("MAX_PARALLEL"), { ...(await one("MAX_PARALLEL")), env: "2", saved: "5", effective: "5", source: "saved", restart: false });
       assert.equal(await one("DATA_DIR"), undefined);
       assert.ok(await one("TIER_BUILD"), "each phase's TIER_ setting is offered");
+      // The steps track's labels come from the phases: one that isn't its name capitalised says so.
+      assert.deepEqual((await a.get("/api/statuses")).steps, { plancheck: "Plan check" });
 
       assert.equal((await a.post("VERIFY_ALLOWED_DOMAINS", " registry.npmjs.org ")).status, 200);
       assert.deepEqual(await one("VERIFY_ALLOWED_DOMAINS"), { ...(await one("VERIFY_ALLOWED_DOMAINS")), saved: "registry.npmjs.org", effective: "registry.npmjs.org", source: "saved", restart: false });

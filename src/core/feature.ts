@@ -226,6 +226,8 @@ export interface Job extends JobOptions {
 
 export interface PhaseDef {
   name: string;
+  /** What the page calls it on the steps track, when that isn't its name capitalised ("Plan check"). */
+  label?: string;
   /** Where it comes in a ticket's flow (spec 10, plan 20, build 30, review 40): the order of the model pickers. */
   order: number;
   tools: string[];

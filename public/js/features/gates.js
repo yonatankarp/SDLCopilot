@@ -2,6 +2,7 @@ import { $, api, duration, el, money, report, stylesheet } from "../core/dom.js"
 import { activityNow, registerHead, registerItem, registerNow } from "../core/drawer.js";
 import { blocks, sections } from "../core/doc.js";
 import { md } from "../core/markdown.js";
+import { registerTicketPart } from "../core/new-ticket.js";
 import { state } from "../core/state.js";
 
 // The spec and the plan: approve, or send back with feedback (the server's gates feature).
@@ -28,7 +29,6 @@ const section = el("section", { className: "run-settings" },
   el("p", { className: "muted" }, "What stops for you, and what the agent decides on its own."),
   spec.row, planner.row, auto.row);
 section.setAttribute("aria-labelledby", "run-settings-heading");
-$("new").querySelector(".dialog-foot").before(section);
 // Auto-approve asks nobody, so Planner decides shows on and is locked; turned off again, it returns to what it was.
 let before = planner.box.checked;
 function lock() {
@@ -44,12 +44,17 @@ function lock() {
   }
 }
 auto.box.addEventListener("change", lock);
-$("new").addEventListener("reset", () => setTimeout(() => {
-  planner.box.disabled = false;
-  planner.box.checked = planner.box.defaultChecked;
-  before = planner.box.checked;
-  lockNote.hidden = true;
-}));
+registerTicketPart({
+  node: section,
+  value: () => ({ specFirst: spec.box.checked, plannerDecides: planner.box.checked, autoApprove: auto.box.checked }),
+  // The form's reset put the switches back to their defaults; Planner decides is unlocked too.
+  onReset: () => {
+    planner.box.disabled = false;
+    planner.box.checked = planner.box.defaultChecked;
+    before = planner.box.checked;
+    lockNote.hidden = true;
+  },
+});
 registerHead((t) => [
   // The setting and what it means, both in view (not in a tooltip).
   ...(t.autoApprove ? [el("span", {}, el("span", { className: "pill tone-neutral" }, "Auto-approve"), " nothing stops for you")] : []),
@@ -223,9 +228,9 @@ function splitNow(t) {
   const hint = el("p", { className: "muted" }, "Keep as one: the spec is written again for the whole request.");
   return { turn: "you", say, next: "then the spec waits for you", item: it, body, bar: el("div", { className: "actions" }, yes, no, hint) };
 }
-registerNow("split_review", splitNow);
+registerNow("split_review", splitNow, { reads: ["spec"], keeps: ["spec"] });
 
-registerNow(["spec_review", "plan_review"], (t) => docNow(t.status === "spec_review" ? "spec" : "plan")(t));
+registerNow(["spec_review", "plan_review"], (t) => docNow(t.status === "spec_review" ? "spec" : "plan")(t), { reads: ["spec", "plan", "plancheck", "run"], keeps: ["spec", "plan"] });
 
 // The document repeats the agent's last message: the conversation shows it once, as the document.
 registerItem("spec", renderDoc, { repeatsAssistant: true });

@@ -2,7 +2,7 @@ import { $, el, money, stylesheet } from "../core/dom.js";
 import { detailPlaceholder, registerItem, registerTab } from "../core/drawer.js";
 import { state } from "../core/state.js";
 import { hbars, lanes, legend, stack } from "../core/charts.js";
-import { askGroups, buildTree, contextOf, costByPhase, EMPTY, entryMatches, filterCalls, filterCounts, FILTERS, flat, isFailed, isRunning, modelOf, oneLine, timeSplit } from "./debug/model.js";
+import { askGroups, buildTree, contextOf, costByPhase, EMPTY, entryMatches, filterCalls, filterCounts, FILTERS, flat, isFailed, isRunning, modelOf, oneLine, timeSplit } from "../shared/runs.js";
 
 // The Debug tab: where the time went, what it cost, why you were asked, and the runs with their tool calls.
 stylesheet("/css/features/debug.css");
@@ -163,7 +163,7 @@ function renderDebug() {
   if (!state.detail) return void ((lastSig = ""), $("debug").replaceChildren(detailPlaceholder("the runs")));
   const { items } = state;
   const timeline = state.detail?.timeline ?? [];
-  const sig = [state.detail?.id, items.length, items.reduce((m, i) => Math.max(m, i.ts), 0), timeline.length, filter, items.filter((i) => i.kind === "run").map((r) => r.meta.turns ?? "-").join()].join(":");
+  const sig = [state.detail?.ticket?.id, items.length, items.reduce((m, i) => Math.max(m, i.ts), 0), timeline.length, filter, items.filter((i) => i.kind === "run").map((r) => r.meta.turns ?? "-").join()].join(":");
   if (sig === lastSig) return;
   lastSig = sig;
   const box = scroller($("debug"));

@@ -651,7 +651,7 @@ test("Start from the backlog while the dialog is on another repo: the issue's te
   const timer = setTimeout(() => release(), 300);
   page.on("request", (r) => /\/api\/issues\/6\?/.test(r.url()) && (order.push("issue asked"), release()));
   await page.route(/\/api\/intent-forms/, async (route) => (await held, await route.continue(), order.push("forms in")));
-  const forms = page.evaluate(() => new Promise((r) => document.getElementById("new")!.addEventListener("forms", r, { once: true }))); // the dialog's "forms loaded"
+  const forms = page.waitForResponse((r) => /\/api\/intent-forms/.test(r.url())); // the dialog's forms, held above
   await page.getByRole("navigation", { name: "Screens" }).getByRole("link", { name: /^Backlog/ }).click();
   const backlog = page.getByRole("region", { name: "Backlog" });
   // Issue #6's row: other tests may have started or reordered the others.

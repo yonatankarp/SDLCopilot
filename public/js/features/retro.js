@@ -38,7 +38,7 @@ registerNow("proposal_review", () => {
   };
   note.oninput = () => note.setCustomValidity("");
   return { turn: "you", say, next, item: it, body, bar: el("div", { className: "actions" }, note, approve, back, reject) };
-});
+}, { reads: ["proposal", "error", "user"], keeps: ["proposal"] });
 registerNow("proposing", activityNow("Revising the proposal"));
 
 // The retro's note on the merged ticket: what it concluded, and what it cost.

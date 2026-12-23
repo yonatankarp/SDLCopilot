@@ -1,13 +1,15 @@
 import { $, api, el, loading, report, stylesheet } from "../../core/dom.js";
 import { select } from "../../core/drawer.js";
 import { chosenModels } from "../../core/models.js";
-import { state } from "../../core/state.js";
+import { ownTicketDialog, partValues, tellParts } from "../../core/new-ticket.js";
+import { repoName, state } from "../../core/state.js";
 
 stylesheet("/css/features/tickets.css");
 
 // The new-ticket dialog: intent forms (GitHub's issue-form schema, from the lab or the target repo) and Create.
 // A form file is repo content, so its text is set as text too. The browser's checks (required) are a
-// convenience: the server checks every answer against the form again.
+// convenience: the server checks every answer against the form again. Other features add their parts through
+// core/new-ticket.js: this file tells them what happened (tellParts) and sends what they hold (partValues).
 
 let forms = [];
 let formId = null; // null: Blank, free text
@@ -27,6 +29,7 @@ export function renderPicker() {
           appendix = "";
           renderPicker();
           renderFields();
+          tellParts("onForm");
         },
       }, name),
     )),
@@ -82,12 +85,6 @@ function answers(f, form) {
 }
 
 // A repo can bring its own intent forms (docs/agentic/templates), so they follow the chosen repo.
-/** What features add to the dialog, sent by name: the run settings (gates: Spec first, Planner decides, Auto-approve), and fields marked data-option (issues: the issue). */
-const options = (f) => ({
-  ...Object.fromEntries([...f.querySelectorAll("#new .run-settings input[type=checkbox]")].map((i) => [i.name, i.checked])),
-  ...Object.fromEntries([...f.querySelectorAll("[data-option]")].filter((i) => i.value).map((i) => [i.name, i.value])),
-});
-
 /** Blank alone: no repo, or its forms couldn't be read. */
 export function noForms() {
   forms = [];
@@ -97,9 +94,6 @@ export function noForms() {
   renderFields();
 }
 
-// A feature that prefills waits for this after changing the repo (issues: Start), loaded or not.
-const formsLoaded = () => $("new").dispatchEvent(new Event("forms"));
-
 /** A repo with no ticket yet gets the setup ticket offered first. */
 function renderSetup(repo) {
   $("repo-setup").hidden = !repo || [...state.tickets.values()].some((t) => t.repo === repo);
@@ -108,7 +102,7 @@ function renderSetup(repo) {
 $("setup-create").onclick = async () => {
   const f = $("new");
   try {
-    const t = await api("POST", "/api/tickets", { repo: f.repo.value, setup: true, models: chosenModels(f), ...options(f) });
+    const t = await api("POST", "/api/tickets", { repo: f.repo.value, setup: true, models: chosenModels(f), ...partValues() });
     state.tickets.set(t.id, t);
     renderSetup(f.repo.value);
     dialog.close();
@@ -118,7 +112,7 @@ $("setup-create").onclick = async () => {
   }
 };
 
-export async function loadForms() {
+async function fetchForms() {
   const repo = $("new").repo.value;
   renderSetup(repo);
   if (!repo) return noForms();
@@ -128,7 +122,6 @@ export async function loadForms() {
     ({ forms: list, errors } = await api("GET", `/api/intent-forms?repo=${encodeURIComponent(repo)}`));
   } catch (err) {
     noForms();
-    formsLoaded();
     throw err;
   }
   forms = list;
@@ -136,16 +129,39 @@ export async function loadForms() {
   if (!forms.some((f) => f.id === formId)) formId = (forms.find((f) => f.id === "feature") ?? forms[0])?.id ?? null;
   renderPicker();
   renderFields();
-  formsLoaded();
+}
+
+/** The chosen repo's forms; a repo the server refuses (no commit yet…) says why next to the picker, not in an alert. Never rejects. */
+export const loadForms = () =>
+  fetchForms().then(() => $("repo-hint").classList.remove("needs"), (err) => {
+    const repo = $("new").repo.value;
+    $("repo-hint").textContent = err.message.replace(repo, repoName(repo));
+    $("repo-hint").classList.add("needs");
+  });
+
+let chosen = ""; // the repo really chosen ("Add a repo…" in the picker is an action, not a choice)
+export const chosenRepo = () => chosen;
+/** Shows `repo` as chosen. announce: you chose it now: it is remembered, its forms load, the parts hear of it. */
+export function chooseRepo(repo, { announce = true } = {}) {
+  chosen = $("new").repo.value = repo;
+  if (!announce) return Promise.resolve();
+  localStorage.setItem("repo", repo);
+  $("repo-hint").textContent = "";
+  const loaded = loadForms();
+  tellParts("onRepo", repo);
+  return loaded;
 }
 
 // What you typed stays when you close the dialog; a ticket created resets it.
 const dialog = $("new-dialog");
-$("new-open").onclick = () => {
+async function open({ repo } = {}) {
+  if (repo && repo !== chosen) await chooseRepo(repo); // its forms first: arriving later, they would replace a prefill
   $("models").open = false;
   dialog.showModal();
   $("fields").querySelector("input, textarea, select")?.focus(); // the first thing you write, not ✕
-};
+  tellParts("onOpen", chosen);
+}
+$("new-open").onclick = () => open();
 $("new-close").onclick = () => dialog.close();
 // A click on the backdrop (the form fills the dialog). A block body: an on-handler that returns false cancels the
 // click, and every click inside the dialog would lose its default (Create ticket wouldn't submit).
@@ -159,11 +175,12 @@ $("new").onsubmit = async (e) => {
   const form = forms.find((x) => x.id === formId);
   const intent = form ? { form: form.id, answers: answers(f, form), ...(appendix && { appendix }) } : { prompt: f.prompt.value };
   try {
-    const t = await api("POST", "/api/tickets", { repo: f.repo.value, title: f.title.value, models: chosenModels(f), ...options(f), ...intent });
+    const t = await api("POST", "/api/tickets", { repo: f.repo.value, title: f.title.value, models: chosenModels(f), ...partValues(), ...intent });
     f.reset();
     appendix = "";
     f.repo.value = localStorage.getItem("repo") ?? ""; // the next ticket likely goes to the same repo
     renderFields(); // back to the form's own defaults
+    tellParts("onReset");
     state.tickets.set(t.id, t);
     dialog.close();
     await select(t.id);
@@ -172,9 +189,9 @@ $("new").onsubmit = async (e) => {
   }
 };
 
-// A feature can fill the dialog (issues: an issue you picked) with a "prefill" event on the form: a form's id and its
-// answers by field id (the server matched them), or free text in Blank.
-$("new").addEventListener("prefill", ({ detail }) => {
+// A feature can fill the dialog (issues: an issue you picked): a form's id and its answers by field id (the server
+// matched them), or free text in Blank. The cursor goes to the first field.
+function prefill(detail) {
   const f = $("new");
   const form = detail.form ? forms.find((x) => x.id === detail.form) : null;
   formId = form?.id ?? null;
@@ -182,8 +199,8 @@ $("new").addEventListener("prefill", ({ detail }) => {
   renderPicker();
   renderFields();
   f.title.value = detail.title;
-  if (!form) return void (f.prompt.value = detail.prompt);
-  for (const field of form.body) {
+  if (!form) f.prompt.value = detail.prompt;
+  for (const field of form?.body ?? []) {
     if (field.type === "markdown") continue;
     const value = detail.answers?.[field.id];
     const name = `f-${field.id}`;
@@ -193,4 +210,7 @@ $("new").addEventListener("prefill", ({ detail }) => {
       for (const o of f.elements[name].options) o.selected = !!o.value && (value ?? []).includes(o.value);
     } else f.elements[name].value = value ?? "";
   }
-});
+  $("fields").querySelector("input, textarea, select")?.focus();
+}
+
+ownTicketDialog({ open, prefill });

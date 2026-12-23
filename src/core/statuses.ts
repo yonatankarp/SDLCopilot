@@ -65,8 +65,6 @@ export interface Summary {
   line?: string;
   /** The button's label. */
   action?: string;
-  /** The drawer tab the button opens; default: the conversation. */
-  tab?: string;
   /** The words shown in Working on it. */
   phase?: string;
 }

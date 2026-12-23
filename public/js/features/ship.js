@@ -99,8 +99,9 @@ registerNow(["pr_open", "pr_needs_you"], (t) => {
   };
   body.push(costLine(t));
   const next = held ? "held, it won't merge until you release it" : noCi ? "merge it on GitHub when you're ready" : t.status === "pr_open" ? (state.detail?.riskyFlag ? "it waits for you when CI is green" : "it merges when CI is green") : "the pull request needs you";
-  return { turn: held || t.status === "pr_open" ? "lab" : "you", say: held ? next : t.status === "pr_open" ? next : "the pull request needs you", next: held ? "" : t.status === "pr_open" ? "" : "", body, bar: el("div", { className: "actions" }, hold) };
-});
+  const lab = held || t.status === "pr_open";
+  return { turn: lab ? "lab" : "you", say: lab ? next : "the pull request needs you", next: "", body, bar: el("div", { className: "actions" }, hold) };
+}, { reads: ["check", "review", "ship", "run"] });
 
 registerNow(["done", "ship_failed"], (t) => {
   const github = state.detail?.github;
@@ -119,7 +120,7 @@ registerNow(["done", "ship_failed"], (t) => {
     yes: "Merge", no: "Not yet", run: send, danger: false,
   }));
   return { turn: "you", say: failed ? "shipping failed" : github ? "open the pull request" : "merge it", next: "", body, bar: el("div", { className: "actions" }, ship) };
-});
+}, { reads: ["error"] });
 
 registerNow(["pr_held"], (t) => {
   const { riskyHeld, decided } = state.detail ?? {};
@@ -138,11 +139,11 @@ registerNow(["pr_held"], (t) => {
     }
   };
   return { turn: "you", say: "it changes risky paths: merge it when you're ready", next: "", body, bar: el("div", { className: "actions" }, merge) };
-});
+}, { reads: ["check", "review", "run"] });
 
 registerNow("shipping", activityNow("Ship"));
 
 for (const [s, text, label] of [["merged", "Merged.", "merged"], ["pr_closed", "The pull request was closed without merging.", "closed"]])
-  registerNow(s, (t) => ({ turn: "lab", say: label, next: "", body: [el("p", {}, text, " ", ...[prLink(t.prUrl, "Pull request ↗")].filter(Boolean)), changesList(t), costLine(t)] }));
+  registerNow(s, (t) => ({ turn: "lab", say: label, next: "", body: [el("p", {}, text, " ", ...[prLink(t.prUrl, "Pull request ↗")].filter(Boolean)), changesList(t), costLine(t)] }), { reads: ["run"] });
 
 $("drawer").addEventListener("select", () => $("diff-dialog").open && $("diff-dialog").close());

@@ -5,6 +5,7 @@ import { loadModels } from "./core/models.js";
 import { loadRepos } from "./features/tickets/repos.js";
 import { state } from "./core/state.js";
 // Features that plug into the drawer (item cards, tabs, head actions). Add a feature: one line here.
+import "./core/statuses.js";
 import "./core/requests.js";
 import "./features/gates.js";
 import "./features/retro.js";
@@ -24,9 +25,9 @@ import { showScreen } from "./core/screens.js";
 // The board's columns and what each status allows come from the server (statuses.ts): one table, not two.
 showScreen(); // every feature has added its screen
 connect();
-api("GET", "/api/statuses")
-  .then(({ columns, statuses }) => Object.assign(state, { columns, statuses }), report)
+const statuses = api("GET", "/api/statuses").then(({ columns, statuses, steps }) => Object.assign(state, { columns, statuses, steps }), report);
+statuses
   .then(loadTickets) // a ticket's section comes from its status
   .catch((err) => $("board").querySelector(".no-key") || $("board").replaceChildren(loadFailed("the tickets", err)));
-loadModels().then(renderBoard); // the phases: the steps on a card
+statuses.then(loadModels).then(renderBoard); // the phases, by their labels: the steps on a card
 loadRepos();

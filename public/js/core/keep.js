@@ -1,21 +1,14 @@
-// Cards that wait for you survive a redraw: the same item, still waiting, keeps its node (what you entered, its step).
+// The Now screen that waits for you survives a redraw: the same item, still waiting, keeps its nodes (what you
+// entered, its step, the focus).
 
 /**
- * kept: Map<itemId, { sig: string, node }> from the last render.
- * shown: the items rendered, in order; nodes: their freshly rendered nodes (same order).
- * Returns { nodes, kept }: nodes with each fresh decision card swapped for the kept node when the item is unchanged,
- * and the new map (only today's decision cards).
+ * kept: { sig, node } from the last render, or null. waiting: what the screen waits on (its item and status), or
+ * null when it waits on nothing. fresh: the screen just rendered.
+ * Returns { node, kept }: the kept node while `waiting` is unchanged, else `fresh`; and what to keep for next time.
  */
-export function keepDecisions(kept, shown, nodes) {
-  const next = new Map();
-  const out = nodes.map((fresh, i) => {
-    if (!fresh.classList.contains("decision")) return fresh;
-    const id = shown[i].id;
-    const sig = JSON.stringify(shown[i]);
-    const prev = kept.get(id);
-    const used = prev && prev.sig === sig ? prev.node : fresh;
-    next.set(id, { sig, node: used });
-    return used;
-  });
-  return { nodes: out, kept: next };
+export function keepOne(kept, waiting, fresh) {
+  if (!waiting) return { node: fresh, kept: null };
+  const sig = JSON.stringify(waiting);
+  const node = kept?.sig === sig ? kept.node : fresh;
+  return { node, kept: { sig, node } };
 }
