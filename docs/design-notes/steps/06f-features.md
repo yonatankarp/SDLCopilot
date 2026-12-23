@@ -119,6 +119,13 @@ The first pass inverted the runner. Then the rest of the code got the same rule,
 
 The page follows the server. The agent's requests and questions are the core's (the core asks), so `core/requests.js` renders them. Gates keeps the spec and plan cards. Review got its own module, split out of checks. The drawer used to hide the agent's message before a spec or plan card by naming them; now a feature says so when it registers the card: `registerItem("plan", render, { repeatsAssistant: true })`. The repo list lives in the core's `state`, so the board can show a repo's name without importing the tickets feature.
 
+Later (audit batch D) the last places where the page's core named a feature's data went the same way:
+
+- A Now screen says which item kinds it reads and which it waits on: `registerNow(statuses, render, { reads, keeps })`. The drawer redraws it when one of those items changes in place, and keeps its nodes (what you typed, the focus) while the item it waits on is unchanged.
+- The steps track takes its labels from the server (`steps` in `GET /api/statuses`, from a phase's `label`).
+- The new-ticket dialog belongs to the tickets feature, and gates and issues add to it through `core/new-ticket.js`: `registerTicketPart({ node, place, value, onRepo, onOpen, onForm, onReset })`, `openNewTicket({ repo })` and `prefillTicket(detail)`. Before, they reached into its markup, sent custom events and stopped each other's listeners.
+- The pure code the server also runs (the report, and the Debug tab's functions it is built on) lives in `public/js/shared/`.
+
 In Kotlin you would make `core` a Gradle module and each feature a module that depends on it; the compiler would refuse a wrong import. With no build here, the rule is a test: `architecture.test.ts` reads every relative import under `src/` and `public/js/` and fails on a core file that imports a feature, or a feature that imports another one.
 
 ## How we know nothing changed

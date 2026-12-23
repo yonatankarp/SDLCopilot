@@ -44,4 +44,4 @@ registerNow("checks_failed", (t) => {
     ),
   );
   return { turn: "you", say: "the checks failed", item: it, next: "retry the checks, or reply below to send the agent back", body, bar: el("div", { className: "actions" }, retry, cancel) };
-});
+}, { reads: ["check"] });

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 // @ts-ignore: browser module, plain JS
-import { askGroups, buildTree, contextOf, costByPhase, filterCounts, matches, entryMatches, oneLine, timeSplit } from "../../../public/js/features/debug/model.js";
+import { askGroups, buildTree, contextOf, costByPhase, filterCounts, matches, entryMatches, oneLine, timeSplit } from "../../../public/js/shared/runs.js";
 
 const M = 60_000;
 const STATUSES: Record<string, { column: string }> = {

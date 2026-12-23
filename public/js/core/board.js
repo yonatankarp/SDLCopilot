@@ -3,7 +3,7 @@ import { tiles } from "./charts.js";
 import { select } from "./drawer.js";
 import { updateTitle } from "./notify.js";
 import { current as currentScreen, registerScreen, renderNav } from "./screens.js";
-import { repoName, state, status } from "./state.js";
+import { repoName, state, status, stepLabel } from "./state.js";
 
 /** The status table's label, in its colour. */
 export const pill = (t) => el("span", { className: `pill tone-${status(t).tone ?? "neutral"}` }, status(t).label ?? t.status);
@@ -11,15 +11,14 @@ export const pill = (t) => el("span", { className: `pill tone-${status(t).tone ?
 // spec → plan → build → review → ship: the phases, then the steps statuses add after them (ship), as the server lists them.
 const allSteps = () => [...new Set([...state.phases, ...Object.values(state.statuses).map((s) => s.step).filter((s) => s && s !== "finished")])];
 const stepOf = (t, all) => (status(t).step === "finished" ? all.length : all.indexOf(status(t).step ?? t.phase));
-export const STEP_NAMES = { spec: "Spec", plan: "Plan", plancheck: "Plan check", build: "Build", review: "Review", security: "Security", retro: "Retro", ship: "Ship" };
 
 /** The phases as a track: done, the current one, to come. Its words are for the eye; the label says where it is. */
 export function stepper(t) {
   const all = allSteps();
   const i = stepOf(t, all);
   const failed = status(t).tone === "danger";
-  return el("ol", { className: "phase-track", ariaLabel: i < 0 ? "Not started" : i >= all.length ? "All steps done" : `Step ${i + 1} of ${all.length}: ${STEP_NAMES[all[i]] ?? all[i]}` },
-    ...all.map((s, k) => el("li", { className: k < i ? "done" : k === i ? (failed ? "now failed" : "now") : "", ariaHidden: "true" }, STEP_NAMES[s] ?? s)));
+  return el("ol", { className: "phase-track", ariaLabel: i < 0 ? "Not started" : i >= all.length ? "All steps done" : `Step ${i + 1} of ${all.length}: ${stepLabel(all[i])}` },
+    ...all.map((s, k) => el("li", { className: k < i ? "done" : k === i ? (failed ? "now failed" : "now") : "", ariaHidden: "true" }, stepLabel(s))));
 }
 
 /** Each tone's icon, on a tile of its colour. */
@@ -133,7 +132,7 @@ function taskText(t) {
   return p.stopped ? `stopped at item ${p.n} of ${p.total}` : `item ${p.n} of ${p.total}: ${p.title}`;
 }
 
-// Only the oldest-waiting row's button is filled: one clear next thing to do, the others stay quiet.
+// The repo by its short name; its folder on hover.
 const repoTag = (t) => el("span", { className: "repo-tag", title: t.repo }, repoName(t.repo));
 
 // Only the oldest-waiting row's button is filled: one clear next thing to do, the others stay quiet.
@@ -142,7 +141,7 @@ function needsRow(t, primary) {
   const act = el("button", { type: "button", className: primary ? "primary action" : "action" }, t.summary?.action ?? "Open");
   act.onclick = (e) => {
     e.stopPropagation();
-    select(t.id, { decision: true, tab: t.summary?.tab });
+    select(t.id, { decision: true });
   };
   return row(t, toneIcon(status(t).tone ?? "attention"), title(t), line(repoTag(t), " ", parts.filter(Boolean).join(" · ")),
     el("span", { className: "when" }, `waiting ${ago(t.statusSince)}`), act);

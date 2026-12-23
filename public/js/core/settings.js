@@ -1,5 +1,6 @@
 import { $, api, el, loadFailed, loading, stylesheet } from "./dom.js";
 import { registerScreen } from "./screens.js";
+import { stepLabel } from "./state.js";
 
 // The Settings screen: a value saved here beats an npm start flag, which beats the environment variable. Changes
 // apply at once, except PORT and OPEN_BROWSER, which show "Restart to apply".
@@ -63,7 +64,8 @@ const SECTIONS = [
     MODEL_FAST: { title: "Fast tier", kind: "model", hint: "The model behind the fast tier: any name the agent SDK accepts." },
   } },
 ];
-const PHASES = { plancheck: "Plan check", security: "Security review" };
+// Settings name the security phase in full ("Security phase" reads like the lab's own security).
+const PHASES = { security: "Security review" };
 const OTHER = { id: "other", title: "Other", blurb: "Settings without a section yet.", tone: "--tone-neutral", icon: ["M5 10h.01M10 10h.01M15 10h.01"], settings: {} };
 
 function describe(s) {
@@ -71,7 +73,7 @@ function describe(s) {
   const phase = /^TIER_(.+)$/.exec(s.name);
   if (phase) {
     const p = phase[1].toLowerCase();
-    const title = PHASES[p] ?? `${p[0].toUpperCase()}${p.slice(1)}`;
+    const title = PHASES[p] ?? stepLabel(p);
     return { sec: SECTIONS.at(-1), meta: { title: `${title} phase`, kind: "tier", phase: p, hint: `The tier and effort a new ticket's ${title.toLowerCase()} phase starts with. The new-ticket form can change them.` } };
   }
   return { sec: OTHER, meta: { title: s.name, kind: "text" } };

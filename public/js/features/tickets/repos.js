@@ -1,20 +1,17 @@
 import { $, api, el, loadFailed, report } from "../../core/dom.js";
 import { renderBoard } from "../../core/board.js";
-import { repoName, state } from "../../core/state.js";
-import { loadForms, noForms } from "./forms.js";
+import { state } from "../../core/state.js";
+import { chooseRepo, chosenRepo, loadForms, noForms } from "./forms.js";
 
 // Repositories: found in REPO_ROOTS on the server, or cloned from GitHub; each ticket names its own.
 
-
 const ADD = "__add__";
-let current = ""; // the repo that is really chosen ("Add a repo…" is an action, not a choice)
 
 function renderRepos(selected) {
   const f = $("new");
   const opt = (r) => el("option", { value: r.path, title: r.path }, r.source === "github" ? `${r.name} (GitHub)` : r.name);
   f.repo.replaceChildren(el("option", { value: "", disabled: true }, state.repos.length ? "Choose a repository" : "No repositories yet"), ...state.repos.map(opt), el("option", { value: ADD }, "Add a repo…"));
-  f.repo.value = state.repos.some((r) => r.path === selected) ? selected : "";
-  current = f.repo.value;
+  chooseRepo(state.repos.some((r) => r.path === selected) ? selected : "", { announce: false });
 }
 
 async function fetchRepos(selected) {
@@ -33,16 +30,8 @@ export async function loadRepos() {
     noForms();
     return $("repo-hint").replaceChildren(loadFailed("the repositories", err));
   }
-  await formsFor();
+  await loadForms();
 }
-
-// The chosen repo's forms; a repo the server refuses (no commit yet…) says why next to the picker, not in an alert.
-const formsFor = () =>
-  loadForms().then(() => $("repo-hint").classList.remove("needs"), (err) => {
-    const repo = $("new").repo.value;
-    $("repo-hint").textContent = err.message.replace(repo, repoName(repo));
-    $("repo-hint").classList.add("needs");
-  });
 
 const openAdd = () => {
   const f = $("new");
@@ -59,21 +48,13 @@ const closeAdd = ({ clear }) => {
   f.repo.focus();
 };
 
-// Capture phase: "Add a repo…" is not a choice, so the other change listeners (issues.js) must not see it.
-$("new").addEventListener("change", (e) => {
+// "Add a repo…" is not a choice: the picker goes back to the chosen repo and the clone box opens.
+$("new").repo.addEventListener("change", () => {
   const f = $("new");
-  if (e.target !== f.repo) return;
-  if (f.repo.value === ADD) {
-    e.stopPropagation();
-    f.repo.value = current;
-    openAdd();
-    return;
-  }
-  current = f.repo.value;
-  localStorage.setItem("repo", current);
-  $("repo-hint").textContent = "";
-  formsFor();
-}, true);
+  if (f.repo.value !== ADD) return void chooseRepo(f.repo.value);
+  f.repo.value = chosenRepo();
+  openAdd();
+});
 
 $("clone-cancel").onclick = () => closeAdd({ clear: true });
 
@@ -99,7 +80,7 @@ $("clone").onclick = async () => {
     localStorage.setItem("repo", repo.path);
     await fetchRepos(repo.path);
     closeAdd({ clear: true });
-    f.repo.dispatchEvent(new Event("change", { bubbles: true })); // saves it, loads its forms and issues
+    void chooseRepo(repo.path); // saves it, loads its forms and issues
   } catch (err) {
     report(err);
   } finally {
