@@ -38,7 +38,7 @@ test("asks: AC3", () => {
   const items = [run(0), ...asked("a"), ...asked("b"), item("request", 9, { tool: "AskUserQuestion", state: "answered", input: {} }, "q?")];
   const timeline = log([["spec_review", 1], ["needs_input", 1], ["spec_review", 1], ["needs_input", 1], ["plan_review", 1], ["needs_input", 1]]);
   const r = make({ items, timeline });
-  assert.deepEqual(r.asks.tool, { total: 3, groups: [{ reason: "Not covered by the lab's rules", count: 2 }, { reason: "The agent asked a question", count: 1 }] });
+  assert.deepEqual(r.asks.tool, { total: 3, groups: [{ reason: "Not covered by SDLCopilot's rules", count: 2 }, { reason: "The agent asked a question", count: 1 }] });
   assert.deepEqual(r.asks.gates, { total: 3, groups: [{ reason: "Approve spec", count: 2 }, { reason: "Approve plan", count: 1 }] });
   assert.equal(r.asks.total, 6);
 });

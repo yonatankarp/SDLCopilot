@@ -1,4 +1,4 @@
-import { $, api, costSpan, el, icon, money, report } from "./dom.js";
+import { $, api, costSpan, el, icon, money, report, say } from "./dom.js";
 import { tiles } from "./charts.js";
 import { select } from "./drawer.js";
 import { updateTitle } from "./notify.js";
@@ -11,7 +11,7 @@ export const pill = (t) => el("span", { className: `pill tone-${status(t).tone ?
 // spec → plan → build → review → ship: the phases, then the steps statuses add after them (ship), as the server lists them.
 const allSteps = () => [...new Set([...state.phases, ...Object.values(state.statuses).map((s) => s.step).filter((s) => s && s !== "finished")])];
 const stepOf = (t, all) => (status(t).step === "finished" ? all.length : all.indexOf(status(t).step ?? t.phase));
-const STEP_NAMES = { spec: "Spec", plan: "Plan", plancheck: "Plan check", build: "Build", review: "Review", security: "Security", retro: "Retro", ship: "Ship" };
+export const STEP_NAMES = { spec: "Spec", plan: "Plan", plancheck: "Plan check", build: "Build", review: "Review", security: "Security", retro: "Retro", ship: "Ship" };
 
 /** The phases as a track: done, the current one, to come. Its words are for the eye; the label says where it is. */
 export function stepper(t) {
@@ -187,7 +187,7 @@ function movedNote(repo) {
     try {
       const { repaired } = await api("POST", "/api/repos/moved", { from: repo, to: pick.value });
       localStorage.setItem("repo-filter", pick.value);
-      if (!repaired) alert("The tickets moved, but git could not relink their worktrees: run git worktree repair in the new folder.");
+      if (!repaired) say("The tickets moved, but git could not relink their worktrees: run git worktree repair in the new folder.", null, "attention");
       await loadTickets();
     } catch (err) {
       report(err);
@@ -223,7 +223,7 @@ function doneSection(done) {
   return section("Done this week", [el("span", { className: "count" }, done.length)], ...body);
 }
 
-/** Failed, interrupted, cancelled, PR closed: apart from done, so a failure never reads as finished. */
+/** Cancelled, PR closed: apart from done. A failed or interrupted ticket is your turn (Needs you), not here. */
 function stoppedSection(stopped) {
   const b = el("button", { type: "button", className: "link", ariaExpanded: String(showStopped) }, `${stopped.length} stopped`);
   b.onclick = () => {

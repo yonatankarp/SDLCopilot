@@ -60,7 +60,7 @@ function draw() {
   root.hidden = false;
   root.replaceChildren(
     el("h2", {}, "Claude Code", el("span", { className: "count" }, sessions.length)),
-    el("p", { className: "cc-note" }, `Claude Code sessions running on this computer, read only.${hidden ? ` ${hidden} hidden: started through the Agent SDK (this lab's own agents and background helpers).` : ""}`),
+    el("p", { className: "cc-note" }, `Claude Code sessions running on this computer, read only.${hidden ? ` ${hidden} hidden: started through the Agent SDK (SDLCopilot's own agents and background helpers).` : ""}`),
     ...groups.map(([name, tone, note, ss]) => el("div", { className: `group tone-${tone === "attention" ? "active" : tone}` },
       el("h3", {}, name, el("span", { className: "group-count" }, `${ss.length} · ${note}`)), ...ss.map((s) => sessionRow(s, tone)))),
     ...(idle.length ? [el("div", { className: "group tone-neutral" }, el("h3", {}, toggle, el("span", { className: "group-count" }, "Turn finished; nothing running")), ...(showIdle ? idle.map((s) => sessionRow(s, "neutral")) : []))] : []),

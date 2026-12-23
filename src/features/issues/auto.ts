@@ -16,7 +16,7 @@ export function autoStartSettings(env: Record<string, string | undefined>): { en
 /** Does an auto-started ticket still hold a slot? From creation until its PR opens, it ends, or it stops. Needs you counts. */
 export function autoInFlight(status: string, info: StatusInfo | undefined, prOpened: boolean): boolean {
   if (prOpened) return false;
-  if (status === "merged" || status === "cancelled" || status === "failed") return false;
+  if (status === "merged" || status === "cancelled" || status === "failed" || status === "interrupted") return false;
   if (info?.column === "Stopped" || info?.step === "finished") return false;
   return true;
 }

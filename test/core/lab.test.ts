@@ -128,3 +128,19 @@ test("session additions: features' instructions, skills and tools reach the SDK;
   assert.ok(Array.isArray(added.tools) && (added.tools as string[]).includes("Skill") && (added.tools as string[]).filter((t) => t === "Read").length === 1);
   assert.deepEqual(added.settingSources, []);
 });
+
+test("a failed or interrupted ticket: Cancel closes it right away; a message resumes it", async () => {
+  const store = openStore(":memory:");
+  const events = new EventEmitter();
+  const lab = createLab({ store, events, query: once, maxTurns: 1, maxBudgetUsd: 1 });
+  for (const s of ["failed", "interrupted"]) {
+    store.createTicket({ ...ticket(`c-${s}`), status: s });
+    assert.ok(lab.cancel(`c-${s}`), `${s}: nothing runs, so Cancel ends it`);
+    assert.equal(store.getTicket(`c-${s}`)!.status, "cancelled");
+    store.createTicket({ ...ticket(`r-${s}`), status: s, sessionId: "s-0" });
+    const done = settledAs(events, "done");
+    lab.enqueue(`r-${s}`, "Carry on from where you stopped.", { resume: true, byYou: true });
+    await done;
+    assert.equal(store.getTicket(`r-${s}`)!.status, "done", `${s}: Retry ran it again`);
+  }
+});

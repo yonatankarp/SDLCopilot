@@ -27,11 +27,11 @@
         <span id="repo-add" hidden><input name="github" placeholder="owner/name or github.com link" aria-label="GitHub repository to add"><button type="button" id="clone">Add</button><button type="button" id="clone-cancel">Cancel</button></span>
         <span id="repo-hint" class="muted"><span class="loading" role="status">Loading repositories…</span></span>
       </div>
-      <section id="repo-setup" hidden aria-labelledby="setup-heading"><h3 id="setup-heading">New to the lab</h3><p class="muted">No ticket has run in this repo yet. A setup ticket finds the local check command, runs it once and writes down what the checks need, so the next tickets don't each find out.</p><button type="button" id="setup-create">Create the setup ticket</button></section>
+      <section id="repo-setup" hidden aria-labelledby="setup-heading"><h3 id="setup-heading">New to SDLCopilot</h3><p class="muted">No ticket has run in this repo yet. A setup ticket finds the local check command, runs it once and writes down what the checks need, so the next tickets don't each find out.</p><button type="button" id="setup-create">Create the setup ticket</button></section>
       <div id="pick" role="group" aria-label="Kind of ticket"><p class="loading" role="status">Loading forms…</p></div>
       <input name="title" placeholder="Title (optional)" aria-label="Title">
       <div id="fields"></div>
-      <details id="models"><summary>More</summary><input name="base" data-option placeholder="Base branch (default: your checkout's current branch)" aria-label="Base branch"><div class="muted">Models per phase</div><div id="model-rows"><p class="loading" role="status">Loading…</p></div></details>
+      <details id="models"><summary>More: base branch and models</summary><div class="more-setting"><strong>Base branch</strong><p class="muted" id="base-note">The branch the ticket's work starts from. Empty: your checkout's current branch.</p><input name="base" data-option placeholder="e.g. main" aria-label="Base branch" aria-describedby="base-note"></div><div class="more-setting"><strong>Models per phase</strong><p class="muted">Which model each step runs on. Leave them for the defaults in Settings.</p></div><div id="model-rows"><p class="loading" role="status">Loading…</p></div></details>
       <div class="dialog-foot">
         <button class="primary" type="submit">Create ticket</button>
       </div>

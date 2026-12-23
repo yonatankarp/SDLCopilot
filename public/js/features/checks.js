@@ -1,5 +1,5 @@
 import { api, el, report, stylesheet } from "../core/dom.js";
-import { activityNow, registerItem, registerNow } from "../core/drawer.js";
+import { activityNow, askCancel, registerItem, registerNow } from "../core/drawer.js";
 import { state } from "../core/state.js";
 
 // What the agreed checks said about the change.
@@ -28,7 +28,7 @@ registerNow("checks_failed", (t) => {
   const retry = el("button", { type: "button", title: RETRY_NOTE }, "Retry checks");
   retry.onclick = () => post("checks/retry");
   const cancel = el("button", { className: "danger", type: "button" }, "Cancel");
-  cancel.onclick = () => post("cancel");
+  cancel.onclick = () => askCancel(t, cancel.parentElement);
   const body = [];
   if (it) {
     const { command, exitCode, timedOut } = it.meta;

@@ -436,7 +436,7 @@ test("spec_review summary counts the spec's acceptance criteria", () => {
   createTicket(store, { ...base, id: "a", status: "spec_review" });
   const spec = "## Acceptance criteria\n" + Array.from({ length: 9 }, (_, i) => `- AC${i + 1}. Given x, then y.`).join("\n");
   store.saveItem({ id: "s", ticketId: "a", kind: "spec", text: spec, meta: {}, ts: 1 });
-  assert.deepEqual(lab.view(store.getTicket("a")!).summary, { line: "the spec is ready: 9 acceptance criteria", action: "Review spec" });
+  assert.deepEqual(lab.view(store.getTicket("a")!).summary, { line: "the spec is ready: 9 acceptance criteria", action: "Approve spec" });
 });
 
 // ---- features add to the plan: the visual check's part ----

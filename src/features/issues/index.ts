@@ -14,6 +14,7 @@ import { fingerprint, type Link as Suggestion, SUGGEST_SCHEMA, type SuggestIssue
 export function labelFor(status: string, info: StatusInfo | undefined, phase: string): string | null {
   if (status === "merged" || info?.step === "finished") return null;
   if (status === "done") return "agent: shipping";
+  if (status === "failed" || status === "interrupted") return "agent: stopped"; // your turn here, but the agent stopped
   if (info?.column === "Needs you") return "agent: needs you";
   if (info?.column === "Stopped") return "agent: stopped";
   if (status === "pr_open") return "agent: pr open";

@@ -1,5 +1,5 @@
-import { api, el, money, report, stylesheet } from "../core/dom.js";
-import { activityNow, registerItem, registerNow } from "../core/drawer.js";
+import { el, money, stylesheet } from "../core/dom.js";
+import { activityNow, askCancel, registerItem, registerNow } from "../core/drawer.js";
 import { md } from "../core/markdown.js";
 import { state } from "../core/state.js";
 
@@ -29,6 +29,6 @@ registerNow("review_failed", (t) => {
     body.push(el("h3", {}, "Blocking findings"), md(it.text));
   }
   const cancel = el("button", { className: "danger", type: "button" }, "Cancel");
-  cancel.onclick = () => api("POST", `/api/tickets/${t.id}/cancel`).catch(report);
+  cancel.onclick = () => askCancel(t, cancel.parentElement);
   return { turn: "you", say: "the review failed", item: it, next: "reply below to send the agent back", body, bar: el("div", { className: "actions" }, cancel) };
 });
