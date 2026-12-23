@@ -1,3 +1,4 @@
+import { type Settings, whole } from "../../core/settings.ts";
 import type { SDKResultSuccess } from "@anthropic-ai/claude-agent-sdk";
 import type { FeatureFactory, Run, StepContext } from "../../core/feature.ts";
 import { status } from "../../core/statuses.ts";
@@ -7,6 +8,11 @@ import { type Handoff, renderReview, REVIEW_SCHEMA, type ReviewOutput, reviewFix
 
 /** The reviewer reads code and nothing else: no Bash, no questions (it reports, the build fixes). */
 export const REVIEW_TOOLS = ["Read", "Glob", "Grep"];
+
+/** The review's settings. */
+export const REVIEW_SETTINGS: Settings = {
+  MAX_REVIEW_ROUNDS: { meaning: "Fix runs after a blocking review (default 2)", default: "2", check: whole(0) },
+};
 
 export interface ReviewSettings {
   maxRounds: number;
@@ -85,12 +91,13 @@ export const review = (s: ReviewSettings): FeatureFactory => (core) => {
       return core.feature("ship")!.watchAgain(ticket.id); // unchangedOnPr: ship is installed
     }
     const checkCommand = String(core.view(ticket).checkCommand ?? ""); // the plan's, if there was one
-    // The spec and plan to judge against (gates'); without them, the request.
-    const docs = core.feature("gates")?.handoff(ticket.id) ?? { request: ticket.prompt, plan: "" };
+    const ctx = core.reviewContext(ticket);
+    // The spec and plan to judge against; without them, the request.
+    const docs = ctx.docs ?? { request: ticket.prompt, plan: "" };
     // The linked issue as GitHub has it now, read here: the reviewer can't run gh.
-    const issue = (await core.feature("issues")?.issueNow(ticket.id)) ?? "";
+    const issue = (await ctx.issue?.()) ?? "";
     if (signal.aborted) return void setStatus(ticket.id, "cancelled");
-    const visual = core.feature("visual")?.forReview(ticket.id) ?? "";
+    const visual = ctx.screens ?? "";
     const prev = previousReview(ticket.id, round);
     const head = s.head?.(ticket);
     enqueue(ticket.id, reviewPrompt({ ...docs, issue }, change, checkCommand, prev, visual, await changedSince(ticket, prev)), { phase: "review", label: `review, round ${round + 1}`, counters: core.withCounters(job, { round }) });
@@ -108,13 +115,14 @@ export const review = (s: ReviewSettings): FeatureFactory => (core) => {
       return void setStatus(ticket.id, "review_failed");
     }
     // The rows' gaps join the reviewer's own findings (09d); against the spec the review saw.
-    const spec = core.feature("gates")?.handoff(ticket.id).spec;
+    const ctx = core.reviewContext(ticket);
+    const spec = ctx.docs?.spec;
     const prev = previousReview(ticket.id, round);
     const result = judge(spec, out as ReviewOutput, prev);
     const blocking = result.findings.filter((f) => f.severity === "blocking");
     const head = reviewedAt.get(ticket.id);
     const security = out.security && typeof out.security.relevant === "boolean" ? { relevant: out.security.relevant, reason: String(out.security.reason ?? "") } : { relevant: false, reason: "" };
-    const visual = core.feature("visual")?.forReview(ticket.id) ?? "";
+    const visual = ctx.screens ?? "";
     addItem(ticket.id, { kind: "review", text: renderReview(result), meta: { ...meta, security, visual, round: round + 1, head, findings: result.findings, tests: result.tests, previous: result.previous, blocking: blocking.length, criteria: result.criteria } });
     if (!blocking.length) return core.continueAfter("review", { ticket: store.getTicket(ticket.id)!, job, signal: run.signal });
     if (round >= s.maxRounds) return void setStatus(ticket.id, "review_failed");

@@ -1,8 +1,5 @@
 import { readOverrides } from "./overrides.ts";
 
-/** Settings that are read once, when the server starts: a change shows "Restart to apply". */
-export const RESTART_ONLY = new Set(["PORT", "OPEN_BROWSER"]);
-
 /** A flag's setting name: `--max-turns` → MAX_TURNS (any case, - and _ the same). */
 export function flagName(arg: string): string {
   return arg.replace(/^--/, "").split("=")[0].toUpperCase().replace(/-/g, "_");

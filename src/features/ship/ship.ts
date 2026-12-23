@@ -1,12 +1,13 @@
 import { PRODUCT_NAME } from "../../core/product.ts";
 import fs from "node:fs";
 import path from "node:path";
-import type { Core } from "../../core/feature.ts";
+import type { Core, PrPart } from "../../core/feature.ts";
 import { HttpError } from "../../core/http.ts";
 import type { Ticket } from "../../core/store.ts";
 import { type Gh, githubOrigin, labGit, labGitAsync } from "../../core/git.ts";
 import { baseFailurePrompt, baseFailureTitle, beforeOf, checkRunId, checksOf, ciCounts, ciRows, ciFixPrompt, commitChecks, commentsPrompt, conflictPrompt, findingsLog, jobId, newComments, onlyStopped, PR_FIELDS, prRef, type Check, type Comment, type PrView } from "./watch.ts";
-import { filesArgs, heldLine, parseFiles, riskyFiles } from "./risky.ts";
+import { filesArgs, heldLine, parseFiles, parseRiskyPaths, riskyFiles } from "./risky.ts";
+import { minutes, type Settings, whole } from "../../core/settings.ts";
 
 /**
  * Step 05: a finished ticket leaves the lab. A repo whose origin is on GitHub gets a pull request, opened on its own
@@ -40,6 +41,19 @@ export interface ShipDeps {
 /** The MERGE_METHOD setting's values: `gh pr merge --<method>`. A repo may allow only some of them. */
 export const MERGE_METHODS = ["merge", "squash", "rebase"] as const;
 export type MergeMethod = (typeof MERGE_METHODS)[number];
+
+/** Ship's settings: read where used (the composition root's getters), so a saved change applies at the next look. */
+export const SHIP_SETTINGS: Settings = {
+  RISKY_PATHS: { meaning: "Comma-separated globs: a PR changing one waits for you before merge (empty: off)", check: (v) => void parseRiskyPaths(v) },
+  MERGE_METHOD: {
+    meaning: "merge, squash or rebase: how the lab merges a pull request (default merge)", default: "merge",
+    check: (v, _n, env) => { if (!MERGE_METHODS.includes(v as never)) throw new Error(`MERGE_METHOD must be merge, squash or rebase, not "${env.MERGE_METHOD}"`); },
+  },
+  PR_POLL_MIN: { meaning: "Minutes between looks at open pull requests (default 3)", default: "3", check: minutes },
+  MAX_PR_RUNS: { meaning: "Agent runs for one open PR since your last message (default 3)", default: "3", check: whole(0) },
+  MAIN_CI_WATCH_MIN: { meaning: "Minutes to wait for CI to start on a merge commit (default 120); running checks are watched up to 24 hours", default: "120", check: minutes },
+};
+const shipDefault = (name: string) => Number(SHIP_SETTINGS[name].default);
 
 /** What a CI-fix run gets of the failed jobs' logs, all jobs together: ten failed jobs would otherwise send 120k. */
 const CI_LOGS_MAX = 30_000;
@@ -130,8 +144,8 @@ export function createShipper(deps: ShipDeps) {
   const { store, addItem } = core;
   const abortMerge = deps.abortMerge ?? ((worktree: string) => void labGit(worktree)("merge", "--abort"));
   /** Why the lab stops starting runs for the PR (also used by run()). */
-  const waitsForYou = () => `The lab has started ${deps.maxPrRuns ?? 3} runs for this pull request since your last message, so it waits for you.`;
-  /** The issue the ticket came from, when the issues feature is installed: the PR closes it and tells it. */
+  const waitsForYou = () => `The lab has started ${deps.maxPrRuns ?? shipDefault("MAX_PR_RUNS")} runs for this pull request since your last message, so it waits for you.`;
+  /** The issues feature, when installed: the issue hears when the PR opens (its Closes line comes through prBody). */
   const issues = () => core.feature("issues");
   /** The audit trail's folder, when the artifacts feature is installed: the commit and the PR point at it. */
   const trail = (t: Ticket): string | undefined => core.feature("artifacts")?.dir(t);
@@ -172,16 +186,16 @@ export function createShipper(deps: ShipDeps) {
     return true;
   }
 
-  /** The visual check's Screenshots section for the PR ("" for none). A failure is a ship note, never a failed ship. */
-  async function screenshots(t: ShipTicket): Promise<string> {
-    const v = core.feature("visual");
-    if (!v) return "";
-    try {
-      return await v.publish(t);
-    } catch (e) {
-      addItem(t.id, { kind: "ship", text: `Could not add the screenshots: ${message(e)}`, meta: {} });
-      return "";
-    }
+  /** The features' own sections of the PR (the visual check's Screenshots), made now ("" for none). A failure is a ship note, never a failed ship. */
+  async function made(t: ShipTicket, sections: NonNullable<PrPart["section"]>[]): Promise<string[]> {
+    return Promise.all(sections.map(async (s) => {
+      try {
+        return await s.make();
+      } catch (e) {
+        addItem(t.id, { kind: "ship", text: `Could not add the ${s.name}: ${message(e)}`, meta: {} });
+        return "";
+      }
+    }));
   }
   const dropImages = (t: Ticket): void => {
     try {
@@ -189,14 +203,14 @@ export function createShipper(deps: ShipDeps) {
     } catch {}
   };
 
-  function prBody(t: ShipTicket, shots = ""): string {
-    // From an issue: the issue is the description. Quoting it would ping everyone it @mentions, and its #refs.
-    const closes = issues()?.prNote(t);
-    const proposal = core.feature("retro")?.prNote(t.id);
-    const request = proposal ?? closes ?? (t.prompt.length > 4000 ? `${t.prompt.slice(0, 4000)}\n\n[cut]` : t.prompt);
-    const dir = trail(t);
+  function prBody(t: ShipTicket, sections: string[] = []): string {
+    const parts = core.prParts(t);
+    // A retro proposal, or from an issue its Closes line: the issue is the description. Quoting it would ping everyone it @mentions, and its #refs.
+    const opening = parts.find((p) => p.opening !== undefined)?.opening;
+    const request = opening ?? (t.prompt.length > 4000 ? `${t.prompt.slice(0, 4000)}\n\n[cut]` : t.prompt);
     const decided = decidedSection(store.listItems(t.id));
-    return `${request}${decided ? `\n\n## Decided without you\n\n${decided}` : ""}${shots ? `\n\n${shots}` : ""}\n\n---\nOpened by ${PRODUCT_NAME}, ticket \`${t.id}\`.${dir ? ` The spec, plan, checks and review are in \`${dir}/\` on this branch.` : ""}`;
+    const footer = parts.flatMap((p) => (p.footer ? [` ${p.footer}`] : [])).join("");
+    return `${request}${decided ? `\n\n## Decided without you\n\n${decided}` : ""}${sections.filter(Boolean).map((s) => `\n\n${s}`).join("")}\n\n---\nOpened by ${PRODUCT_NAME}, ticket \`${t.id}\`.${footer}`;
   }
 
   /** Commit, push (never forced), open the PR the first time. Fails into ship_failed with git's or gh's message. */
@@ -210,18 +224,19 @@ export function createShipper(deps: ShipDeps) {
       const git = await labGitAsync(t.worktree);
       await git("push", "--no-verify", "--set-upstream", "origin", `${t.branch}:${t.branch}`);
       let url = t.prUrl;
-      // Without the visual feature there is nothing to wait for: no extra tick before the PR is opened.
-      const shots = core.feature("visual") ? await screenshots(t) : "";
+      const sections = core.prParts(t).flatMap((p) => (p.section ? [p.section] : []));
+      // Without a section to make (no visual feature) there is nothing to wait for: no extra tick before the PR is opened.
+      const shots = sections.length ? await made(t, sections) : [];
       if (url) {
         addItem(t.id, { kind: "ship", text: "Pushed the new commits to the pull request.", meta: { url } });
-        if (core.feature("visual")) {
+        if (sections.length) {
           try {
-            // Only the Screenshots section changes; the rest of the description stays as it is.
+            // Only the features' sections change; the rest of the description stays as it is.
             const body = (JSON.parse(await deps.gh(["pr", "view", url, "--json", "body"], t.worktree)) as { body?: string }).body ?? "";
-            const next = core.feature("visual")!.replaceSection(body, shots);
+            const next = sections.reduce((b, s, i) => s.replace(b, shots[i]), body);
             if (next !== body) await deps.gh(["pr", "edit", url, "--body", next], t.worktree);
           } catch (e) {
-            addItem(t.id, { kind: "ship", text: `Could not update the screenshots in the pull request: ${message(e)}`, meta: {} });
+            addItem(t.id, { kind: "ship", text: `Could not update the ${sections.map((s) => s.name).join(" and ")} in the pull request: ${message(e)}`, meta: {} });
           }
         }
       }
@@ -299,7 +314,7 @@ export function createShipper(deps: ShipDeps) {
   function runsLeft(t: ShipTicket): boolean {
     const items = store.listItems(t.id);
     const since = items.findLastIndex((i) => i.kind === "user");
-    return items.slice(since + 1).filter((i) => i.kind === "ship" && i.meta.run).length < (deps.maxPrRuns ?? 3);
+    return items.slice(since + 1).filter((i) => i.kind === "ship" && i.meta.run).length < (deps.maxPrRuns ?? shipDefault("MAX_PR_RUNS"));
   }
 
   /** An agent run for the PR: from pr_open, like your follow-up; it ends in done → checks, review, push. A fix run, like
@@ -457,7 +472,7 @@ export function createShipper(deps: ShipDeps) {
   }
 
   const clock = () => (deps.now ?? Date.now)();
-  const limitMin = () => deps.ciWatchMin ?? 120;
+  const limitMin = () => deps.ciWatchMin ?? shipDefault("MAIN_CI_WATCH_MIN");
   const PENDING_CAP_MIN = 24 * 60;
   type BaseRow = { ticket_id: string; repo: string; base: string; pr_url: string; merged_at: number; merge_sha: string | null; last_error: string | null };
 

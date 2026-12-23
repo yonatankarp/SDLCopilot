@@ -7,7 +7,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { openStore, type Item } from "../../../src/core/store.ts";
-import { ARTIFACTS_ROOT } from "../../../src/features/artifacts/artifacts.ts";
+import { ARTIFACTS_ROOT, artifactDir } from "../../../src/features/artifacts/artifacts.ts";
 import { issues } from "../../../src/features/issues/index.ts";
 import { shipping } from "../../../src/features/ship/index.ts";
 import { deleteImageBranch, publishImages, replaceSection, section } from "../../../src/features/visual/publish.ts";
@@ -859,17 +859,15 @@ function shotsFeature(opts: { ui?: () => boolean } = {}) {
   const file = path.join(dir, "1-web-home-light-after.png");
   fs.writeFileSync(file, "png-v1");
   const deleted: string[] = [];
+  const publish = async (t: { id: string; repo: string }) => {
+    if (opts.ui && !opts.ui()) return "";
+    const meta = { base: "b", notes: ["a note"], shots: [{ surface: "web", view: "Home", scheme: "light", status: "new" as const, after: file }] };
+    return section(meta, "octo", "repo", await publishImages(t, meta));
+  };
   const factory: FeatureFactory = () => ({
     name: "visual",
-    api: {
-      publish: async (t: { id: string; repo: string }) => {
-        if (opts.ui && !opts.ui()) return "";
-        const meta = { base: "b", notes: ["a note"], shots: [{ surface: "web", view: "Home", scheme: "light", status: "new" as const, after: file }] };
-        return section(meta, "octo", "repo", await publishImages(t, meta));
-      },
-      replaceSection,
-      cleanup: (t: { id: string; repo: string }) => (deleted.push(t.id), deleteImageBranch(t)),
-    },
+    prBody: (t) => ({ section: { name: "screenshots", make: () => publish(t), replace: replaceSection } }),
+    api: { cleanup: (t: { id: string; repo: string }) => (deleted.push(t.id), deleteImageBranch(t)) },
   });
   return { factory, file, deleted, branch: "lab-screenshots/t-1" };
 }
@@ -891,6 +889,19 @@ test("a UI PR's description has a Screenshots section, its images are on the lab
   assert.ok(text.indexOf("## Screenshots") < text.indexOf("\n---\n"), "before the footer");
   assert.equal(git(s.bare, "show", `${v.branch}:1-web-home-light-after.png`), "png-v1");
   assert.ok(!/\.png/.test(git(s.bare, "ls-tree", "-r", "--name-only", s.branch)), "no image in the PR branch");
+});
+
+test("the PR description, from the features' parts, is as before: the issue's Closes line, the Screenshots section, the audit trail's footer", async () => {
+  const v = shotsFeature();
+  const s = setup({ issue: 12, more: [v.factory] });
+  write(s.worktree, "math.js", "fixed\n");
+  s.shipper.afterDone("t-1");
+  await s.settled();
+  const create = s.calls.find((c) => c[0] === "pr" && c[1] === "create")!;
+  const body = create[create.indexOf("--body") + 1];
+  const shots = /<!-- lab:screenshots -->[\s\S]*<!-- \/lab:screenshots -->/.exec(body)![0];
+  const dir = artifactDir(s.store.getTicket("t-1")!);
+  assert.equal(body, `Closes octo/repo#12\n\n${shots}\n\n---\nOpened by SDLCopilot, ticket \`t-1\`. The spec, plan, checks and review are in \`${dir}/\` on this branch.`);
 });
 
 test("a push to an open PR updates only the Screenshots section", async () => {

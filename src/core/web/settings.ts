@@ -1,6 +1,7 @@
 import { HttpError, readJson, type Routes } from "../http.ts";
-import { RESTART_ONLY, type Config } from "../config.ts";
-import { readOverrides, saveOverride, SETTINGS } from "../overrides.ts";
+import type { Config } from "../config.ts";
+import { readOverrides, saveOverride } from "../overrides.ts";
+import type { DeclaredSettings } from "../settings.ts";
 import type { Weekly } from "../runner.ts";
 import { EFFORTS, TIERS, type ModelSettings } from "../models.ts";
 import type { Store } from "../store.ts";
@@ -21,17 +22,17 @@ export function settings(models: () => ModelSettings, statuses: Record<string, S
 /**
  * The Settings screen: each setting's value in the environment, as an `npm start` flag, and saved here, with the
  * effective value and where it comes from. A save is checked first (a bad value is refused, nothing is written),
- * then applies at once, except RESTART_ONLY settings: those show "Restart to apply" until the server restarts.
+ * then applies at once, except settings declared `restart`: those show "Restart to apply" until the server restarts.
  * phases: their TIER_<PHASE> settings.
  */
-export function envSettings(o: { config: Config; started: NodeJS.ProcessEnv; validate: (candidate: NodeJS.ProcessEnv) => void; phases: string[]; onChange: () => void }): Routes {
+export function envSettings(o: { config: Config; settings: DeclaredSettings; started: NodeJS.ProcessEnv; validate: (candidate: NodeJS.ProcessEnv) => void; phases: string[]; onChange: () => void }): Routes {
   const { config, started, validate, onChange } = o;
-  const all = [...SETTINGS, ...o.phases.map((p) => ({ name: `TIER_${p.toUpperCase()}`, meaning: `Default tier:effort of the ${p} phase, e.g. strong:high` }))];
+  const all = [...o.settings.list, ...o.phases.map((p) => ({ name: `TIER_${p.toUpperCase()}`, meaning: `Default tier:effort of the ${p} phase, e.g. strong:high` }))];
   const list = () => ({
     file: config.file,
     settings: all.map((s) => {
       const r = config.resolve(s.name);
-      return { ...s, ...r, restart: RESTART_ONLY.has(s.name) && (r.effective ?? null) !== (started[s.name] ?? null) };
+      return { ...s, ...r, restart: o.settings.restartOnly.has(s.name) && (r.effective ?? null) !== (started[s.name] ?? null) };
     }),
   });
   return {

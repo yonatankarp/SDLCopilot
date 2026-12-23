@@ -1,3 +1,4 @@
+import { minutes, type Settings, whole } from "../../core/settings.ts";
 import type { FeatureFactory, StepContext } from "../../core/feature.ts";
 import { found, HttpError } from "../../core/http.ts";
 import { status } from "../../core/statuses.ts";
@@ -11,7 +12,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { agentSandbox, blockedHosts, buildToolEnv, cantStart, commitPaths, gradleShared, ticketHome, type RunCheck } from "./sandbox.ts";
-import { changesTest, TEST_PATTERNS } from "./tests.ts";
+import { changesTest, TEST_PATTERNS, testPatternsOf } from "./tests.ts";
 
 export interface CheckSettings {
   runCheck: RunCheck;
@@ -33,6 +34,14 @@ export interface CheckSettings {
    */
   mergeBase?: (t: Ticket) => Promise<"merged" | "current" | "conflict">;
 }
+
+/** The checks' settings (the composition root lists them; the core checks them and fills in the defaults). */
+export const CHECK_SETTINGS: Settings = {
+  VERIFY_ALLOWED_DOMAINS: { meaning: "Comma-separated hosts checks and the agent's sandboxed Bash may reach (default none)" },
+  CHECK_TIMEOUT_MIN: { meaning: "Minutes per check run (default 15)", default: "15", check: minutes },
+  MAX_FIX_ROUNDS: { meaning: "Fix runs after failing checks (default 3)", default: "3", check: whole(0) },
+  TEST_PATTERNS: { meaning: "Comma-separated regular expressions for test files (default built in)", check: (v) => void testPatternsOf(v) },
+};
 
 /**
  * Step 03: runs the agreed checks after a successful build run. Pass: on to the next step (the review). Fail: the

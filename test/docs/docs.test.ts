@@ -202,9 +202,9 @@ const OTHER_TOOLS_ENV = new Set(["ANDROID_AVD_HOME", "ANDROID_HOME", "ANDROID_SD
   "DISPLAY", "GIT_HTTP_LOW_SPEED_LIMIT", "GIT_HTTP_LOW_SPEED_TIME", "GIT_SSH_COMMAND", "GRADLE_OPTS", "GRADLE_USER_HOME", "HTTPS_PROXY", "HTTP_PROXY", "JAVA_HOME", "JDK_JAVA_OPTIONS", "PATH", "PLAYWRIGHT_BROWSERS_PATH"]);
 
 test("the configuration guide has a table row for every setting the code reads", async () => {
-  const { SETTINGS } = await import("../../src/core/overrides.ts");
+  const { SETTINGS } = await import("../../src/app.ts");
   const src = files().filter((f) => f.startsWith("src/") && f.endsWith(".ts")).map(read).join("\n");
-  const names = new Set<string>(SETTINGS.map((s: { name: string }) => s.name));
+  const names = new Set<string>(SETTINGS.list.map((s) => s.name));
   // Every phase has its TIER_<PHASE> setting.
   for (const m of src.matchAll(/name: "([a-z]+)", order: \d+/g)) names.add(`TIER_${m[1].toUpperCase()}`);
   // Settings read straight from the environment (DATA_DIR, LAB_DISPLAY).
@@ -220,12 +220,12 @@ test("the configuration guide has a table row for every setting the code reads",
 
 test("the budget defaults in the configuration guide and the Settings screen are the code's", async () => {
   const { budgetSettings } = await import("../../src/core/budget.ts");
-  const { SETTINGS } = await import("../../src/core/overrides.ts");
+  const { SETTINGS } = await import("../../src/app.ts");
   const d = budgetSettings({});
   const rows = read("docs/guide/configuration.md").split("\n");
   for (const [name, value] of [["MAX_BUDGET_USD", d.maxBudgetUsd], ["MAX_TICKET_USD", d.maxTicketUsd]] as const) {
     assert.ok(rows.some((r) => r.startsWith(`| \`${name}\` | \`${value}\` |`)), `${name}'s row says ${value}`);
-    assert.match(SETTINGS.find((s: { name: string }) => s.name === name)!.meaning, new RegExp(`\\(default ${value}\\)`), name);
+    assert.match(SETTINGS.all[name].meaning, new RegExp(`\\(default ${value}\\)`), name);
   }
 });
 
