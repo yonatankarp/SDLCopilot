@@ -9,7 +9,7 @@ import { createShipper, decidedSection, fileStats, type MergeMethod, prState, sh
 export interface ShipSettings {
   gh: Gh;
   /** The ticket's change without the audit trail: what ships, and the diff view. */
-  diff: (t: Ticket) => string;
+  diff: (t: Ticket) => string | Promise<string>;
   /** How often to look at open PRs (minutes). 0: never (tests). */
   pollMin: number;
   /** Agent runs the lab starts for an open PR since your last message (09c). */
@@ -99,7 +99,7 @@ export const shipping = (s: ShipSettings): FeatureFactory => (core) => {
     on: {
       created: (t, { baseBranch }) => shipper.started(t.id, baseBranch),
       // After the audit commit, before the next job: shipping is set before anything else can start on the ticket.
-      settled: (id, s) => s === "done" && shipper.afterDone(id),
+      settled: (id, s) => void (s === "done" && shipper.afterDone(id)),
       // A run that ended well: its resolved merge is committed before the steps after it (checks, review) start.
       message: (run, msg) => msg.type === "result" && msg.subtype === "success" && shipper.commitResolvedMerge(run.ticket.id),
     },
@@ -107,22 +107,22 @@ export const shipping = (s: ShipSettings): FeatureFactory => (core) => {
       {
         method: "GET",
         path: /^\/api\/tickets\/([\w-]+)\/diff$/,
-        handle: ({ params: [id] }) => {
+        handle: async ({ params: [id] }) => {
           const ticket = ticketOf(id);
           const { prUrl } = shipFields(core, id);
           if (!fs.existsSync(ticket.worktree)) throw new HttpError(410, prUrl ? `The worktree is removed: see ${prUrl}` : "The worktree is removed");
-          return { diff: diff(ticket) };
+          return { diff: await diff(ticket) };
         },
       },
       {
         // The changed files with their line counts, for the screens that list them: asked for only when one shows.
         method: "GET",
         path: /^\/api\/tickets\/([\w-]+)\/changes$/,
-        handle: ({ params: [id] }) => {
+        handle: async ({ params: [id] }) => {
           const ticket = ticketOf(id);
           if (!fs.existsSync(ticket.worktree)) return { changes: null, changesError: "The worktree is removed" };
           try {
-            return { changes: fileStats(diff(ticket)), changesError: null };
+            return { changes: fileStats(await diff(ticket)), changesError: null };
           } catch (e) {
             return { changes: null, changesError: e instanceof Error ? e.message : String(e) };
           }

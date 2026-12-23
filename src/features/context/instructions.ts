@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { gitBuffer } from "../../core/git.ts";
 import path from "node:path";
 
 /** Where Claude Code looks for a repo's instructions, both at the root. Nested CLAUDE.md files are left out. */
@@ -7,9 +7,9 @@ const MAX_DEPTH = 5; // Claude Code's own limit for @imports
 const MAX_CHARS = 40_000;
 
 /** A file at a commit, or undefined if it isn't there. */
-export function fileAt(worktree: string, commit: string, file: string): Buffer | undefined {
+export async function fileAt(worktree: string, commit: string, file: string): Promise<Buffer | undefined> {
   try {
-    return execFileSync("git", ["show", `${commit}:${file}`], { cwd: worktree, stdio: "pipe", maxBuffer: 16 * 1024 * 1024 });
+    return await gitBuffer(worktree, ["show", `${commit}:${file}`]);
   } catch {
     return undefined;
   }
@@ -41,14 +41,14 @@ function mentions(text: string): string[] {
  * The repo's instructions at `commit` (the ticket's base, so the agent can't rewrite them mid-ticket): CLAUDE.md
  * files and what they @import, inside the repo only, each once. undefined: the repo has none.
  */
-export function readInstructions(worktree: string, commit: string): { files: string[]; sizes: Record<string, number>; text: string } | undefined {
+export async function readInstructions(worktree: string, commit: string): Promise<{ files: string[]; sizes: Record<string, number>; text: string } | undefined> {
   const files: string[] = [];
   const sizes: Record<string, number> = {};
   const parts: string[] = [];
   let size = 0;
-  const visit = (file: string, depth: number) => {
+  const visit = async (file: string, depth: number) => {
     if (files.includes(file) || depth > MAX_DEPTH) return;
-    const body = fileAt(worktree, commit, file)?.toString("utf8");
+    const body = (await fileAt(worktree, commit, file))?.toString("utf8");
     if (body === undefined || body.includes("\0")) return; // not there, or not text: a mention, not an import
     files.push(file);
     sizes[file] = body.length;
@@ -59,10 +59,10 @@ export function readInstructions(worktree: string, commit: string): { files: str
     parts.push(`<file path="${file}">\n${kept.trimEnd()}\n</file>`);
     for (const m of mentions(body)) {
       const p = importPath(file, m);
-      if (p) visit(p, depth + 1);
+      if (p) await visit(p, depth + 1);
     }
   };
-  for (const f of INSTRUCTION_FILES) visit(f, 0);
+  for (const f of INSTRUCTION_FILES) await visit(f, 0);
   if (!files.length) return undefined;
   return {
     files,

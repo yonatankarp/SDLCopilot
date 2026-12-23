@@ -20,6 +20,7 @@ test("Bash waits for approval, then the run completes and is stored", async () =
   const needs = statusIs("needs_input");
   const request = nextRequest();
   runner.enqueue("t-1", "p");
+  await new Promise((r) => setImmediate(r)); // the session hooks are awaited (they may run git) before the SDK is called
 
   // Safety settings reach the SDK.
   assert.deepEqual(calls[0].settingSources, []);

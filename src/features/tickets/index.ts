@@ -193,7 +193,8 @@ export function tickets({ lab, repos, worktreeRoot }: TicketDeps): Routes {
           if (branch === was) throw new HttpError(409, `The ticket already starts from ${branch}`);
           await or(502, () => fetchClone(ticket.repo, repos));
           const start = await or(400, () => startRef(ticket.repo, repos, branch));
-          const from = baseCommit(ticket.repo, ticket.worktree, ticketBaseRef(ticket.repo, repos, was));
+          const from = await baseCommit(ticket.repo, ticket.worktree, await ticketBaseRef(ticket.repo, repos, was));
+          await lab.core.feature<{ idle: (id: string) => Promise<void> }>("artifacts")?.idle(id); // its audit commit runs async: a rebase meanwhile would collide
           await or(409, () => moveBranch(ticket.worktree, from, start.ref));
           // shortcut: node_modules stays the old base's; reinstall here if a moved ticket's checks fail on dependencies.
           lab.core.feature<{ setBase: (id: string, branch: string | null) => void }>("ship")?.setBase(id, branch);

@@ -12,6 +12,25 @@ export const GIT = [
   "-c", `user.email=${PRODUCT_SLUG}@localhost`,
 ];
 
+/** A git call that runs longer than this is killed: a network one that stalls would otherwise hold its ticket forever. */
+export const GIT_TIMEOUT = 10 * 60_000;
+
+/**
+ * The environment of every git the server runs: no terminal prompt for a password and none from ssh (BatchMode: no
+ * passphrase or host-key question), so a missing login fails at once. An https transfer that sends under 1 byte a
+ * second for a minute ends (git's own low-speed check), long before GIT_TIMEOUT. Read at each call.
+ */
+export function gitEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return {
+    ...env,
+    GIT_TERMINAL_PROMPT: "0",
+    // shortcut: overrides a repo's core.sshCommand (GIT_SSH_COMMAND wins over it); read that config first if a repo needs its own ssh.
+    GIT_SSH_COMMAND: `${env.GIT_SSH_COMMAND || "ssh"} -o BatchMode=yes`,
+    GIT_HTTP_LOW_SPEED_LIMIT: env.GIT_HTTP_LOW_SPEED_LIMIT || "1",
+    GIT_HTTP_LOW_SPEED_TIME: env.GIT_HTTP_LOW_SPEED_TIME || "60",
+  };
+}
+
 /**
  * git as the server runs it in `cwd` (a worktree or a repo): GIT's settings, and hooks off on every OS. Hooks point
  * at a folder that doesn't exist, inside the repo's .git, where neither the agent (asks) nor a check (sandbox) can
@@ -20,7 +39,7 @@ export const GIT = [
  */
 export function labGit(cwd: string): (...args: string[]) => string {
   // Node's default 1 MB output cap fails a merge of a long-lived branch: finishing it diffs everything it brought in (ENOBUFS).
-  const run = (args: string[]) => execFileSync("git", [...GIT, ...args], { cwd, encoding: "utf8", stdio: "pipe", maxBuffer: 64 * 1024 * 1024 });
+  const run = (args: string[]) => execFileSync("git", [...GIT, ...args], { cwd, env: gitEnv(), timeout: GIT_TIMEOUT, encoding: "utf8", stdio: "pipe", maxBuffer: 64 * 1024 * 1024 });
   const noHooks = path.resolve(cwd, run(["rev-parse", "--git-common-dir"]).trim(), "lab-no-hooks");
   // The agent may write its branch's ref (it commits in its sandbox): one that says `ref: refs/heads/main` would have
   // the server's commits move main. HEAD must name its branch directly. Detached or unborn: nothing to check.
@@ -36,8 +55,13 @@ const execFileAsync = promisify(execFile);
  * git without blocking the server: a fetch, push or worktree add takes seconds on a big repo, and the server answers
  * nothing while a synchronous one runs. Errors carry git's stderr, as execFileSync's do.
  */
-export async function gitAsync(cwd: string, args: string[], opts: { timeout?: number } = {}): Promise<string> {
-  return (await execFileAsync("git", args, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, ...opts })).stdout;
+export async function gitAsync(cwd: string, args: string[], opts: { timeout?: number; env?: NodeJS.ProcessEnv } = {}): Promise<string> {
+  return (await execFileAsync("git", args, { cwd, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: GIT_TIMEOUT, ...opts, env: gitEnv(opts.env) })).stdout;
+}
+
+/** gitAsync's bytes as git wrote them: a file at a commit may be an image. */
+export async function gitBuffer(cwd: string, args: string[]): Promise<Buffer> {
+  return (await execFileAsync("git", args, { cwd, encoding: "buffer", maxBuffer: 64 * 1024 * 1024, timeout: GIT_TIMEOUT, env: gitEnv() })).stdout;
 }
 
 /** labGit, run without blocking the server: the same settings, hooks off, and the same check of HEAD. */
