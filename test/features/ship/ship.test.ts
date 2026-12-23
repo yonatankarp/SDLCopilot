@@ -188,18 +188,18 @@ test("a base branch GitHub doesn't have (only on your machine): the PR targets G
   assert.ok(s.items.some((i) => /claude\/creation-look, isn't on GitHub, so the pull request targets the repository's default branch/.test(i.text)));
 });
 
-test("nothing ships on its own without a change, without GitHub, or once the ticket moved on", () => {
+test("nothing ships on its own without a change, without GitHub, or once the ticket moved on", async () => {
   const s = setup(); // the hooks folder the setup wrote is a change too: remove it
   fs.rmSync(path.join(s.worktree, ".githooks"), { recursive: true });
   write(s.worktree, "docs/agentic/x/intent.md", "audit only\n");
-  s.shipper.afterDone("t-1");
+  await s.shipper.afterDone("t-1");
   assert.equal(s.store.getTicket("t-1")!.status, "done", "the audit trail alone isn't a change");
   write(s.worktree, "math.js", "changed\n");
   s.store.updateTicket("t-1", { status: "queued" }); // a follow-up got in first
-  s.shipper.afterDone("t-1");
+  await s.shipper.afterDone("t-1");
   assert.equal(s.store.getTicket("t-1")!.status, "queued");
   const local = setup({ github: false });
-  local.shipper.afterDone("t-1");
+  await local.shipper.afterDone("t-1");
   assert.equal(local.store.getTicket("t-1")!.status, "done", "a local repo merges only on your button");
   assert.equal(local.calls.length + s.calls.length, 0);
 });

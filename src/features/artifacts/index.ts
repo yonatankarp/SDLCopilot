@@ -16,11 +16,13 @@ export function writesAudit(tool: string, input: Record<string, unknown>, worktr
  * Step 03d: each ticket's audit trail, rendered from the database and committed to its branch at every milestone.
  * The files come from the features (Feature.artifacts) plus intent.md and approvals.md. `record` is for tests.
  */
+// One commit at a time per ticket, in milestone order: git runs async, and two commits in one worktree collide on its
+// index. The process's, not one lab's: the worktree is the process's too.
+const queue = new Map<string, Promise<void>>();
+/** Resolves once the ticket's audit commits so far are done: anything else that writes in its worktree waits for it. */
+const idle = (ticketId: string): Promise<void> => queue.get(ticketId) ?? Promise.resolve();
+
 export const artifacts = ({ record = recordArtifacts as (store: Store, ticketId: string, milestone: string, sections: Section[]) => unknown } = {}): FeatureFactory => (core) => {
-  // One commit at a time per ticket, in milestone order: git runs async, and two commits in one worktree collide on its index.
-  const queue = new Map<string, Promise<void>>();
-  /** Resolves once the ticket's audit commits so far are done: anything else that writes in its worktree waits for it. */
-  const idle = (ticketId: string): Promise<void> => queue.get(ticketId) ?? Promise.resolve();
   return {
     name: "artifacts",
     decide: ({ tool, input, ticket }) => (writesAudit(tool, input, ticket.worktree) ? { ask: "", how: "asked you" } : undefined),

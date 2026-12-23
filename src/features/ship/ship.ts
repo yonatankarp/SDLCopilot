@@ -664,15 +664,14 @@ export function createShipper(deps: ShipDeps) {
 
     /**
      * Right after a ticket is done and recorded (the settled hook). GitHub repos with a change ship on their own;
-     * shipping is set in the same tick as the last look at the status, so nothing else can start on the ticket in between.
+     * shipping is set before the diff (git, async), so nothing else can start on the ticket meanwhile; no change: done again.
      */
     async afterDone(id: string): Promise<void> {
       const t = ticket(id);
       if (t?.status !== "done" || !githubOrigin(t.repo)) return;
-      const change = await Promise.resolve().then(() => deps.diff(t)).catch((e) => (console.error(`The change of ticket ${id}: ${message(e)}`), ""));
-      // The diff runs git (async): a follow-up may have started meanwhile.
-      if (!change.trim() || ticket(id)?.status !== "done") return;
       setStatus(id, "shipping");
+      const change = await Promise.resolve().then(() => deps.diff(t)).catch((e) => (console.error(`The change of ticket ${id}: ${message(e)}`), ""));
+      if (!change.trim()) return void setStatus(id, "done");
       await pushToGitHub(t);
     },
 
