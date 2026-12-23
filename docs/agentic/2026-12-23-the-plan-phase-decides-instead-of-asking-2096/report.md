@@ -1,41 +1,41 @@
 # Report: The plan phase decides instead of asking
 
-As of 2026-12-23 15:03:09 UTC (in progress)
+As of 2026-12-23 15:14:22 UTC (in progress)
 
 ## Time in each status
 
 | Status | Time | Entries |
 |---|---|---|
-| Queued | 6s | 16 |
-| Running | 22m | 12 |
+| Queued | 6s | 19 |
+| Running | 23m | 13 |
 | Answer needed | 3m | 2 |
 | Approve spec | 3m | 2 |
 | Checking the plan | 3m | 1 |
 | Approve plan | 0s | 1 |
-| Running checks | 12m | 6 |
+| Running checks | 14m | 7 |
 | Checks failed | 3h 31m | 1 |
 | Decision needed | 1h 15m | 1 |
-| Reviewing | 3m | 3 |
-| Security review | 26s | 2 |
-| Ready to merge | 0s | 2 |
-| Shipping | 23s | 5 |
-| PR open | 13m | 4 |
+| Reviewing | 4m | 4 |
+| Security review | 37s | 3 |
+| Ready to merge | 1s | 3 |
+| Shipping | 28s | 7 |
+| PR open | 21m | 5 |
 | Ready to merge | 49m | 3 |
 
 ## Where the time went
 
 |  | Time | Share |
 |---|---|---|
-| Agent working | 29m | 7% |
-| Lab working | 12m | 3% |
-| Waiting for you | 5h 41m | 86% |
-| Waiting for CI | 13m | 3% |
+| Agent working | 30m | 7% |
+| Lab working | 14m | 4% |
+| Waiting for you | 5h 41m | 84% |
+| Waiting for CI | 21m | 5% |
 | Queued | 6s | 0% |
-| Total | 6h 35m | 100% |
+| Total | 6h 46m | 100% |
 
 ## Asks
 
-Needed you 18 times: 8 tool asks, 10 gates.
+Needed you 19 times: 8 tool asks, 11 gates.
 
 ### Tool asks
 
@@ -48,7 +48,7 @@ Needed you 18 times: 8 tool asks, 10 gates.
 
 | Reason | Count |
 |---|---|
-| Ready to merge | 5 |
+| Ready to merge | 6 |
 | Approve spec | 2 |
 | Approve plan | 1 |
 | Checks failed | 1 |
@@ -61,8 +61,8 @@ Needed you 18 times: 8 tool asks, 10 gates.
 | spec | 2 | 0 | strong (high), opus | $0.73 |
 | plan | 1 | 0 | strong (high), opus | $2.33 |
 | plancheck | 1 | 0 | strong (high), opus | $1.01 |
-| build | 7 | 0 | balanced (medium), sonnet | $3.07 |
-| review | 3 | 0 | strong (high), opus | $2.55 |
-| security | 2 | 0 | strong (high), opus | $0.70 |
+| build | 8 | 0 | balanced (medium), sonnet | $3.16 |
+| review | 4 | 0 | strong (high), opus | $3.10 |
+| security | 3 | 0 | strong (high), opus | $1.00 |
 
-Total: 16 runs, $10.39
+Total: 19 runs, $11.33
