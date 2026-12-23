@@ -45,8 +45,9 @@ export const CORE_STATUSES: Record<string, StatusInfo> = {
   done: status("Done", "Done", "success", { followUp: true, recorded: true }),
   // You marked it done: nothing needed to change (Mark done). Nothing ships; a reply starts a new run.
   no_change: status("Done", "Nothing to change", "success", { followUp: true, recorded: true }),
-  failed: status("Stopped", "Failed", "danger", { followUp: true, recorded: true }),
-  interrupted: status("Stopped", "Interrupted", "neutral", { followUp: true }),
+  // Failed or cut off by a restart: your turn. Retry (a message) resumes it where it stopped; Cancel closes it.
+  failed: status("Needs you", "Failed", "danger", { followUp: true, resting: true, cancellable: true, recorded: true }),
+  interrupted: status("Needs you", "Interrupted", "danger", { followUp: true, resting: true, cancellable: true }),
   cancelled: status("Stopped", "Cancelled", "neutral", { followUp: true, recorded: true }),
 };
 
@@ -66,6 +67,8 @@ export interface Summary {
 export function coreSummary(t: { status: string; phase: string }): Summary | undefined {
   if (t.status === "needs_input") return { line: "a question is waiting for your answer", action: "Answer" };
   if (t.status === "cost_cap") return { line: "it reached its cost cap", action: "Decide" };
+  if (t.status === "failed") return { line: "the run failed: Retry resumes it", action: "See what failed" };
+  if (t.status === "interrupted") return { line: "a restart stopped the run: Retry resumes it", action: "See what failed" };
   if (t.status === "queued") return { phase: "Queued · waiting to start" };
   if (t.status === "running") return { phase: t.phase === "build" ? "Building" : `Working on the ${t.phase}` };
   return undefined;

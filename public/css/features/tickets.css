@@ -35,3 +35,7 @@ form#new > input[name="title"] { font-size: var(--text-lg); padding: 8px 12px; }
 #repo-setup h3 { margin: 0; font-size: var(--text-md); }
 #repo-setup p { margin: 0; }
 #repo-setup button { justify-self: start; }
+/* Each setting under More: its name, a line on what it does, then the control. */
+.more-setting { margin-top: var(--space-3); }
+.more-setting p.muted { margin: 2px 0 var(--space-2); }
+.more-setting input { width: 100%; }

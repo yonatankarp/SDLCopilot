@@ -1,5 +1,5 @@
-import { renderBoard, stepper, toneIcon } from "./board.js";
-import { $, api, duration, el, loadFailed, loading, money, report } from "./dom.js";
+import { ago, renderBoard, stepper, toneIcon } from "./board.js";
+import { $, api, ask, duration, el, loadFailed, loading, money, report } from "./dom.js";
 import { keepDecisions } from "./keep.js";
 import { md } from "./markdown.js";
 import { repoName, state, status } from "./state.js";
@@ -95,6 +95,7 @@ function open(id) {
   lastStatus = state.tickets.get(id).status;
   nowSig = ""; // another ticket, or a reload: build the screen again
   $("drawer").hidden = false;
+  $("drawer-head").querySelector(".ask")?.remove(); // a Cancel asked on another ticket
   $("drawer").dispatchEvent(new Event("select")); // features reset their parts
   renderBoard();
   show("now"); // a ticket always opens on the conversation
@@ -158,11 +159,38 @@ export function activity() {
   return state.items.slice(i + 1).findLast((it) => it.kind === "tool")?.text ?? "starting…";
 }
 
-/** The Now screen of a running status: one live line. */
-export const activityNow = (label) => () => ({
-  turn: "lab", say: `${label} is running`, next: "it moves on when it finishes",
+/** How long the current status has lasted: "started just now", "running for 4 min". */
+const elapsed = (t) => (ago(t.statusSince) === "just now" ? "started just now" : `running for ${ago(t.statusSince)}`);
+
+/** The Now screen of a running status: one live line, and how long it has run. */
+export const activityNow = (label) => (t) => ({
+  turn: "lab", say: `${label} is running`, next: `${elapsed(t)} · it moves on when it finishes`,
   body: [el("p", { className: "activity", ariaLive: "polite" }, activity())],
 });
+
+/** Cancel, asked first in the page under `after`: what it stops, and how to get it back. */
+export const askCancel = (t, after) => ask(after, {
+  title: "Cancel this ticket?",
+  text: "The run stops now and the ticket moves to Stopped. Its worktree and the agent's session stay: Resume, or a reply, starts it again from where it stopped.",
+  yes: "Cancel ticket", no: "Keep it",
+  run: () => api("POST", `/api/tickets/${t.id}/cancel`),
+});
+
+/** Retry or Resume: a message on the ticket's own session (the server's follow-up path), so it goes on from where it stopped. */
+function resumeButton(t, label) {
+  const b = el("button", { type: "button", className: "primary" }, label);
+  b.onclick = () => api("POST", `/api/tickets/${t.id}/messages`, { prompt: "Carry on from where you stopped." }).catch(report);
+  return b;
+}
+/** A ticket that stopped: what happened, then Retry (or Resume) with what it does, the reply box below for anything else. */
+function stoppedNow(t, { turn, say, heading, text, label }) {
+  return {
+    turn, say, next: `${label} goes on from where it stopped`,
+    body: [el("section", { className: "stopped-why" }, el("h3", {}, heading), el("p", {}, text)), costLine(t)],
+    bar: el("div", { className: "actions" }, resumeButton(t, label),
+      el("p", { className: "muted action-note" }, `${label} resumes the same session. To change what it does, write it in the reply box instead.`)),
+  };
+}
 
 const genericNow = (t) => ({ turn: turnOf(t), say: status(t).label ?? t.status, next: "", body: [] });
 
@@ -315,9 +343,12 @@ registerItem("thinking", (it) => el("details", { className: "item thinking" }, e
 
 registerNow("running", (t) => activityNow(t.phase)(t));
 registerNow("queued", () => ({ turn: "lab", say: "queued", next: "it starts when a slot is free", body: [el("p", {}, "Waiting for a free slot.")] }));
-registerNow("failed", (t) => ({ turn: "lab", say: "it failed", next: "", body: [el("p", {}, state.items.findLast((it) => it.kind === "error")?.text ?? "It failed."), costLine(t)] }));
-registerNow("interrupted", (t) => ({ turn: "lab", say: "interrupted", next: "", body: [el("p", {}, "Interrupted by a restart."), costLine(t)] }));
-registerNow("cancelled", (t) => ({ turn: "lab", say: "cancelled", next: "", body: [el("p", {}, "You cancelled it."), costLine(t)] }));
+registerNow("failed", (t) => stoppedNow(t, { turn: "you", say: "it failed", heading: "What went wrong", label: "Retry",
+  text: state.items.findLast((it) => it.kind === "error")?.text ?? "The run failed." }));
+registerNow("interrupted", (t) => stoppedNow(t, { turn: "you", say: "a restart stopped the run", heading: "What happened", label: "Retry",
+  text: "Interrupted by a restart. Nothing is lost: the worktree and the agent's session are kept." }));
+registerNow("cancelled", (t) => stoppedNow(t, { turn: "lab", say: "you cancelled it", heading: "Cancelled", label: "Resume",
+  text: "Nothing runs. The worktree and the agent's session are kept, so you can pick it up again." }));
 
 $("followup").onsubmit = async (e) => {
   e.preventDefault();
@@ -338,8 +369,10 @@ $("followup").prompt.onkeydown = (e) => {
 };
 $("d-cancel").onclick = () => {
   $("d-menu").open = false;
-  api("POST", `/api/tickets/${state.selectedId}/cancel`).catch(report);
+  askCancel(state.tickets.get(state.selectedId), $("d-turn")).then((ran) => ran || $("d-menu").querySelector("summary").focus());
 };
+// Running and waiting times move on while the drawer is open.
+setInterval(() => $("drawer").hidden || renderHead(), 30_000);
 $("d-close").onclick = () => {
   forgetDrafts();
   state.selectedId = null;

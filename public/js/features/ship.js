@@ -1,4 +1,4 @@
-import { api, el, loadFailed, loading, report, stylesheet, $ } from "../core/dom.js";
+import { api, ask, el, loadFailed, loading, report, stylesheet, $ } from "../core/dom.js";
 import { activityNow, costLine, registerHead, registerItem, registerNow, select } from "../core/drawer.js";
 import { ago } from "../core/board.js";
 import { md } from "../core/markdown.js";
@@ -69,7 +69,7 @@ function prRows() {
   const reviewText = met ? `${met.met} of ${met.total} criteria met` : review ? (review.meta.blocking ? `${review.meta.blocking} blocking` : "passed") : "not reviewed";
   const ci = state.detail?.ci;
   const ciCell = !ci ? "not checked yet"
-    : !ci.checks.length ? "No CI: the lab won't merge; merge it on GitHub"
+    : !ci.checks.length ? "No CI: SDLCopilot won't merge; merge it on GitHub"
     : el("ul", { className: "ci" }, ...ci.checks.map((c) => el("li", {}, `${c.name} `, el("span", { className: `pill tone-${c.state === "passed" ? "success" : c.state === "failed" ? "danger" : c.state === "pending" ? "active" : "neutral"}` }, ciText(c.state)))), el("li", { className: "muted" }, `read ${ago(ci.readAt)} ago`));
   const row = (k, v) => [el("dt", {}, k), el("dd", {}, v)];
   return el("dl", { className: "pr-rows" }, ...row("Checks", checkItem ? (checkItem.meta.passed ? "passed" : "failed") : "no checks"), ...row("Review", reviewText), ...row("CI", ciCell));
@@ -109,25 +109,22 @@ registerNow(["done", "ship_failed"], (t) => {
   if (failed) body.push(el("p", { className: "reason" }, state.items.findLast((i) => i.kind === "error")?.text ?? "Shipping failed."));
   body.push(el("h3", {}, "Changes"), changesList(t));
   const ship = el("button", { className: "primary", type: "button" }, github ? (failed ? "Retry pull request" : "Open pull request") : `Merge into ${t.baseBranch ?? "its branch"}`);
-  ship.onclick = async () => {
-    if (!github && !confirm(`Merge ${t.branch} into ${t.baseBranch} in ${t.repo}? This changes your checkout.`)) return;
-    ship.disabled = true;
-    try {
-      state.tickets.set(t.id, await api("POST", `/api/tickets/${t.id}/ship`));
-      await select(t.id);
-    } catch (err) {
-      report(err);
-    } finally {
-      ship.disabled = false;
-    }
+  const send = async () => {
+    state.tickets.set(t.id, await api("POST", `/api/tickets/${t.id}/ship`));
+    await select(t.id);
   };
+  ship.onclick = () => (github ? send().catch(report) : ask(ship.parentElement, {
+    title: `Merge into ${t.baseBranch ?? "its branch"}?`,
+    text: `This merges ${t.branch} into ${t.baseBranch ?? "its branch"} in ${t.repo}: it changes your checkout.`,
+    yes: "Merge", no: "Not yet", run: send, danger: false,
+  }));
   return { turn: "you", say: failed ? "shipping failed" : github ? "open the pull request" : "merge it", next: "", body, bar: el("div", { className: "actions" }, ship) };
 });
 
 registerNow(["pr_held"], (t) => {
   const { riskyHeld, decided } = state.detail ?? {};
-  const body = [el("p", { className: "reason" }, "It changes risky paths, so the lab waits for you:"), el("ul", {}, ...(riskyHeld?.files ?? []).map((f) => el("li", {}, f)))];
-  if (riskyHeld?.pausedBy) body.push(el("p", { className: "reason" }, `Merges into this branch are paused: CI failed there after a lab merge (ticket ${riskyHeld.pausedBy}). Merging is still up to you.`));
+  const body = [el("p", { className: "reason" }, "It changes risky paths, so SDLCopilot waits for you:"), el("ul", {}, ...(riskyHeld?.files ?? []).map((f) => el("li", {}, f)))];
+  if (riskyHeld?.pausedBy) body.push(el("p", { className: "reason" }, `Merges into this branch are paused: CI failed there after an SDLCopilot merge (ticket ${riskyHeld.pausedBy}). Merging is still up to you.`));
   body.push(prRows(), el("h3", {}, "Decided without you"), decided ? md(decided) : el("p", {}, "none"), el("h3", {}, "Changes"), changesList(t), costLine(t));
   const merge = el("button", { type: "button", className: "primary" }, "Merge");
   merge.onclick = async () => {

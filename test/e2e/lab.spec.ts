@@ -22,6 +22,9 @@ async function openDialog(page: Page) {
   return dialog;
 }
 
+/** Cancel asks first, in the page: this says yes. */
+const confirmCancel = (page: Page) => page.getByRole("alertdialog", { name: "Cancel this ticket?" }).getByRole("button", { name: "Cancel ticket" }).click();
+
 const card = (page: Page, title: string) => page.locator("#board .row, #board .chip", { hasText: title });
 
 /** Stopped tickets are chips that show on request. */
@@ -118,7 +121,7 @@ test("a browser without the key is told how to get one, not shown an empty page"
   const alerts: string[] = [];
   page.on("dialog", (d) => (alerts.push(d.message()), d.dismiss()));
   await page.goto("/");
-  await expect(page.getByRole("alert")).toContainText("This browser has no key for the lab");
+  await expect(page.getByRole("alert")).toContainText("This browser has no key for SDLCopilot");
   await expect(page.getByRole("alert").locator("code")).toHaveText("npm run link");
   await expect(page.getByRole("button", { name: "New ticket" })).toBeHidden();
   expect(alerts).toEqual([]);
@@ -294,7 +297,7 @@ test("Cancel on a ticket waiting for you closes it", async ({ page }) => {
   const needs = page.getByRole("region", { name: "Needs you" });
   await expect(needs).toContainText(title);
   await expect(card(page, title)).toContainText(/waiting (just now|\d+ min)/);
-  await card(page, title).getByRole("button", { name: "Review spec" }).click();
+  await card(page, title).getByRole("button", { name: "Approve spec" }).click();
   // The drawer opens on Now, with what waits for you in view.
   await expect(page.getByRole("tab", { name: "Conversation" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("button", { name: "Approve and plan" })).toBeInViewport();
@@ -309,6 +312,7 @@ test("Cancel on a ticket waiting for you closes it", async ({ page }) => {
 
   await page.locator("#d-menu summary").click();
   await page.locator("#d-cancel").click();
+  await confirmCancel(page);
   await page.getByRole("button", { name: /^\d+ stopped$/ }).click(); // stopped tickets show as chips on request
   await expect(card(page, title)).toHaveClass(/stopped/);
   await expect(page.getByRole("button", { name: "Approve and plan" })).toHaveCount(0);
@@ -367,7 +371,7 @@ test("keyboard only: Enter on a row's title opens the ticket; its button, with S
   await expect(page.locator("#drawer")).toBeHidden();
   await row.locator(".row-title").focus();
   await page.keyboard.press("Tab"); // the next stop in the row is its button
-  await expect(row.getByRole("button", { name: "Review spec" })).toBeFocused();
+  await expect(row.getByRole("button", { name: "Approve spec" })).toBeFocused();
   await page.keyboard.press("Space");
   await expect(page.locator("#drawer")).toBeVisible();
   // On Now, with what waits for you in view and the cursor on it.
@@ -377,6 +381,7 @@ test("keyboard only: Enter on a row's title opens the ticket; its button, with S
 
   await page.locator("#d-menu summary").click(); // leave the board as it was found
   await page.locator("#d-cancel").click();
+  await confirmCancel(page);
 });
 
 test("accessibility: the board, the dialog, the drawer (Debug too) and the Report screen pass axe's WCAG A/AA rules", async ({ page }) => {
@@ -643,7 +648,7 @@ test("a repo with no ticket yet offers the setup ticket first; one with tickets 
     execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"], { cwd: fresh });
   }
   const dialog = await openDialog(page);
-  const setup = dialog.getByRole("region", { name: "New to the lab" });
+  const setup = dialog.getByRole("region", { name: "New to SDLCopilot" });
   await expect(setup).toBeHidden(); // demo has tickets
   await Promise.all([page.waitForResponse((r) => r.url().includes("/api/intent-forms")), dialog.getByLabel("Repository", { exact: true }).selectOption({ label: "fresh" })]);
   await expect(setup).toBeVisible();
@@ -676,7 +681,7 @@ test("the dialog asks only what it needs", async ({ page }) => {
   const link = dialog.getByRole("button", { name: "Start from an issue" });
   await expect(link).toBeVisible();
   await expect(dialog.locator("#models")).not.toHaveAttribute("open", "");
-  await expect(dialog.locator("#models summary")).toHaveText("More");
+  await expect(dialog.locator("#models summary")).toHaveText("More: base branch and models");
   const y = async (l: import("@playwright/test").Locator) => (await l.boundingBox())!.y;
   const ys = [await y(dialog.getByLabel("Repository", { exact: true })), await y(link), await y(dialog.getByRole("button", { name: "Blank" })), await y(dialog.getByLabel("Title")), await y(dialog.getByRole("button", { name: "Create ticket" }))];
   expect([...ys].sort((a, b) => a - b)).toEqual(ys);
@@ -869,7 +874,7 @@ test.describe("an issue that loads late", () => {
 
 test("More: the models you choose go with the ticket", async ({ page }) => {
   const dialog = await openDialog(page);
-  await dialog.getByText("More", { exact: true }).click();
+  await dialog.getByText("More: base branch and models", { exact: true }).click();
   const select = dialog.getByLabel("spec tier");
   const value = await select.locator("option").last().getAttribute("value");
   await select.selectOption(value!);
@@ -882,7 +887,7 @@ test("More: the models you choose go with the ticket", async ({ page }) => {
   expect(req.postDataJSON().models.spec.tier).toBe(value);
   const again = await openDialog(page);
   await expect(again.locator("#models")).not.toHaveAttribute("open", "");
-  await expect(again.locator("#models summary")).toHaveText("More");
+  await expect(again.locator("#models summary")).toHaveText("More: base branch and models");
 });
 
 test("a ticket that starts waiting for you: a desktop notification while the tab is in the background, and a count in its title", async ({ page }) => {
@@ -970,6 +975,7 @@ test("a waiting plan keeps its feedback, edited check command and cursor through
   await expect(page.getByLabel("Plan feedback")).toHaveValue("LooksX good");
   await page.locator("#d-menu summary").click();
   await page.locator("#d-cancel").click(); // so the checks never run
+  await confirmCancel(page);
 });
 
 test("a ticket opens on the conversation, whatever tab was open before; it has no tool calls and Debug does", async ({ page }) => {
@@ -1105,7 +1111,7 @@ test("PR open: CI not read yet, and no CI at all", async ({ page }) => {
   await open(page, "Seed PR unread");
   await expect(page.locator(".pr-rows")).toContainText("not checked yet");
   await open(page, "Seed PR no CI");
-  await expect(page.locator(".pr-rows")).toContainText("the lab won't merge");
+  await expect(page.locator(".pr-rows")).toContainText("SDLCopilot won't merge");
   await expect(page.locator("#d-turn")).toContainText("merge it on GitHub");
 });
 
@@ -1187,6 +1193,8 @@ test("review failed: the criteria not met and the blocking findings; the reply b
   await expect(page.getByLabel("Follow-up message")).toBeVisible();
   await expect(page.getByRole("button", { name: "Reply", exact: true })).toHaveCount(0);
   await page.locator("#now-bar").getByRole("button", { name: "Cancel", exact: true }).click();
+  await confirmCancel(page);
+  await expect(page.getByRole("button", { name: /^\d+ stopped$/ })).toBeVisible();
   await showStopped(page);
   await expect(card(page, "Seed review failed")).toHaveClass(/stopped/);
 });
@@ -1384,8 +1392,45 @@ test("proof: a failed or interrupted ticket is your turn, under Something failed
   for (const t of ["Seed failed", "Seed interrupted"]) {
     await open(page, t);
     expect.soft(await page.locator("#d-turn").textContent(), `${t}: whose turn`).toMatch(/^Your turn/);
+    await expect(page.locator("#d-turn")).toHaveClass(/tone-danger/); // in red
+    // Retry is the main action, and says what it does: it resumes from where it stopped.
+    await expect(page.locator("#now-bar").getByRole("button", { name: "Retry" })).toHaveClass(/primary/);
+    await expect(page.locator("#d-turn")).toContainText("Retry goes on from where it stopped");
     await page.locator("#d-close").click();
   }
+  // Under Something failed, not under the stopped chips.
+  await expect(failed.locator(".row", { hasText: "Seed failed" }).getByRole("button", { name: "See what failed" })).toBeVisible();
+  await expect(page.locator("#board .chip", { hasText: /^Seed (failed|interrupted)/ })).toHaveCount(0);
+});
+
+test("Retry on an interrupted ticket resumes its session from where it stopped", async ({ page }) => {
+  await open(page, "Seed interrupted");
+  const [req] = await Promise.all([
+    page.waitForRequest((r) => /\/api\/tickets\/[^/]+\/messages$/.test(r.url()) && r.method() === "POST"),
+    page.locator("#now-bar").getByRole("button", { name: "Retry" }).click(),
+  ]);
+  expect(req.postDataJSON().prompt).toBe("Carry on from where you stopped.");
+  await expect(page.locator("#d-turn")).not.toContainText("Your turn: a restart stopped the run", { timeout: 20_000 });
+});
+
+test("Cancel asks first in the page, Keep keeps it; a cancelled ticket shows Resume", async ({ page }) => {
+  const dialogs: string[] = [];
+  page.on("dialog", (d) => (dialogs.push(d.message()), d.dismiss()));
+  await open(page, "Seed failed");
+  await page.locator("#d-menu summary").click();
+  await page.locator("#d-cancel").click();
+  const box = page.getByRole("alertdialog", { name: "Cancel this ticket?" });
+  await expect(box).toContainText("Resume, or a reply, starts it again from where it stopped");
+  await expect(box.getByRole("button", { name: "Keep it" })).toBeFocused();
+  await box.getByRole("button", { name: "Keep it" }).click();
+  await expect(box).toHaveCount(0);
+  await expect(page.locator("#d-turn")).not.toContainText("cancelled");
+  await page.locator("#d-menu summary").click();
+  await page.locator("#d-cancel").click();
+  await confirmCancel(page);
+  await expect(page.locator("#d-turn")).toContainText("you cancelled it");
+  await expect(page.locator("#now-bar").getByRole("button", { name: "Resume" })).toBeVisible();
+  expect(dialogs).toEqual([]);
 });
 
 test("proof: a failed action says so in the page, not in an alert()", async ({ page }) => {
@@ -1395,6 +1440,26 @@ test("proof: a failed action says so in the page, not in an alert()", async ({ p
   await page.route(/\/api\/tickets\/[^/]+\/messages/, (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "PROOF: the lab refused" }) }));
   await page.getByLabel("Follow-up message").fill("try again");
   await page.getByLabel("Follow-up message").press("Enter");
-  await page.waitForTimeout(1000);
+  // Under the reply box it was sent from, read out as an alert.
+  await expect(page.locator("#followup + .inline-note")).toHaveText("PROOF: the lab refused");
+  await expect(page.locator("#followup + .inline-note")).toHaveAttribute("role", "alert");
   expect(dialogs).toEqual([]);
+  // Trying again takes the old message away.
+  await page.unroute(/\/api\/tickets\/[^/]+\/messages/);
+  await page.route(/\/api\/tickets\/[^/]+\/messages/, (route) => route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: "PROOF: second" }) }));
+  await page.getByLabel("Follow-up message").fill("again");
+  await page.getByLabel("Follow-up message").press("Enter");
+  await expect(page.locator(".inline-note")).toHaveText(["PROOF: second"]);
+});
+
+test("the plan gate says what Approve and build does, up to the merge; a running step says how long; no step name is cut off", async ({ page }) => {
+  await open(page, "Long ticket");
+  const next = page.locator("#now-bar .what-next");
+  await expect(next).toContainText("What happens next: Approve and build");
+  await expect(next).toContainText(/merges by itself once CI is green|waits for you to merge it/);
+  const clipped = await page.locator("#d-steps li").evaluateAll((ls) => ls.filter((l) => l.scrollWidth > l.clientWidth).map((l) => l.textContent));
+  expect(clipped).toEqual([]);
+  await page.locator("#d-close").click();
+  await open(page, "Seed running");
+  await expect(page.locator("#d-turn")).toContainText(/running for \d+ (min|h|d)|started just now/);
 });

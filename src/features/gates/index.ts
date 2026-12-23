@@ -277,11 +277,11 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
         const n = (core.store.listItems(t.id).findLast((i) => i.kind === "spec")?.meta.split as SplitMeta | undefined)?.parts.length ?? 0;
         return { line: `it looks too big: the spec proposes ${n} tickets`, action: "Review split" };
       }
-      if (t.status === "plan_review") return blockerOf(t.id) ? { line: "the plan says it's blocked", action: "See why" } : { line: "the plan is ready", action: "Review plan" };
+      if (t.status === "plan_review") return blockerOf(t.id) ? { line: "the plan says it's blocked", action: "See why" } : { line: "the plan is ready", action: "Approve plan" };
       if (t.status !== "spec_review") return undefined;
       const spec = core.store.listItems(t.id).filter((i) => i.kind === "spec").at(-1);
       const n = spec ? (spec.text.match(/^\s*(?:[-*]\s*)?\**AC\d+\b/gm) ?? []).length : 0;
-      return { line: n ? `the spec is ready: ${n} acceptance criteria` : "the spec is ready", action: "Review spec" };
+      return { line: n ? `the spec is ready: ${n} acceptance criteria` : "the spec is ready", action: "Approve spec" };
     },
     phases: [
       { name: "spec", order: 10, tools: PLAN_TOOLS, model: strong, schema: SPEC_SCHEMA, onSuccess: documentReady("spec") },
