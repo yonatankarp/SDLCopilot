@@ -293,6 +293,7 @@ export function createLab(deps: LabDeps) {
       const sandbox = adds.find((a) => a.sandbox)?.sandbox;
       const addedEnv = Object.assign({}, ...adds.map((a) => a.env ?? {}));
       const addedMcp = Object.assign({}, ...adds.map((a) => a.mcpServers ?? {}));
+      const dropped = new Set(adds.flatMap((a) => a.withoutTools ?? []));
       const allowedTools = adds.flatMap((a) => a.allowedTools ?? []);
       const schema = typeof phase.schema === "function" ? phase.schema() : phase.schema;
       const phaseBudget = phase.name === "build" ? (deps.maxBuildBudgetUsd ?? deps.maxBudgetUsd) : deps.maxBudgetUsd;
@@ -306,7 +307,7 @@ export function createLab(deps: LabDeps) {
           effort: model.effort,
           resume: fresh ? undefined : ticket.sessionId!,
           // Auto-approve: nobody answers, so no questions (the spec and plan decide instead, as the build does).
-          tools: [...new Set([...phase.tools, ...adds.flatMap((a) => a.tools ?? [])])].filter((t) => !(ticket.autoApprove && t === "AskUserQuestion")),
+          tools: [...new Set([...phase.tools, ...adds.flatMap((a) => a.tools ?? [])])].filter((t) => !(ticket.autoApprove && t === "AskUserQuestion") && !dropped.has(t)),
           ...(instructions && { systemPrompt: instructions }),
           ...(skills.length && { skills, plugins: adds.flatMap((a) => a.plugins ?? []) }),
           // Bash in a sandbox: what it may do runs without asking; a command that leaves it still asks you.

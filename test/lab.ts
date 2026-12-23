@@ -95,7 +95,7 @@ export function setup(
     checkCommand = null as string | null, checks = [] as CheckResult[], runCheck = undefined as RunCheck | undefined, maxFixRounds = 3,
     review = undefined as ReviewSettings | undefined, security = undefined as SecuritySettings | undefined, worktree = "/tmp/wt-t-1",
     maxBuildBudgetUsd = undefined as number | undefined, maxTicketUsd = undefined as number | undefined, costUsd = 0,
-    autoApprove = false, start = undefined as TestLab["start"], more = [] as FeatureFactory[], mergeBase = undefined as TestLab["mergeBase"],
+    autoApprove = false, plannerAsks = false, start = undefined as TestLab["start"], more = [] as FeatureFactory[], mergeBase = undefined as TestLab["mergeBase"],
   } = {},
 ) {
   const store = openStore(":memory:");
@@ -118,7 +118,7 @@ export function setup(
   const runner = makeLab({ store, events, query, runCheck: runCheck ?? fakeCheck, maxFixRounds, record, review, security, maxBuildBudgetUsd, maxTicketUsd, start, more, mergeBase });
   const ticket: TestTicket = { statusSince: 0,
     id: "t-1", repo: "/tmp/repo", baseBranch: "main", prUrl: null, title: "t", prompt: "p", models: MODELS, status: "queued", phase, branch: "agent/t-1",
-    worktree, sessionId: null, checkCommand, costUsd, priorCostUsd: 0, createdAt: 0, autoApprove,
+    worktree, sessionId: null, checkCommand, costUsd, priorCostUsd: 0, createdAt: 0, autoApprove, plannerAsks,
   };
   createTicket(store, ticket);
   const deltas: unknown[] = [];
@@ -135,8 +135,8 @@ export const result = (cost: number) => msg({ type: "result", subtype: "success"
 
 export const PLAN = "## Goal\nFix add.";
 
-export const planResult = (checkCommand: string, tasks: unknown[] = [], blocker = "") =>
-  msg({ type: "result", subtype: "success", result: "{json}", structured_output: { plan: PLAN, checkCommand, blocker, tasks }, total_cost_usd: 0.01, num_turns: 2, session_id: "s-1" });
+export const planResult = (checkCommand: string, tasks: unknown[] = [], blocker = "", plan = PLAN) =>
+  msg({ type: "result", subtype: "success", result: "{json}", structured_output: { plan, checkCommand, blocker, tasks }, total_cost_usd: 0.01, num_turns: 2, session_id: "s-1" });
 
 export const SPEC = "## Problem\nadd() is wrong.\n\n## Acceptance criteria\nAC1: add(2, 3) is 5.";
 
@@ -155,8 +155,8 @@ export const SPLIT = {
 };
 
 /** The plan check's verdict: AC1 covered (passed) or not. */
-export const planCheck = (covered: boolean) =>
-  msg({ type: "result", subtype: "success", result: "", structured_output: { summary: "Checked.", criteria: [{ id: "AC1", covered, how: covered ? "step 1, test add" : "no test" }], problems: [] }, total_cost_usd: 0.02, num_turns: 2, session_id: "s-check" });
+export const planCheck = (covered: boolean, problems: string[] = []) =>
+  msg({ type: "result", subtype: "success", result: "", structured_output: { summary: "Checked.", criteria: [{ id: "AC1", covered, how: covered ? "step 1, test add" : "no test" }], problems }, total_cost_usd: 0.02, num_turns: 2, session_id: "s-check" });
 
 export const isSecurity = (o: Options) => Boolean((o.outputFormat as any)?.schema?.properties?.findings?.items?.properties?.exploit);
 

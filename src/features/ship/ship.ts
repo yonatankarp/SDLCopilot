@@ -60,16 +60,38 @@ export function shipFields(core: Core, id: string): ShipFields {
   return { baseBranch: r?.base_branch ?? null, prUrl: r?.pr_url ?? null };
 }
 
+/** The items under a text's "Decided without you" heading; undefined when there is no such section, or it is empty or says "none". */
+function sectionOf(text: string): string | undefined {
+  const m = /(?:^|\n)#*\s*\**Decided without you\**:?\s*\n+([\s\S]*?)(?=\n#|(?![\s\S]))/i.exec(text);
+  const body = m?.[1].trim();
+  return body && !/^[-*\s]*none\.?$/i.test(body) ? body : undefined;
+}
+
 /** The "Decided without you" sections of the agent's summaries (the build prompt asks for one), latest first. */
 export function decisions(items: { kind: string; text: string }[]): string {
   const found = new Set<string>();
   for (const it of items.toReversed()) {
     if (it.kind !== "assistant") continue;
-    const m = /(?:^|\n)#*\s*\**Decided without you\**:?\s*\n+([\s\S]*?)(?=\n#|(?![\s\S]))/i.exec(it.text);
-    const body = m?.[1].trim();
-    if (body && !/^[-*\s]*none\.?$/i.test(body)) found.add(body);
+    const body = sectionOf(it.text);
+    if (body) found.add(body);
   }
   return [...found].join("\n");
+}
+
+type DecidedItem = { kind: string; text: string; meta?: Record<string, unknown> };
+
+/** The approved (latest) plan's "Decided without you" items; earlier versions and a plan not approved give none. */
+export function planDecisions(items: DecidedItem[]): string {
+  const plan = items.findLast((i) => i.kind === "plan");
+  return plan?.meta?.state === "approved" ? sectionOf(plan.text) ?? "" : "";
+}
+
+/** The PR's "Decided without you" body: the approved plan's choices ("Plan") and the build's ("Build"); an empty group is left out. */
+export function decidedSection(items: DecidedItem[]): string {
+  const plan = planDecisions(items);
+  let build = decisions(items.slice(items.findLastIndex((i) => i.kind === "plan") + 1)); // not a planning run's own text
+  if (build === plan) build = "";
+  return [plan && `### Plan\n\n${plan}`, build && `### Build\n\n${build}`].filter(Boolean).join("\n\n");
 }
 
 /** The files of a diff with their added and removed lines. */
@@ -169,7 +191,7 @@ export function createShipper(deps: ShipDeps) {
     const proposal = core.feature<{ prNote: (id: string) => string | undefined }>("retro")?.prNote(t.id);
     const request = proposal ?? closes ?? (t.prompt.length > 4000 ? `${t.prompt.slice(0, 4000)}\n\n[cut]` : t.prompt);
     const dir = trail(t);
-    const decided = decisions(store.listItems(t.id));
+    const decided = decidedSection(store.listItems(t.id));
     return `${request}${decided ? `\n\n## Decided without you\n\n${decided}` : ""}${shots ? `\n\n${shots}` : ""}\n\n---\nOpened by ${PRODUCT_NAME}, ticket \`${t.id}\`.${dir ? ` The spec, plan, checks and review are in \`${dir}/\` on this branch.` : ""}`;
   }
 

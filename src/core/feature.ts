@@ -73,6 +73,8 @@ export interface SessionAdds {
   skills?: string[];
   /** The sandbox Bash runs in (the SDK's): commands it allows run without asking. The first feature's wins. */
   sandbox?: Options["sandbox"];
+  /** Tools taken out of the phase's own for this session (gates: AskUserQuestion when the planner decides). */
+  withoutTools?: string[];
   /** Variables added to the agent's environment (its Bash), on top of the lab's own. */
   env?: Record<string, string>;
   /** Tools added to the phase's own (Skill). */
