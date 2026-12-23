@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 
 // Settings saved in the app (the Settings screen), kept in <DATA_DIR>/settings.json. A saved value overrides the
-// environment variable of the same name; like the environment, it is read when the server starts.
+// environment variable of the same name. Saved values apply while the server runs, except RESTART_ONLY ones (config.ts).
 
 /** What the Settings screen offers: docs/guide/configuration.md has the full meanings. DATA_DIR is not here: it says where this file is. */
 export const SETTINGS: { name: string; meaning: string }[] = [
