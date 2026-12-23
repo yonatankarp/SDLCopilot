@@ -135,6 +135,8 @@ export interface Core {
   planOutputs: () => PlanOutputDef[];
   /** Another feature's api (undefined when it isn't installed). */
   feature: <T = Record<string, (...args: any[]) => any>>(name: string) => T | undefined;
+  /** For a model call outside a ticket's run (no tools): a run's guards, the env without secrets, no MCP servers, the per-run budget. */
+  callOptions: () => Pick<Options, "env" | "settingSources" | "strictMcpConfig" | "mcpServers" | "maxBudgetUsd">;
 }
 
 export type NewItem = { kind: string; text: string; meta: Record<string, unknown> };

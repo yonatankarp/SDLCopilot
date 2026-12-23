@@ -107,7 +107,7 @@ export const retro = (s: RetroSettings): FeatureFactory => (core) => {
   /** One model call; its cost goes to `chargeId`. Throws without a usable answer. */
   async function ask(prompt: string, chargeId: string): Promise<{ out: RetroOutput; cost: number }> {
     const d = core.models.defaults.retro;
-    const options = { model: core.models.tiers[d.tier], effort: d.effort, tools: [], maxTurns: 2, outputFormat: { type: "json_schema", schema: RETRO_SCHEMA }, settingSources: [] } as never;
+    const options = { model: core.models.tiers[d.tier], effort: d.effort, tools: [], maxTurns: 2, outputFormat: { type: "json_schema", schema: RETRO_SCHEMA }, ...core.callOptions() } as never;
     let got: { out: unknown; cost: number } | undefined;
     for await (const msg of s.query({ prompt, options })) {
       if (msg.type !== "result") continue;

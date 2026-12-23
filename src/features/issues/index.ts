@@ -125,7 +125,7 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
     if (backlog.length < 2 || seen) return { links: pending(), costUsd: 0 }; // nothing changed since: no new call
     for (const a of accepted()) backlog.find((i) => i.key === a.issue_key)?.blockedBy.push(a.blocker_key);
     // shortcut: the balanced tier with no phase of its own (a phase would add a picker to every ticket); add one if it needs its own setting.
-    const options = { model: core.models.tiers.balanced, effort: "medium", tools: [], maxTurns: 2, outputFormat: { type: "json_schema", schema: SUGGEST_SCHEMA }, settingSources: [] } as never;
+    const options = { model: core.models.tiers.balanced, effort: "medium", tools: [], maxTurns: 2, outputFormat: { type: "json_schema", schema: SUGGEST_SCHEMA }, ...core.callOptions() } as never;
     let got: { out: any; cost: number } | undefined;
     for await (const msg of query({ prompt: suggestPrompt(backlog), options })) {
       if (msg.type !== "result") continue;

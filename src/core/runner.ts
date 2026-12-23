@@ -198,6 +198,7 @@ export function createLab(deps: LabDeps) {
     sections: () => features.flatMap((f) => (f.artifacts ? [f.artifacts] : [])),
     planOutputs: () => features.flatMap((f) => (f.planOutput ? [f.planOutput] : [])),
     feature: (name) => features.find((f) => f.name === name)?.api as never,
+    callOptions: () => ({ env: agentEnv(process.env), settingSources: [], strictMcpConfig: true, mcpServers: {}, maxBudgetUsd: deps.maxBudgetUsd }),
   };
 
   // Install the features: each sees the core; the core collects what they bring, in their order.

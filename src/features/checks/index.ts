@@ -65,7 +65,7 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
     const hosts = blockedHosts(r.output);
     if (hosts) {
       const which = hosts.length ? `${hosts.join(", ")}, which ${hosts.length === 1 ? "isn't" : "aren't"}` : "a host that isn't";
-      addItem(ticket.id, { kind: "error", text: `The check failed because the sandbox blocked ${which} in VERIFY_ALLOWED_DOMAINS. This is the lab's setup, not the code, so no fix run started. Add the host${hosts.length === 1 ? "" : "s"} to VERIFY_ALLOWED_DOMAINS, restart the server, then retry the checks.`, meta: { hosts } });
+      addItem(ticket.id, { kind: "error", text: `The check failed because the sandbox blocked ${which} in VERIFY_ALLOWED_DOMAINS. This is the lab's setup, not the code, so no fix run started. Add the host${hosts.length === 1 ? "" : "s"} to VERIFY_ALLOWED_DOMAINS on the Settings screen, then retry the checks.`, meta: { hosts } });
       return void setStatus(ticket.id, "checks_failed");
     }
     // The command couldn't start (a34c: "kotlin does not contain a Gradle build"): the check command or the machine, so a fix run on the code is a guess.
