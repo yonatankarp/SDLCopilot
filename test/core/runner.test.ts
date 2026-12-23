@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { openStore, type Ticket } from "../../src/core/store.ts";
 import { status } from "../../src/core/statuses.ts";
 import { createTicket, FAIL, makeLab, MODELS, setup, msg, result } from "../lab.ts";
-import { leftForYou } from "../../src/core/runner.ts";
+import { agentEnv, leftForYou } from "../../src/core/runner.ts";
 import { ticketModels } from "../../src/core/models.ts";
 
 test("Bash waits for approval, then the run completes and is stored", async () => {
@@ -527,4 +527,26 @@ test("a request carries the agent's words before the call as its reason, whether
   assert.equal(requests.get("npm test")!.reason, "Run the tests to check the rename.");
   assert.equal(requests.get("npm test")!.state, "approved", "settling keeps the reason added while it waited");
   assert.equal(requests.get("ls")!.reason, undefined);
+});
+
+test("proof: the agent's session doesn't inherit the server's secrets (GH_TOKEN, cloud keys)", async () => {
+  process.env.SDLC_PROOF_SECRET = "PROOF-SECRET-123";
+  try {
+    const { runner, calls, statusIs } = setup(async function* () {
+      yield result(0.01);
+    });
+    const done = statusIs("done");
+    runner.enqueue("t-1", "p");
+    await done;
+    assert.equal(calls[0].env?.SDLC_PROOF_SECRET, undefined, "a server-only variable reaches the agent's Bash");
+    assert.equal(calls[0].env?.PATH, process.env.PATH, "the rest stays");
+  } finally {
+    delete process.env.SDLC_PROOF_SECRET;
+  }
+});
+
+test("agentEnv: secrets out, Claude Code's own sign-in and the cloud it names in", () => {
+  const env = { PATH: "/bin", GH_TOKEN: "x", GITHUB_TOKEN: "x", NPM_TOKEN: "x", AWS_SECRET_ACCESS_KEY: "x", STRIPE_API_KEY: "x", DB_PASSWORD: "x", ANTHROPIC_API_KEY: "k", CLAUDE_CODE_OAUTH_TOKEN: "t", HTTPS_PROXY: "p" };
+  assert.deepEqual(Object.keys(agentEnv(env)).sort(), ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "HTTPS_PROXY", "PATH"]);
+  assert.ok(agentEnv({ ...env, CLAUDE_CODE_USE_BEDROCK: "1" }).AWS_SECRET_ACCESS_KEY, "Bedrock signs in with AWS's keys");
 });

@@ -136,6 +136,9 @@ export function checkSettings(env: NodeJS.ProcessEnv, phases: { name: string; mo
  */
 export async function startServer({ env: given, query, gh, runCheck, flags: argv }: AppDeps) {
   const dataDir = given.DATA_DIR ?? defaultDataDir();
+  // Yours alone: transcripts, tool inputs and every ticket's worktree live here, wherever DATA_DIR puts it.
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  if (process.platform !== "win32") fs.chmodSync(dataDir, 0o700); // a folder made before this, with the default umask
   const file = overridesFile(dataDir);
   // Priority: saved in the app > flags (npm start -- --name=value) > environment > default (DATA_DIR: the environment's only).
   const flags = parseFlags(argv ?? [], (n) => SETTINGS.some((x) => x.name === n) || /^TIER_[A-Z0-9_]+$/.test(n));

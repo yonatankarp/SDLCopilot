@@ -73,6 +73,16 @@ test("decide: reads of the ticket's repo that show no secret run (Glob anywhere,
   assert.equal(decide("Glob", { path: repo }, wt), "ask", "without the repo, as before");
 });
 
+test("proof: Grep over the repo's whole .git asks: it searches git's config, where a remote URL can hold a token", () => {
+  const repo = path.join(root, "repo");
+  fs.mkdirSync(path.join(repo, ".git"), { recursive: true });
+  assert.equal(decide("Grep", { path: path.join(repo, ".git"), pattern: "https://.*@" }, wt, undefined, repo), "ask");
+});
+
+test("proof: a Glob with an absolute pattern outside the worktree asks", () => {
+  assert.equal(decide("Glob", { pattern: path.join(os.homedir(), ".ssh", "*") }, wt), "ask", "no path, so it counts as the worktree");
+});
+
 test("isSafeNetwork: fetch from origin, read the PR's CI; one command, nothing riding along", () => {
   for (const ok of [
     "git fetch origin", "git fetch --prune origin main",

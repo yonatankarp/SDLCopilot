@@ -26,3 +26,8 @@ test("heldLine lists 3 and counts the rest", () => {
   assert.equal(heldLine(["a", "b"]), "`a`, `b`");
   assert.equal(heldLine(["a", "b", "c", "d", "e"]), "`a`, `b`, `c` and 2 more");
 });
+
+test("proof: the defaults hold CI workflows, the risky list itself, the web guard and git", () => {
+  const files = [".github/workflows/x.yml", "src/features/ship/risky.ts", "src/core/web/guard.ts", "src/core/git.ts"];
+  assert.deepEqual(files.filter((f) => !riskyFiles([{ path: f }], RISKY_DEFAULTS).length), [], "these merge on their own");
+});
