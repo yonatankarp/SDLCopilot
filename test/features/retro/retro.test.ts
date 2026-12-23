@@ -74,13 +74,16 @@ function setup(o: { github?: boolean; claude?: string | null; enabled?: boolean;
   createTicket(store, { id: "t-src", repo, title: "Fix add", prompt: "add() subtracts.", models: MODELS, status: "done", phase: "build", branch: "b", worktree: path.join(root, "gone"), sessionId: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
   const add = (kind: string, text: string, meta: Record<string, unknown> = {}, id = "t-src") => lab.addItem(id, { kind, text, meta });
   const ci = () => add("ship", "CI failed (windows): the agent fixes it.", { watch: "ci", sha: "abc123", run: true });
-  const merge = async (id = "t-src", wait = 150, expectProposal = true) => {
+  // A retro ends with a retro or error item on its ticket, then a proposal item if it proposed something. One that
+  // started is waited for to its end: opening the proposal's worktree takes seconds on Windows or a loaded machine.
+  const ends = (id: string) => store.listItems(id).filter((i) => i.kind === "retro" || (i.kind === "error" && i.meta.retro));
+  const proposalItems = () => store.listTickets().flatMap((t) => store.listItems(t.id)).filter((i) => i.kind === "proposal").length;
+  const merge = async (id = "t-src", wait = 150) => {
+    const [asked, ended, proposed] = [prompts.length, ends(id).length, proposalItems()];
     lab.core.setStatus(id, "merged");
     for (let i = 0; i < wait / 10; i++) await sleep(10);
-    // A retro that has something to learn from opens its proposal ticket in the background: on a loaded machine that
-    // takes longer than the fixed wait, so a test that expects a proposal waits for it (up to 5 s) rather than guess.
-    const friction = expectProposal && store.listItems(id).some((i) => i.kind === "ship");
-    for (let i = 0; friction && i < 500 && !store.listTickets().some((t) => t.id !== "t-src" && t.id !== id); i++) await sleep(10);
+    const done = () => ends(id).length > ended && (!ends(id).at(-1)!.meta.proposed || proposalItems() > proposed);
+    for (let i = 0; i < 1000 && prompts.length > asked && !done(); i++) await sleep(10);
   };
   const proposals = () => store.listTickets().filter((t) => t.id !== "t-src");
   const proposal = () => proposals()[0];
@@ -145,7 +148,7 @@ test("merged without friction: no query, no cost, no ticket (AC2)", async () => 
 test("RETRO=off: no query on merge (AC3)", async () => {
   const s = setup({ enabled: false });
   s.ci();
-  await s.merge("t-src", 150, false);
+  await s.merge();
   assert.equal(s.prompts.length, 0);
 });
 
@@ -163,7 +166,7 @@ test("merged proposal ticket: no retro (AC5)", async () => {
   await s.merge();
   const p = s.proposal();
   s.add("ship", "CI failed", { watch: "ci", sha: "def", run: true }, p.id);
-  await s.merge(p.id, 150, false);
+  await s.merge(p.id);
   assert.equal(s.prompts.length, 1);
 });
 
@@ -213,7 +216,7 @@ test("validate drops text pending in another proposal for the same repo (AC9)", 
 test("empty changes → retro item \"Proposed nothing.\", no ticket (AC10)", async () => {
   const s = setup({ answer: () => ({ summary: "", changes: [] }) });
   s.ci();
-  await s.merge("t-src", 150, false);
+  await s.merge();
   assert.equal(s.itemsOf("t-src").find((i) => i.kind === "retro")!.text, "Proposed nothing.");
   assert.equal(s.proposals().length, 0);
 });
@@ -247,7 +250,7 @@ test("revise with \"drop change 2\" → new proposal item without it, back in pr
 test("approve on GitHub repo → only instruction files changed, PR body contains evidence, base unchanged (AC13)", async () => {
   const s = setup({ github: true });
   s.ci();
-  await s.merge(undefined, 400);
+  await s.merge();
   const p = s.proposal();
   await s.post(p.id, { decision: "approve" });
   for (let i = 0; i < 100 && s.store.getTicket(p.id)!.status !== "pr_open"; i++) await sleep(20);
@@ -285,7 +288,7 @@ test("redact: token in CI log absent from prompt record and from proposal (AC15)
 test("query throws → source stays merged, error item with meta.retro, no proposal (AC16)", async () => {
   const s = setup({ throws: true });
   s.ci();
-  await s.merge("t-src", 150, false);
+  await s.merge();
   assert.equal(s.store.getTicket("t-src")!.status, "merged");
   assert.equal(s.proposals().length, 0);
   const err = s.itemsOf("t-src").find((i) => i.kind === "error")!;

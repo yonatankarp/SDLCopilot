@@ -2,9 +2,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { serverDir } from "./servers.ts";
 
 // The README's screenshots, from demo data (test/e2e/serve.ts: a fake agent, a demo repo). npm run screenshots.
-const dirs = { readme: path.join(os.tmpdir(), "sdlcopilot-screenshots"), now: path.join(os.tmpdir(), "sdlcopilot-screenshots-now") }; // playwright.screenshots.config.ts
+const dirs = { readme: serverDir("readme"), now: serverDir("now") }; // playwright.screenshots.config.ts
 let dir = dirs.readme;
 const out = (n: string) => path.join(process.cwd(), "docs/images", n);
 
