@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxzvdbof-d57d` |
-| Rounds | 1 |
+| Rounds | 2 |
 
 ## Round 1: passed
 
@@ -53,6 +53,67 @@ The change does what the plan says. It adds a comparison mode with `--pr` and `-
 - ✓ **the workflow: pull_request, statuses write, runs the script, no secrets**: test/ci/eval-reminder.test.ts; parsed with yaml, raw text checked for `secrets.`
 - ✓ **test/docs/docs.test.ts testing doc extension**: Adds the --pr, --main, docs/evals/, reminder and evals/README.md strings, checks the removed phrases and no 'required check'
 - ✓ **test/docs/docs.test.ts eval guide extension**: `has("Comparing a PR with main", [...])` with every string from the plan, plus no 'required check'
+
+### Suggestions
+
+- **Actions use floating tags, unlike the repo's other workflows, which pin commit SHAs** (`.github/workflows/evals.yml`): `test.yml` and `dependabot.yml` pin every action to a full commit SHA with a `# vX.Y.Z` comment (for example `actions/checkout@3d3c42e5… # v7.0.1`). The new workflow uses `actions/checkout@v7` and `actions/setup-node@v7`, and its job holds a `statuses: write` token. The plan wrote `@v7`, but pinning the same SHAs as `test.yml` would follow the repo's supply-chain convention. Adding `persist-credentials: false` to the checkout would also help, because the script calls the API with `GH_TOKEN` and never needs git credentials.
+- **The spec's `eval-results` branch was replaced by `docs/evals/` on main without a recorded decision**: R9, R10, AC3, AC8, AC10 and AC11 name an `eval-results` branch that a direct push adds to. The plan instead stores each result through a results PR into `docs/evals/results/`, and it becomes the baseline only once merged. The plan calls this "by your decision", but the only decision listed is the ticket title. I judged the code against the plan's mapping table. Please confirm the change is intended and update the spec (as the plan suggests) so the two match. A visible side effect is that a fresh `--main` result is not the baseline until you merge its PR.
+- **Main mode spends tokens before checking whether the run could be stored** (`evals/compare.ts`): Before `run()`, `runComparison` in main mode checks only `gh auth status`. A run that is behind `origin/main` or has a dirty tree spends the whole budget, then logs `Not stored:`. R10 asks only that it print the summary and give the reason, so this matches the spec and the plan. Running the at-head and clean checks of `whyNotStored` again before `run()` as well would avoid wasted runs. This is optional.
+
+## Round 1: passed
+
+2026-12-23 22:05:23 UTC · strong (high), opus
+
+The change still does what the plan says. The newer diff is a merge of main into the branch: it brings in main's work (security review, docs, UI, dependency bumps) and leaves the eval files (evals/, ci/eval-reminder.ts, evals.yml, docs/evals/README.md) exactly as the last review read them. Every planned test is still there, and nothing in the merge breaks the eval paths, `buildDefault()` or the reminder's path list. The new security feature's prompts match the existing `src/features/<name>/prompts.ts` and `index.ts` patterns, and `src/core/review-step.ts` holds no prompt or schema of its own. The three earlier suggestions are all still open.
+
+### Acceptance criteria
+
+- ✓ **AC1**: evals/evals.ts buildDefault/baselineRun with env {}; test/evals/evals.test.ts 'baselineRun: every task twice…' and 'the record holds the commit, date, model and every run'; evals.yml has no `secrets.` (checked by the workflow test)
+- ✓ **AC2**: test/evals/evals.test.ts 'the comparison budget…': statuses are done, done, skipped, skipped; complete is false, skipped is 2; status is error
+- ✓ **AC3**: evals/cli.ts plain branch never calls gh; test 'plain mode writes evals/results as today…' checks the gh spy, ls-remote and porcelain (the eval-results branch is read as docs/evals, per the plan's mapping)
+- ✓ **AC4**: compare.ts checkPr runs before run(); the test 'PR mode stops before any build…' covers cases (a) to (e)
+- ✓ **AC5**: renderComment + statusFor; the test 'PR mode: a drop posts the comparison and a failure status' checks the drop warning, the table row, the baseline sha/date and `9/10 vs main 10/10`
+- ✓ **AC6**: test 'PR mode: as many passes as main, or more, is success' runs 10/10 and 9/10 against 9/10
+- ✓ **AC7**: upsertComment finds the comment by its marker and PATCHes it; the test 'PR mode twice…' checks there is one comment, with the second run's numbers
+- ✓ **AC8**: test 'no baseline is success; an incomplete run is an error' (with no docs/evals/results on origin/main, per the plan's mapping)
+- ✓ **AC9**: compare() counts only tasks on both sides and lists newTasks; the test 'compare: only tasks on both sides count…'
+- ✓ **AC10**: fetchStored sorts newest first and the comment shows stored.slice(0,5); test 'the trend: the last 5 of 6…'
+- ✓ **AC11**: publishResult (temporary index, no force push, results PR) and whyNotStored; the three main-mode tests cover (a) including the merge and the second run, (b) all three cases, and (c) the pre-receive hook and prCreateFails
+- ✓ **AC12**: ci/eval-reminder.ts, .github/workflows/evals.yml, test/ci/eval-reminder.test.ts (a to d, workflow); docs/testing.md and docs/guide/evals.md updated, with no 'required check'; checked by the extended test/docs/docs.test.ts
+
+### Planned tests
+
+- ✓ **baselineRun: every task twice at the code's build default, whatever TIER_BUILD and MODEL_BALANCED say**: test/evals/evals.test.ts; env restored in finally
+- ✓ **the comparison budget: builds past the cap are skipped and the record is incomplete**: test/evals/evals.test.ts
+- ✓ **parseCli: plain mode keeps today's options; comparison mode runs a fixed set**: test/evals/evals.test.ts; covers plain, --pr 12, --main, --pr+--main, --pr+--repeat, --pr abc
+- ✓ **compare: only tasks on both sides count; new ones are listed**: test/evals/evals.test.ts
+- ✓ **the committed docs/evals/README.md is the page for the stored results**: test/evals/evals.test.ts compares with renderTrendPage(records)
+- ✓ **plain mode writes evals/results as today and makes no GitHub or git change**: test/evals/evals.test.ts; uses a gh spy that throws, ls-remote and porcelain checks
+- ✓ **PR mode stops before any build when gh, the PR or the checkout isn't right**: test/evals/evals.test.ts; five cases, run never called, no api calls
+- ✓ **the record holds the commit, date, model and every run**: test/evals/evals.test.ts
+- ✓ **PR mode: a drop posts the comparison and a failure status**: test/evals/evals.test.ts
+- ✓ **PR mode: as many passes as main, or more, is success**: test/evals/evals.test.ts; both 10/10 and 9/10 against 9/10
+- ✓ **PR mode twice: one comment, holding the second run's numbers**: test/evals/evals.test.ts
+- ✓ **no baseline is success; an incomplete run is an error**: test/evals/evals.test.ts
+- ✓ **the trend: the last 5 of 6 stored main results, newest first**: test/evals/evals.test.ts
+- ✓ **main mode opens a results PR that adds one result; once merged, PR runs compare with it**: test/evals/evals.test.ts; steps 1–6 including the ff merge and the second, append-only run
+- ✓ **main mode stores nothing when incomplete, behind origin/main or dirty**: test/evals/evals.test.ts; three cases, `| Model |` printed, no branch, no pr create
+- ✓ **main mode: a rejected push or a failed PR keeps the result file**: test/evals/evals.test.ts; pre-receive hook and prCreateFails
+- ✓ **needsEvals: prompts, schemas, model defaults and evals/, not README, docs or docs/evals results**: test/ci/eval-reminder.test.ts
+- ✓ **a prompt change gets a pending evals status with the run command**: test/ci/eval-reminder.test.ts
+- ✓ **a README-only PR gets no status**: test/ci/eval-reminder.test.ts
+- ✓ **fork and Dependabot PRs: no API call, exit 0**: test/ci/eval-reminder.test.ts; both branches
+- ✓ **an evals status already on the commit is left alone**: test/ci/eval-reminder.test.ts
+- ✓ **an API error only warns**: test/ci/eval-reminder.test.ts
+- ✓ **the workflow: pull_request, statuses write, runs the script, no secrets**: test/ci/eval-reminder.test.ts; parsed with yaml, raw text checked for `secrets.`
+- ✓ **test/docs/docs.test.ts testing doc extension**: Adds the --pr, --main, docs/evals/, reminder and evals/README.md strings, checks the removed phrases and no 'required check'
+- ✓ **test/docs/docs.test.ts eval guide extension**: `has("Comparing a PR with main", [...])` with every string from the plan, plus no 'required check'
+
+### Previous round
+
+- ● still open (suggestion): **Actions use floating tags, unlike the repo's other workflows, which pin commit SHAs**
+- ● still open (suggestion): **The spec's `eval-results` branch was replaced by `docs/evals/` on main without a recorded decision**
+- ● still open (suggestion): **Main mode spends tokens before checking whether the run could be stored**
 
 ### Suggestions
 

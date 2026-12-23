@@ -1,37 +1,39 @@
 # Report: Run the evals when the agent's prompts or models change
 
-As of 2026-12-23 12:33:35 UTC (in progress)
+As of 2026-12-23 22:05:58 UTC (in progress)
 
 ## Time in each status
 
 | Status | Time | Entries |
 |---|---|---|
-| Queued | 5s | 9 |
-| Running | 17m | 9 |
+| Queued | 5s | 12 |
+| Running | 17m | 10 |
 | Answer needed | 6m | 3 |
 | Approve spec | 1m | 1 |
 | Checking the plan | 2m | 1 |
 | Approve plan | 8m | 2 |
-| Running checks | 5m | 3 |
+| Running checks | 7m | 4 |
 | Checks failed | 3h 24m | 1 |
-| Reviewing | 2m | 1 |
-| Security review | 35s | 1 |
-| Ready to merge | 0s | 1 |
+| Reviewing | 3m | 2 |
+| Security review | 1m | 2 |
+| Ready to merge | 0s | 2 |
+| Shipping | 1m | 18 |
+| PR open | 9h 28m | 18 |
 
 ## Where the time went
 
 |  | Time | Share |
 |---|---|---|
-| Agent working | 22m | 9% |
-| Lab working | 5m | 2% |
-| Waiting for you | 3h 39m | 89% |
-| Waiting for CI | 0s | 0% |
+| Agent working | 23m | 3% |
+| Lab working | 8m | 1% |
+| Waiting for you | 3h 39m | 27% |
+| Waiting for CI | 9h 28m | 69% |
 | Queued | 5s | 0% |
-| Total | 4h 06m | 100% |
+| Total | 13h 39m | 100% |
 
 ## Asks
 
-Needed you 12 times: 7 tool asks, 5 gates.
+Needed you 13 times: 7 tool asks, 6 gates.
 
 ### Tool asks
 
@@ -45,9 +47,9 @@ Needed you 12 times: 7 tool asks, 5 gates.
 | Reason | Count |
 |---|---|
 | Approve plan | 2 |
+| Ready to merge | 2 |
 | Approve spec | 1 |
 | Checks failed | 1 |
-| Ready to merge | 1 |
 
 ## Runs and cost per phase
 
@@ -56,8 +58,8 @@ Needed you 12 times: 7 tool asks, 5 gates.
 | spec | 1 | 0 | strong (high), opus | $0.49 |
 | plan | 2 | 0 | strong (high), opus | $2.05 |
 | plancheck | 1 | 0 | strong (high), opus | $0.76 |
-| build | 3 | 0 | balanced (medium), sonnet | $1.42 |
-| review | 1 | 0 | strong (high), opus | $0.80 |
-| security | 1 | 0 | strong (high), opus | $0.47 |
+| build | 4 | 0 | balanced (medium), sonnet | $1.86 |
+| review | 2 | 0 | strong (high), opus | $1.94 |
+| security | 2 | 0 | strong (high), opus | $0.91 |
 
-Total: 9 runs, $5.98
+Total: 12 runs, $8.00
