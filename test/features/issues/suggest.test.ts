@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import type { Gh } from "../../../src/core/git.ts";
+import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import type { QueryFn } from "../../../src/core/runner.ts";
 import { openStore } from "../../../src/core/store.ts";
 import { issues } from "../../../src/features/issues/index.ts";
@@ -60,9 +61,11 @@ test("routes: a run proposes links and logs its cost; the same backlog makes no 
   const node = (n: number) => ({ number: n, title: `Issue ${n}`, body: "", createdAt: `2026-01-0${n}`, updatedAt: updated, author: { login: "ana" }, labels: { nodes: [] }, blockedBy: { nodes: [] } });
   const gh: Gh = async () => JSON.stringify({ data: { repository: { issues: { nodes: [node(1), node(2), node(3)] } } } });
   const prompts: string[] = [];
+  const options: Options[] = [];
   let answer: unknown[] = [];
-  const query: QueryFn = ({ prompt }) => (async function* () {
+  const query: QueryFn = ({ prompt, options: o }) => (async function* () {
     prompts.push(String(prompt));
+    options.push(o);
     yield { type: "result", subtype: "success", structured_output: { links: answer }, total_cost_usd: 0.02 } as never;
   })();
   const store = openStore(":memory:");
@@ -73,7 +76,14 @@ test("routes: a run proposes links and logs its cost; the same backlog makes no 
   };
 
   answer = [{ issue: "octo/repo#2", blockedBy: "octo/repo#1", reason: "Uses 1's API." }, { issue: "octo/repo#3", blockedBy: "octo/repo#1", reason: "Same file." }];
-  const first = await call("POST", "/api/issues/suggestions", { repos: [repo, "/not-offered"] });
+  process.env.LAB_TEST_TOKEN = "secret";
+  const first = await call("POST", "/api/issues/suggestions", { repos: [repo, "/not-offered"] }).finally(() => delete process.env.LAB_TEST_TOKEN);
+  // The run's guards: no secrets in its env, no MCP servers but ours, the per-run budget.
+  assert.equal(options[0].strictMcpConfig, true);
+  assert.deepEqual(options[0].mcpServers, {});
+  assert.equal(options[0].maxBudgetUsd, 0.1);
+  assert.ok(options[0].env && !("LAB_TEST_TOKEN" in options[0].env), "secrets stay out of its env");
+  assert.deepEqual(options[0].tools, []);
   assert.deepEqual(first.links.map((l: any) => l.issue), ["octo/repo#2", "octo/repo#3"]);
   assert.equal(first.costUsd, 0.02);
   assert.equal(store.spentSince(0), 0.02, "its cost counts in today's spend");
