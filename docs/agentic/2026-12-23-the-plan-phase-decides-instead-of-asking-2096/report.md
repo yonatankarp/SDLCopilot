@@ -1,35 +1,38 @@
 # Report: The plan phase decides instead of asking
 
-As of 2026-12-23 12:31:29 UTC (in progress)
+As of 2026-12-23 13:56:54 UTC (in progress)
 
 ## Time in each status
 
 | Status | Time | Entries |
 |---|---|---|
-| Queued | 6s | 8 |
-| Running | 18m | 9 |
+| Queued | 6s | 13 |
+| Running | 22m | 11 |
 | Answer needed | 3m | 2 |
 | Approve spec | 3m | 2 |
 | Checking the plan | 3m | 1 |
 | Approve plan | 0s | 1 |
-| Running checks | 5m | 3 |
+| Running checks | 9m | 5 |
 | Checks failed | 3h 31m | 1 |
-| Decision needed | 0s | 1 |
+| Decision needed | 1h 15m | 1 |
+| Reviewing | 3m | 2 |
+| Security review | 13s | 1 |
+| Ready to merge | 0s | 1 |
 
 ## Where the time went
 
 |  | Time | Share |
 |---|---|---|
-| Agent working | 20m | 8% |
-| Lab working | 5m | 2% |
-| Waiting for you | 3h 37m | 89% |
+| Agent working | 27m | 8% |
+| Lab working | 9m | 3% |
+| Waiting for you | 4h 52m | 89% |
 | Waiting for CI | 0s | 0% |
 | Queued | 6s | 0% |
-| Total | 4h 03m | 100% |
+| Total | 5h 28m | 100% |
 
 ## Asks
 
-Needed you 12 times: 7 tool asks, 5 gates.
+Needed you 13 times: 7 tool asks, 6 gates.
 
 ### Tool asks
 
@@ -46,6 +49,7 @@ Needed you 12 times: 7 tool asks, 5 gates.
 | Approve plan | 1 |
 | Checks failed | 1 |
 | Decision needed | 1 |
+| Ready to merge | 1 |
 
 ## Runs and cost per phase
 
@@ -54,6 +58,8 @@ Needed you 12 times: 7 tool asks, 5 gates.
 | spec | 2 | 0 | strong (high), opus | $0.73 |
 | plan | 1 | 0 | strong (high), opus | $2.33 |
 | plancheck | 1 | 0 | strong (high), opus | $1.01 |
-| build | 4 | 0 | balanced (medium), sonnet | $1.52 |
+| build | 6 | 0 | balanced (medium), sonnet | $2.34 |
+| review | 2 | 0 | strong (high), opus | $1.52 |
+| security | 1 | 0 | strong (high), opus | $0.35 |
 
-Total: 8 runs, $5.59
+Total: 13 runs, $8.29

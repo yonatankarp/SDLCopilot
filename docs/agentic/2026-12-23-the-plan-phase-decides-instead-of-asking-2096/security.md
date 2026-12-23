@@ -1,0 +1,28 @@
+# Security review: The plan phase decides instead of asking
+
+| | |
+|---|---|
+| Ticket | `t-mxzvf3ad-2096` |
+| Rounds | 1 |
+
+## Round 1: passed
+
+2026-12-23 13:56:54 UTC · strong (high), opus
+
+Safe to ship, security-wise. The new `withoutTools` hook in runner.ts (line 283) can only remove tools from a session's `tools` list. It never adds tools or allowedTools, and it doesn't touch the sandbox or canUseTool. The only feature that uses it is gates, which drops AskUserQuestion from plan-phase sessions, so plan runs get fewer tools than before. The rest of the change (the plannerAsks flag, the stricter default in runChoices, the plan's "Decided without you" text in the PR body) adds no new way for input to get in: the PR body already carried model-written build decisions, and it is still passed to gh as a single argument, not through a shell.
+
+### Trigger
+
+- public/js/features/gates.js: -// asking, and a command outside the sandbox is denied. Failures still stop for you; a GitHub PR merges when green.
+- public/js/features/gates.js: -specFirst.after(el("label", { title: "Run the whole pipeline without stopping for your approval: the spec and plan are 
+- src/features/ship/ship.ts: +  const m = /(?:^|\n)#*\s*\**Decided without you\**:?\s*\n+([\s\S]*?)(?=\n#|(?![\s\S]))/i.exec(text);
+- src/features/ship/ship.ts: -    const m = /(?:^|\n)#*\s*\**Decided without you\**:?\s*\n+([\s\S]*?)(?=\n#|(?![\s\S]))/i.exec(it.text);
+- test/features/gates/gates.test.ts: -import { planCheckPrompt, specPrompt } from "../../../src/features/gates/prompts.ts";
+- test/features/gates/gates.test.ts: -import { EXPLAIN_NOTE, PLAN_TOOLS, renderDoc } from "../../../src/features/gates/index.ts";
+- test/features/gates/gates.test.ts: +import { planCheckPrompt, planPrompt, specPrompt } from "../../../src/features/gates/prompts.ts";
+- test/features/gates/gates.test.ts: +import { EXPLAIN_NOTE, PLAN_TOOLS, PLANNER_NOTE, renderDoc } from "../../../src/features/gates/index.ts";
+- test/features/gates/gates.test.ts: -  assert.deepEqual(calls[0].tools, ["Read", "Glob", "Grep", "AskUserQuestion"], "no Edit, Write or Bash while planning"
+- test/features/gates/gates.test.ts: +  assert.deepEqual(calls[0].tools, ["Read", "Glob", "Grep"], "no Edit, Write or Bash while planning, and the planner de
+- reviewer: Changes which tools an agent session gets: a new SessionAdds.withoutTools hook in runner.ts that removes AskUserQuestion per phase.
+
+No findings.
