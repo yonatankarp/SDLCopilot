@@ -6,13 +6,19 @@ How do you know the agent pipeline still works after a prompt or model change? F
 
 The build phase runs on held-out tasks, with hidden tests the agent never sees. The evals compare models and efforts (tier/effort) on pass rate, cost, turns and time, and a `--budget` dollar cap stops the run. Command: `npm run eval`.
 
-They run by hand. They are not part of `npm test` or CI, because they make real API calls and cost money. Today there are 5 tasks.
+You start them by hand, on your own machine with your own Claude Code login. They are not part of `npm test` or CI, because they make real API calls and cost money. Today there are 5 tasks.
 
-**Catches:** a model or effort level that fails to do the build phase's work on small tasks, and how much it costs to do it.
+Since [#51](https://github.com/yonatankarp/SDLCopilot/issues/51) they are a prompt-regression gate for the build phase:
 
-**Doesn't catch:** anything outside the build phase. The spec, plan, review and ship prompts are not evaluated. With 5 small tasks the results are a signal, not a statistically strong measure. Nothing runs them automatically, so they are not yet a prompt-regression gate.
+- `npm run eval -- --pr <n>` runs every task twice at the build default and compares the result with the latest stored main result. It posts one comment on the PR and sets an `evals` status, red when the PR passes fewer runs.
+- `npm run eval -- --main` opens a PR that stores a main run in `docs/evals/`. Once merged, it is the new baseline.
+- The trend is on [Eval results](evals/README.md).
+- A CI reminder marks PRs that change prompts, output schemas or model defaults as `pending`. It spends no tokens and holds no secret.
+- The `evals` status does not block merging.
 
-Running them whenever prompts or models change ([#51](https://github.com/yonatankarp/SDLCopilot/issues/51)) would turn them into a real prompt-regression gate; that is not done today.
+**Catches:** a model or effort level that fails to do the build phase's work on small tasks, how much it costs to do it, and a prompt or model-default change that makes the build phase pass fewer tasks.
+
+**Doesn't catch:** anything outside the build phase. The spec, plan, review and ship prompts are not evaluated: a PR that changes only those gets a build-only comparison. With 5 small tasks the results are a signal, not a statistically strong measure.
 
 How tasks are built, how to add one, how to read the results and what it costs: [Evals guide](guide/evals.md).
 

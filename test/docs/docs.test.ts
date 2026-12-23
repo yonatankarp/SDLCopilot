@@ -142,7 +142,11 @@ test("testing doc: four layers in order, what each catches and misses, #51 and l
   }
   const has = (head: string, strs: string[]) => { const s = sectionOf(t, head); for (const x of strs) assert.ok(s.includes(x), `${head}: ${x}`); };
   has("Evals", ["npm run eval", "by hand", "real API calls", "5 tasks", "build phase", "not part of `npm test` or CI",
-    "](https://github.com/yonatankarp/SDLCopilot/issues/51)", "prompt-regression gate", "](guide/evals.md)"]);
+    "](https://github.com/yonatankarp/SDLCopilot/issues/51)", "prompt-regression gate", "](guide/evals.md)",
+    "npm run eval -- --pr", "npm run eval -- --main", "docs/evals/", "reminder", "](evals/README.md)"]);
+  const evalsSection = sectionOf(t, "Evals");
+  for (const gone of ["Nothing runs them automatically", "not done today"]) assert.ok(!evalsSection.includes(gone), gone);
+  assert.ok(!t.includes("required check"));
   has("Deterministic tests", ["npm test", "npm run e2e", "every pull request", "no API calls", "model quality"]);
   has("Real-SDK e2e", ["only the model is faked", "tool calls", "sandbox", "permission"]);
   has("Screenshot pipeline", ["npm run screenshots", "not a visual regression test"]);
@@ -157,6 +161,8 @@ test("eval guide: task layout, adding a task, results and cost", () => {
   has("Adding a task", ["fail before", "--tasks"]);
   for (const s of ["--budget", "--run-budget", "`skipped`"]) assert.ok(t.includes(s), s);
   has("Reading the results", ["evals/results/", "`status`", "`passed`", "`costUsd`", "`turns`", "`seconds`", "`output`"]);
+  has("Comparing a PR with main", ["--pr", "--main", "docs/evals/", "evals/<sha7>", "reminder", "ci/eval-reminder.ts", "`pending`", "`failure`", "`error`", "untracked", "](../evals/README.md)"]);
+  assert.ok(!t.includes("required check"));
   has("Cost", ["real API calls"]);
   assert.match(sectionOf(t, "Cost"), /\$0\.\d/);
   assert.ok(t.includes("](../testing.md)"));

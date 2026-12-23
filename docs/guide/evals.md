@@ -8,7 +8,7 @@ How the evals fit with the other tests: [How it's tested](../testing.md).
 
 ## When it happens
 
-When you run it; it is not part of a ticket.
+When you run it, on your own machine; it is not part of a ticket. A CI reminder marks PRs that change prompts, schemas or model defaults, but it never runs the evals (see [Comparing a PR with main](#comparing-a-pr-with-main)).
 
 ## What you see and do
 
@@ -16,7 +16,7 @@ When you run it; it is not part of a ticket.
 npm run eval -- --models fast/low,balanced/medium --budget 1
 ```
 
-It reports pass rate, cost, turns and time per model. **It makes real API calls**; `--budget` stops the whole run at that many dollars, default $2. Results are written to `evals/results/`.
+It reports pass rate, cost, turns and time per model. **It makes real API calls**; `--budget` stops the whole run at that many dollars, default $2. Results are written to `evals/results/`. The plain form never posts to GitHub or stores a result.
 
 Options:
 
@@ -29,6 +29,45 @@ Options:
 - `--keep`: keep the worktrees and print their folder.
 
 Once the budget is spent, the remaining runs are recorded with status `skipped`.
+
+## Comparing a PR with main
+
+```bash
+npm run eval -- --pr 123   # compare PR #123 with main
+npm run eval -- --main     # store main's result
+```
+
+Both modes run a fixed set: every task in `evals/tasks`, each twice, at the build phase's default tier, effort and model as the code defines them. Local `TIER_*` and `MODEL_*` settings are ignored, so a PR that changes the default is measured with its new one. `--models`, `--tasks` and `--repeat` are not allowed. `--budget` caps the run (default $2); if it stops a build, the run is incomplete. They use the credentials the Agent SDK finds on your machine (your Claude Code login): no API key, and CI holds none.
+
+### `--pr <n>`
+
+Before any build starts, it checks that `gh` is logged in, the PR exists and is open, it is not from a fork, and your checkout is at the PR's head commit with no uncommitted changes (untracked files don't count). If a check fails it says which one and posts nothing.
+
+It then posts one comment on the PR (a later run edits the same comment) with:
+
+- passes out of runs, mean cost, mean turns and mean time, each with its change against the latest main result;
+- a per-task table for the PR and main;
+- the baseline's commit and date;
+- the pass rate of the last 5 stored main results;
+- a marked warning when the PR passes fewer runs than main;
+- for an incomplete run, a note that it stopped at the budget and how many builds were skipped.
+
+Only tasks both sides have are compared; the others are listed separately. It also sets the `evals` status on the head commit:
+
+| Case | `evals` status |
+|---|---|
+| The PR passes at least as many runs as main | `success` |
+| The PR passes fewer runs | `failure`, e.g. "9/10 vs main 10/10" |
+| The run was incomplete | `error` |
+| No stored main result yet | `success`, saying there was nothing to compare with |
+
+### `--main`
+
+Run it on `main`. It stores the result only if your checkout is at `origin/main`'s head, has no uncommitted changes and the run is complete; otherwise it prints the summary and says why it did not store it. Storing opens a results PR on a branch `evals/<sha7>-<timestamp>` that adds one file to `docs/evals/results/` (the run's JSON, without the hidden tests' `output`) and regenerates [the page](../evals/README.md). Nothing is force-pushed. Once you merge it, that run is the baseline PRs compare with. If the push or the PR fails, the result stays in `evals/results/`.
+
+### The CI reminder
+
+A workflow sets the `evals` status to `pending` on a PR that changes a file that defines prompts, output schemas, phase model defaults or the tier-to-model mapping, or anything under `evals/`. Its description gives the command to run with the PR's number. The list of paths is in `ci/eval-reminder.ts`. The job spends no tokens, uses no secret and never fails; it sets nothing on other PRs, nor on fork and Dependabot PRs, and it leaves an `evals` status you already set. The status does not block merging.
 
 ## Settings
 
