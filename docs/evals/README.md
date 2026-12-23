@@ -7,7 +7,17 @@ How the build phase does on main over time: every task in `evals/tasks` twice, a
 ## Trend
 One row per stored main run, newest first.
 
-No main runs stored yet.
+| Date | Commit | Model | Passed | Mean cost | Mean turns | Mean time | Data |
+|---|---|---|---|---|---|---|---|
+| 2026-12-23 | `6063a40` | balanced/medium (sonnet) | 10/10 (100%) | $0.059 | 6.7 | 18s | [JSON](results/2026-12-23-22-43-37-6063a40.json) |
 
 ## Latest run per task
-No main runs stored yet.
+Passes per task in the newest run (2026-12-23, `6063a40`).
+
+| Task | Passed |
+|---|---|
+| fix-add | 2/2 |
+| lru-cache | 2/2 |
+| paginate | 2/2 |
+| parse-duration | 2/2 |
+| slugify | 2/2 |
