@@ -424,6 +424,7 @@ export function createShipper(deps: ShipDeps) {
 
   const clock = () => (deps.now ?? Date.now)();
   const limitMin = () => deps.ciWatchMin ?? 120;
+  const PENDING_CAP_MIN = 24 * 60;
   type BaseRow = { ticket_id: string; repo: string; base: string; pr_url: string; merged_at: number; merge_sha: string | null; last_error: string | null };
 
   /** The lab just merged the PR: remember the merge commit, so its CI on the base branch is watched (R1). */
@@ -507,7 +508,9 @@ export function createShipper(deps: ShipDeps) {
       lastError = message(e);
       set("last_error = ?", lastError);
     }
-    const minutes = limitMin();
+    // Checks still queued or running are alive: GitHub ends them itself (a job's time limit, 24 hours in the queue), so the limit
+    // only stops a watch with no CI or no answer from GitHub. The 24-hour cap catches a check that never reports.
+    const minutes = seen === "pending" && !lastError ? Math.max(limitMin(), PENDING_CAP_MIN) : limitMin();
     if (clock() - row.merged_at < minutes * 60_000) return;
     set("state = 'gave_up'");
     const text = !lastError && seen === "pending" ? `CI on ${row.base} didn't finish within ${minutes} minutes: the lab stopped watching.`

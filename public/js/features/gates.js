@@ -117,8 +117,12 @@ function docNow(kind) {
     if (blocker) body.unshift(el("section", { className: "blocked" }, el("h3", {}, "Blocked: this plan can't be built as it is"), md(blocker), el("p", {}, "Start the ticket from the branch that has the code, or send the plan back with an answer."), mover));
     else body.push(el("details", { className: "move-base-fold" }, el("summary", {}, "Wrong branch? Start from another one"), mover));
     const note = el("textarea", { placeholder: blocker ? "Your answer (sends the plan back to be written again)" : "Feedback (required to send back, optional note when approving)", ariaLabel: `${isPlan ? "Plan" : "Spec"} feedback` });
-    const approve = el("button", { className: "primary", type: "button" }, isPlan ? "Approve and build" : "Approve and plan");
+    // The plan check found problems: sending them back is the main action, one click (fbd2 was built past them).
+    const flagged = cmd && state.items.findLast((i) => i.kind === "plancheck");
+    const findings = flagged && !flagged.meta.approved && !flagged.meta.passed ? flagged.text : "";
+    const approve = el("button", { className: findings ? "" : "primary", type: "button" }, isPlan ? "Approve and build" : "Approve and plan");
     const revise = el("button", { type: "button" }, "Send back");
+    const sendFindings = findings && el("button", { className: "primary", type: "button" }, "Send back with these findings");
     const send = (yes) => api("POST", `/api/tickets/${it.ticketId}/${kind}`, { approve: yes, feedback: note.value, ...(cmd && { checkCommand: cmd.value }) }).catch(report);
     approve.onclick = () => send(true);
     // Sending it back needs a reason: say so at the box, instead of the server's error.
@@ -128,9 +132,10 @@ function docNow(kind) {
       note.reportValidity();
     };
     note.oninput = () => note.setCustomValidity("");
+    if (sendFindings) sendFindings.onclick = () => api("POST", `/api/tickets/${it.ticketId}/${kind}`, { approve: false, feedback: `A fresh reader checked the plan against the approved spec and found this:\n\n${findings}${note.value.trim() ? `\n\n${note.value.trim()}` : ""}` }).catch(report);
     // A blocked plan can't be approved: the server refuses it too.
     if (blocker) return { turn: "you", say: "unblock the plan", next: "then it is planned again", item: it, body, bar: el("div", { className: "actions" }, note, revise) };
-    return { turn: "you", say, next, item: it, body, bar: el("div", { className: "actions" }, note, approve, revise) };
+    return { turn: "you", say, next, item: it, body, bar: el("div", { className: "actions" }, note, ...(sendFindings ? [sendFindings] : []), approve, revise) };
   };
 }
 /** A spec that says the ticket is too big: the parts it proposes, which one this ticket keeps, and your two answers. */
