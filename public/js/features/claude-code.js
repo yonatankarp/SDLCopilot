@@ -67,12 +67,17 @@ function draw() {
   );
 }
 
+let loading = false; // one poll at a time: a slow answer is not overtaken by the next
 async function load() {
+  if (loading) return;
+  loading = true;
   try {
     data = await api("GET", "/api/claude-code");
   } catch (err) {
     console.error(err);
     data = null; // the section hides; the next poll tries again
+  } finally {
+    loading = false;
   }
   draw();
 }
