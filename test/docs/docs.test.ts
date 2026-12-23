@@ -198,15 +198,33 @@ test("the user guide covers every topic", () => {
   const index = read("docs/guide/README.md");
   for (const p of pages) assert.ok(index.includes(`](${p}.md)`), p);
   const config = read("docs/guide/configuration.md");
-  for (const v of "REPO_ROOTS, TARGET_REPO, DATA_DIR, PORT, OPEN_BROWSER, MAX_TURNS, MAX_BUDGET_USD, MAX_BUILD_BUDGET_USD, MAX_TICKET_USD, MAX_PARALLEL, VERIFY_ALLOWED_DOMAINS, CHECK_TIMEOUT_MIN, MAX_FIX_ROUNDS, TIER_SPEC, TIER_PLAN, TIER_BUILD, TIER_REVIEW, PR_POLL_MIN, MAIN_CI_WATCH_MIN, RISKY_PATHS, MAX_REVIEW_ROUNDS, TEST_PATTERNS, MODEL_STRONG, MODEL_BALANCED, MODEL_FAST".split(", ")) {
-    assert.ok(config.includes(v), v);
-  }
   assert.ok(config.includes("~/.sdlcopilot"));
   const checks = read("docs/guide/checks.md");
   // Built, not a literal: CodeQL reads `includes("<host>")` as URL sanitisation (js/incomplete-url-substring-sanitization).
   const maven = ["repo", "maven", "apache", "org"].join(".");
   assert.ok(checks.includes("VERIFY_ALLOWED_DOMAINS") && checks.includes(maven));
   for (const f of files().filter((f) => f.startsWith("docs/guide/"))) assert.ok(!/kotlin/i.test(read(f)), f);
+});
+
+// Variables of other tools that the lab reads or passes through; they are not the lab's settings.
+const OTHER_TOOLS_ENV = new Set(["ANDROID_AVD_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CONFIG_DIR",
+  "DISPLAY", "GRADLE_OPTS", "GRADLE_USER_HOME", "HTTPS_PROXY", "HTTP_PROXY", "JAVA_HOME", "JDK_JAVA_OPTIONS", "PATH", "PLAYWRIGHT_BROWSERS_PATH"]);
+
+test("the configuration guide has a table row for every setting the code reads", async () => {
+  const { SETTINGS } = await import("../../src/core/overrides.ts");
+  const src = files().filter((f) => f.startsWith("src/") && f.endsWith(".ts")).map(read).join("\n");
+  const names = new Set<string>(SETTINGS.map((s: { name: string }) => s.name));
+  // Every phase has its TIER_<PHASE> setting.
+  for (const m of src.matchAll(/name: "([a-z]+)", order: \d+/g)) names.add(`TIER_${m[1].toUpperCase()}`);
+  // Settings read straight from the environment (DATA_DIR, LAB_DISPLAY).
+  for (const m of src.matchAll(/\benv(?:\.([A-Z][A-Z0-9_]+)|\[\s*"([A-Z][A-Z0-9_]+)"\s*\])/g)) {
+    const n = m[1] ?? m[2];
+    if (!OTHER_TOOLS_ENV.has(n)) names.add(n);
+  }
+  for (const n of ["MAX_SECURITY_ROUNDS", "SECURITY_PATTERNS", "TIER_SECURITY", "TIER_PLANCHECK", "TIER_RETRO", "DATA_DIR", "LAB_DISPLAY", "AUTO_START"]) assert.ok(names.has(n), `found ${n}`);
+  const rows = read("docs/guide/configuration.md").split("\n").filter((l) => l.startsWith("| `"));
+  const missing = [...names].filter((n) => !rows.some((r) => r.split("|")[1].includes(`\`${n}\``)));
+  assert.deepEqual(missing, []);
 });
 
 test("visual-check guide covers R25", () => {
