@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxzvf3ad-2096` |
-| Rounds | 1 |
+| Rounds | 2 |
 
 ## Round 1: passed
 
@@ -24,5 +24,27 @@ Safe to ship, security-wise. The new `withoutTools` hook in runner.ts (line 283)
 - test/features/gates/gates.test.ts: -  assert.deepEqual(calls[0].tools, ["Read", "Glob", "Grep", "AskUserQuestion"], "no Edit, Write or Bash while planning"
 - test/features/gates/gates.test.ts: +  assert.deepEqual(calls[0].tools, ["Read", "Glob", "Grep"], "no Edit, Write or Bash while planning, and the planner de
 - reviewer: Changes which tools an agent session gets: a new SessionAdds.withoutTools hook in runner.ts that removes AskUserQuestion per phase.
+
+No findings.
+
+## Round 1: passed
+
+2026-12-23 15:03:09 UTC · strong (high), opus
+
+From a security view this change is safe to ship. The new `withoutTools` option in runner.ts can only take tools away from a session. It removes AskUserQuestion from plan-phase runs and cannot add tools, `allowedTools` entries, sandbox access or environment variables. The new per-ticket field is a plain boolean (stored as 0 or 1 through a parameterized query), and the pull request body now also includes the plan's "Decided without you" text. That text is agent output, like the build summaries that already went into the body, so this adds no new kind of input.
+
+### Trigger
+
+- public/js/features/gates.js: -// asking, and a command outside the sandbox is denied. Failures still stop for you; a GitHub PR merges when green.
+- public/js/features/gates.js: -specFirst.after(el("label", { title: "Run the whole pipeline without stopping for your approval: the spec and plan are 
+- src/features/ship/ship.ts: +  const m = /(?:^|\n)#*\s*\**Decided without you\**:?\s*\n+([\s\S]*?)(?=\n#|(?![\s\S]))/i.exec(text);
+- src/features/ship/ship.ts: -    const m = /(?:^|\n)#*\s*\**Decided without you\**:?\s*\n+([\s\S]*?)(?=\n#|(?![\s\S]))/i.exec(it.text);
+- test/features/gates/gates.test.ts: -import { planCheckPrompt, specPrompt } from "../../../src/features/gates/prompts.ts";
+- test/features/gates/gates.test.ts: -import { EXPLAIN_NOTE, PLAN_TOOLS, renderDoc } from "../../../src/features/gates/index.ts";
+- test/features/gates/gates.test.ts: +import { planCheckPrompt, planPrompt, specPrompt } from "../../../src/features/gates/prompts.ts";
+- test/features/gates/gates.test.ts: +import { EXPLAIN_NOTE, PLAN_TOOLS, PLANNER_NOTE, renderDoc } from "../../../src/features/gates/index.ts";
+- test/features/gates/gates.test.ts: -  assert.deepEqual(calls[0].tools, ["Read", "Glob", "Grep", "AskUserQuestion"], "no Edit, Write or Bash while planning"
+- test/features/gates/gates.test.ts: +  assert.deepEqual(calls[0].tools, ["Read", "Glob", "Grep"], "no Edit, Write or Bash while planning, and the planner de
+- reviewer: It changes which tools an agent session gets (the new SessionAdds.withoutTools filter in runner.ts), and the merged-in diff touches the runner's cancel path, the check sandbox's kill and the agent env for side calls.
 
 No findings.

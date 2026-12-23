@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-mxzvf3ad-2096` |
-| Rounds | 2 |
+| Rounds | 3 |
 
 ## Round 1: 1 blocking, sent back to the build
 
@@ -105,6 +105,60 @@ The change does what the spec and plan ask. The only blocking finding from last 
 - ● still open (suggestion): **runChoices is placed between tickets()'s doc comment and tickets()**: Not changed: src/features/tickets/index.ts lines 103–111 still have the tickets() JSDoc followed directly by runChoices' own doc and function.
 - ● still open (suggestion): **Unplanned change to retro tests' merge wait**: Not changed. The `expectProposal` poll is still in test/features/retro/retro.test.ts. It doesn't weaken any test, but the handoff should say it was added for flakiness.
 - ● still open (suggestion): **The note still names decisions() as the PR copier**: Not changed: docs/design-notes/steps/09-autonomy.md line 48 still says `decisions()` in `ship.ts`, while prBody now uses `decidedSection()`.
+
+### Suggestions
+
+- **runChoices is placed between tickets()'s doc comment and tickets()** (`src/features/tickets/index.ts`): `runChoices` and its `/** … */` were inserted right after the existing JSDoc block for `tickets()` ("Tickets: the board's list, …"). That block now documents nothing, and `tickets()` has no doc. Move `runChoices` above that comment, for example after `startTicket`.
+- **Unplanned change to retro tests' merge wait** (`test/features/retro/retro.test.ts`): The plan doesn't mention this. `merge()` now polls up to 5 s for a proposal ticket when friction is present, and a new `expectProposal` flag skips the poll for tests that expect no proposal. The edit doesn't weaken any test (those tests keep the same 150 ms wait and the same assertions), but it is unrelated to this ticket and the handoff should say why it was needed (flakiness).
+- **The note still names decisions() as the PR copier** (`docs/design-notes/steps/09-autonomy.md`): Line 48 says "Ship copies those sections into the pull request (`decisions()` in `ship.ts`)". prBody now uses `decidedSection()`. The new subsection describes the grouping, but the function name in that line is now stale.
+
+## Round 1: passed
+
+2026-12-23 15:02:56 UTC · strong (high), opus
+
+The change does what the spec and plan ask. I found nothing new that blocks. The newly changed part is mostly a merge of main (docs, runner cancel and cost handling, sandbox kill, and others), and none of it touches the Planner decides paths. The one change of this ticket's own is that the switch styles moved from `#settings`-scoped rules in settings.css to a shared global `.switch` in base.css. The plan said to share them through an `:is(#settings, .run-settings)` selector in settings.css instead. The effect is the same, nothing is copied, and only Settings and the dialog use `.switch`. All three suggestions from the last round are still open.
+
+### Acceptance criteria
+
+- ✓ **AC1**: public/js/features/gates.js: a section.run-settings above .dialog-foot, with the heading, the note and three runSetting rows in order. Each row has a label, a visible meaning and a switch. forms.js reads #new .run-settings. e2e test 'How this ticket runs…'
+- ✓ **AC2**: tickets/index.ts runChoices; gates decideSplit passes plannerDecides: !t.plannerAsks. Tested by moved.test 'a new ticket's Planner decides…' and the gates split tests
+- ✓ **AC3**: gates.js lock() and the reset handler, plus the lockNote; runChoices forces it on with Auto-approve. Tested by the e2e lock/restore steps and the 4th POST in moved.test
+- ✓ **AC4**: gates.js registerHead returns the Auto-approve and Planner asks pills. Tested by the e2e new test and the edited Auto-approve test
+- ✓ **AC5**: gates session() returns withoutTools [AskUserQuestion] for every plan-phase run; runner.ts filters on dropped. planPrompt/planFromSpecPrompt take decides. Tested by the gates.test edits, 'the first plan without a spec…' and the auto-approve revision assertion
+- ✓ **AC6**: gates.test 'who may ask…' covers rows 1–2; auto-approve.test 'auto-approve with Planner decides off…' covers row 3
+- ✓ **AC7**: The planCheckPrompt paragraph is added. Tested by gates.test 'a plan decision the check reports…', both branches
+- ✓ **AC8**: The plan text carries the section; the renderDoc assertion covers plan.md and the e2e Bug-form #now-body assertion covers the plan card
+- ✓ **AC9**: ship.ts decidedSection/planDecisions, used in prBody and in ship/index.ts detail. Tested by ship.test two-groups and the PR body test
+- ✓ **AC10**: ship.test 'decidedSection: empty groups are left out…' covers all three cases
+- ✓ **AC11**: 09-autonomy.md has the new 'The planner decides too' subsection and the updated 'Still waiting for you' bullet. Tested by gates.test 'the step 09 note…'
+
+### Planned tests
+
+- ✓ **test/lab.ts setup plannerAsks / planResult plan / planCheck problems**: test/lab.ts diff: setup option plannerAsks, planResult(…, plan = PLAN), planCheck(covered, problems = [])
+- ✓ **gates.test edit "plan phase: read-only tools…"**: tools [Read,Glob,Grep]; systemPrompt includes PLANNER_NOTE
+- ✓ **gates.test edit "requesting changes re-runs planning…"**: calls[1].tools equals [Read,Glob,Grep]
+- ✓ **gates.test edit "Split with no GitHub issue…" plus new "a split part keeps its parent's Planner decides off"**: The plannerDecides [true,true] assertion and the new test with plannerAsks:true that asserts every started body has plannerDecides false
+- ✓ **gates.test edit "spec first: …"**: prompts[2] matches Decided/Nobody, no AskUserQuestion; calls[2].tools excludes it
+- ✓ **gates.test "who may ask: the spec always, the plan only with Planner decides off"**: Loops over plannerAsks [false,true]; asserts the tools for calls[0] and calls[1], and PLANNER_NOTE
+- ✓ **gates.test "the first plan without a spec decides unless Planner decides is off"**: runner.begin for both values, plus planPrompt("task") still has the AskUserQuestion line
+- ✓ **gates.test "a plan decision the check reports hands the plan to you, or back to the planner on auto-approve"**: Both branches, the prompt assertions, and renderDoc for the non-auto case
+- ✓ **gates.test "the step 09 note describes Planner decides"**: Reads 09-autonomy.md and makes all four assertions
+- ✓ **auto-approve.test revision run has no AskUserQuestion**: Assertion added in "a plan the check flags goes back…"
+- ✓ **auto-approve.test "auto-approve with Planner decides off: neither the spec nor the plan can ask"**: New test; calls[0] and calls[1] have no AskUserQuestion
+- ✓ **moved.test "a new ticket's Planner decides: on unless turned off, and on with Auto-approve"**: Four POSTs, each returning the expected plannerAsks value
+- ✓ **ship.test "decidedSection: the approved plan's decisions and the build's, in two groups"**: Checks the exact string
+- ✓ **ship.test "decidedSection: empty groups are left out, and earlier plans and planning runs don't count"**: Covers all three cases
+- ✓ **ship.test "the PR body groups the plan's and the build's decisions"**: Checks the --body content via setup/afterDone/settled
+- ✓ **e2e "How this ticket runs: three settings in one section; Auto-approve locks Planner decides; a Planner asks pill"**: New test in test/e2e/lab.spec.ts, covering every step the plan lists
+- ✓ **e2e edit "Auto-approve: off by default…"**: plannerDecides true; no Planner asks pill
+- ✓ **e2e edit "Bug form without the spec…"**: #now-body contains 'Decided without you' and 'Kept add() in math.js.'
+- ✓ **E2E fakes serve.ts / fake-model.ts plan text**: Both plan strings get the Decided without you suffix
+
+### Previous round
+
+- ● still open (suggestion): **runChoices is placed between tickets()'s doc comment and tickets()**
+- ● still open (suggestion): **Unplanned change to retro tests' merge wait**
+- ● still open (suggestion): **The note still names decisions() as the PR copier**
 
 ### Suggestions
 
