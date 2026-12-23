@@ -10,26 +10,9 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { labGit } from "../../core/git.ts";
 import type { Ticket } from "../../core/store.ts";
+import type { CheckResult, SandboxPaths } from "../../core/sandbox.ts";
 import type { Surface, UiKind, View } from "./config.ts";
 import type { Job, Result, Shot } from "./driver.ts";
-
-/** The sandbox's paths and result, as the lab's sandbox (the composition root passes it in) takes and gives them. */
-export interface SandboxPaths {
-  denied: string[];
-  worktree: string;
-  checkHome: string;
-  gitDir: string;
-  readable: string[];
-  tmp: string[];
-  writable?: string[];
-  readOnly?: string[];
-}
-export interface CheckResult {
-  exitCode: number | null;
-  output: string;
-  timedOut: boolean;
-  durationMs: number;
-}
 
 /** A look-up for a tool on this machine. The name "playwright-chromium" asks for the lab's browser. */
 export type Which = (tool: string) => boolean;

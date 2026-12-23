@@ -9,7 +9,8 @@ import { createWorktree, reviewDiff } from "../../../src/core/worktree.ts";
 import { openStore, type Ticket } from "../../../src/core/store.ts";
 import type { Gh } from "../../../src/core/git.ts";
 import { ARTIFACTS_ROOT, recordArtifacts } from "../../../src/features/artifacts/artifacts.ts";
-import type { CheckResult, RunCheck } from "../../../src/features/checks/sandbox.ts";
+import type { RunCheck } from "../../../src/features/checks/sandbox.ts";
+import type { CheckResult } from "../../../src/core/sandbox.ts";
 import { shipping } from "../../../src/features/ship/index.ts";
 import { createTicket, isReview, makeLab, until as waitUntil, msg, PASS, PLAN, verdict } from "../../lab.ts";
 
