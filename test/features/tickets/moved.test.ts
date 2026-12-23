@@ -98,6 +98,9 @@ test("a ticket whose plan waits for you moves to another branch: its commits go 
   fs.mkdirSync(repo, { recursive: true });
   const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8", stdio: "pipe" }).trim();
   git(repo, "init", "-q", "-b", "main");
+  // The move rebases, which commits: with no identity of its own it needs yours, and the check sandbox's HOME has none (2096).
+  git(repo, "config", "user.name", "t");
+  git(repo, "config", "user.email", "t@t");
   git(repo, "commit", "-q", "--allow-empty", "-m", "first");
   git(repo, "checkout", "-q", "-b", "kotlin");
   fs.writeFileSync(path.join(repo, "Story.kt"), "class Story\n");
