@@ -135,6 +135,16 @@ test("settings saved in the app override the environment's, DATA_DIR excepted, a
   });
 });
 
+test("the server installs the item-by-item build (tasks), so a plan of three or more items is built item by item", async () => {
+  const { deps } = await boot({});
+  const lab = await quietly(() => startServer(deps));
+  try {
+    assert.ok(lab.lab.core.feature("tasks"), "tasks is installed");
+  } finally {
+    down(lab);
+  }
+});
+
 test("proof: the data folder is private to you (0700): it holds lab.db, the token hash and every worktree", { skip: process.platform === "win32" && "Windows has no POSIX modes" }, async () => {
   const { deps, e } = await boot({});
   const lab = await quietly(() => startServer(deps));
