@@ -6,6 +6,8 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { gitAsync, gitEnv, parseGitHub } from "../../core/git.ts";
 import { isInside } from "../../core/permissions.ts";
+import type { Settings } from "../../core/settings.ts";
+import { assertGitRepo } from "../../core/worktree.ts";
 
 /**
  * Which repositories tickets can work on: git repos found under the folders you name (REPO_ROOTS), GitHub repos
@@ -25,6 +27,24 @@ export interface Repo {
 
 const SKIP = new Set(["node_modules", "build", "dist", "target", "vendor", "out"]);
 const MAX_REPOS = 500;
+
+/** The repos' settings: where the repos you can pick come from. */
+export const REPO_SETTINGS: Settings = {
+  REPO_ROOTS: { meaning: "Comma-separated folders searched for git repos you can pick (default ~/Projects)" },
+  TARGET_REPO: { meaning: "One more repo to offer, preselected in the form", check: (v) => void targetRepoOf(v) },
+};
+
+/** TARGET_REPO as a real git repo's path; null when not set. Throws a message naming it. */
+export function targetRepoOf(value: string | undefined): string | null {
+  if (!value) return null;
+  try {
+    const dir = fs.realpathSync(value);
+    assertGitRepo(dir);
+    return dir;
+  } catch (e) {
+    throw new Error(`TARGET_REPO: ${(e as NodeJS.ErrnoException).code === "ENOENT" ? `there is no folder ${value}` : (e as Error).message}`);
+  }
+}
 
 /** "~/Projects,/work" → absolute paths of the folders that exist. */
 export function repoRoots(value: string | undefined): string[] {

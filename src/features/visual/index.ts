@@ -268,6 +268,46 @@ export const visual = ({ runCapture, platform = process.platform, baseOf, change
     }
   };
 
+  /**
+   * The PR's "Screenshots" section ("" when the change touches no UI file, or nothing was captured). Images of an
+   * older tree (a merge of the base branch was pushed since) are captured again first. Throws when pushing fails.
+   */
+  async function publish(t: Ticket): Promise<string> {
+    const config = configOf(t.id);
+    const origin = githubOrigin(t.repo);
+    if (!config || !origin || platform === "win32") return "";
+    let changed: string[];
+    try {
+      changed = await changedFiles(t);
+    } catch {
+      return "";
+    }
+    if (!touchesUi(changed, config.uiPatterns)) return "";
+    // The latest round, even one with no images (every surface skipped): its notes are what the PR shows.
+    const lastRound = (): Item | undefined => store.listItems(t.id).findLast((i) => i.kind === "visual" && Array.isArray(i.meta.shots));
+    let item = lastRound();
+    if (item && (await treeOf(t.worktree)) !== (item.meta as unknown as VisualMeta).tree) {
+      await capture({ ticket: t, signal: new AbortController().signal, next: () => {} } as unknown as StepContext);
+      item = lastRound();
+    }
+    if (!item) return "";
+    const m = item.meta as unknown as VisualMeta;
+    if (!m.shots.some((s) => s.before || s.after)) return section(m, origin.owner, origin.name, "");
+    return section(m, origin.owner, origin.name, await publishImages(t, m));
+  }
+
+  /** What the reviewer is told: the views captured, the notes, and how to look at the images ("" for none). */
+  function forReview(ticketId: string): string {
+    const item = store.listItems(ticketId).findLast((i) => i.kind === "visual" && !i.meta.skipped);
+    if (!item) return "";
+    const m = item.meta as unknown as VisualMeta;
+    const lines = ["Screenshots of the UI before and after the change (captured after the checks passed):"];
+    for (const s of m.shots) lines.push(`- ${s.surface} · ${s.view} · ${s.scheme}: ${s.status === "ok" ? "before and after" : s.status === "new" ? "new view (no before)" : s.status === "removed" ? "removed (before only)" : "could not be captured"}`);
+    for (const note of m.notes) lines.push("", note);
+    if (m.shots.some((s) => s.before || s.after)) lines.push("", `Call the \`${TOOL_SHOTS}\` tool to see the images.`);
+    return lines.join("\n");
+  }
+
   return {
     name: "visual",
     migrations: ["CREATE TABLE visual_check (ticket_id TEXT PRIMARY KEY, config TEXT NOT NULL)"],
@@ -306,62 +346,20 @@ export const visual = ({ runCapture, platform = process.platform, baseOf, change
         },
       },
     ],
+    // The PR's Screenshots section, made when the PR is pushed and swapped in place on later pushes.
+    prBody: (t) => ({ section: { name: "screenshots", make: () => publish(t), replace: replaceSection } }),
+    reviewContext: (t) => ({ screens: forReview(t.id) }),
     api: {
-      /**
-       * The PR's "Screenshots" section ("" when the change touches no UI file, or nothing was captured). Images of an
-       * older tree (a merge of the base branch was pushed since) are captured again first. Throws when pushing fails.
-       */
-      async publish(t: Ticket): Promise<string> {
-        const config = configOf(t.id);
-        const origin = githubOrigin(t.repo);
-        if (!config || !origin || platform === "win32") return "";
-        let changed: string[];
-        try {
-          changed = await changedFiles(t);
-        } catch {
-          return "";
-        }
-        if (!touchesUi(changed, config.uiPatterns)) return "";
-        // The latest round, even one with no images (every surface skipped): its notes are what the PR shows.
-        const lastRound = (): Item | undefined => store.listItems(t.id).findLast((i) => i.kind === "visual" && Array.isArray(i.meta.shots));
-        let item = lastRound();
-        if (item && (await treeOf(t.worktree)) !== (item.meta as unknown as VisualMeta).tree) {
-          await capture({ ticket: t, signal: new AbortController().signal, next: () => {} } as unknown as StepContext);
-          item = lastRound();
-        }
-        if (!item) return "";
-        const m = item.meta as unknown as VisualMeta;
-        if (!m.shots.some((s) => s.before || s.after)) return section(m, origin.owner, origin.name, "");
-        return section(m, origin.owner, origin.name, await publishImages(t, m));
-      },
-      /** The PR body with its Screenshots section replaced (removed with ""). */
-      replaceSection(body: string, sec: string): string {
-        return replaceSection(body, sec);
-      },
       /** The ticket's image branch goes (merged, closed or cleaned up). */
       cleanup(t: Ticket): void {
         deleteImageBranch(t);
-      },
-      /** What the reviewer is told: the views captured, the notes, and how to look at the images ("" for none). */
-      forReview(ticketId: string): string {
-        const item = store.listItems(ticketId).findLast((i) => i.kind === "visual" && !i.meta.skipped);
-        if (!item) return "";
-        const m = item.meta as unknown as VisualMeta;
-        const lines = ["Screenshots of the UI before and after the change (captured after the checks passed):"];
-        for (const s of m.shots) lines.push(`- ${s.surface} · ${s.view} · ${s.scheme}: ${s.status === "ok" ? "before and after" : s.status === "new" ? "new view (no before)" : s.status === "removed" ? "removed (before only)" : "could not be captured"}`);
-        for (const note of m.notes) lines.push("", note);
-        if (m.shots.some((s) => s.before || s.after)) lines.push("", `Call the \`${TOOL_SHOTS}\` tool to see the images.`);
-        return lines.join("\n");
       },
     } satisfies VisualApi,
   };
 };
 
 export interface VisualApi {
-  publish: (t: Ticket) => Promise<string>;
-  replaceSection: (body: string, sec: string) => string;
   cleanup: (t: Ticket) => void;
-  forReview: (ticketId: string) => string;
 }
 
 declare module "../../core/feature.ts" {

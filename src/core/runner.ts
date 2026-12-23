@@ -223,6 +223,8 @@ export function createLab(deps: LabDeps) {
     },
     sections: () => features.flatMap((f) => (f.artifacts ? [f.artifacts] : [])),
     planOutputs: () => features.flatMap((f) => (f.planOutput ? [f.planOutput] : [])),
+    prParts: (t) => features.flatMap((f) => f.prBody?.(t) ?? []),
+    reviewContext: (t) => Object.assign({}, ...features.map((f) => f.reviewContext?.(t) ?? {}).reverse()),
     feature: (name) => features.find((f) => f.name === name)?.api as never,
     counters: (job) => (job.counters[""] ?? {}) as never,
     withCounters: (job, mine) => ({ ...job.counters, "": mine }),

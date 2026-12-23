@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { createConfig, parseFlags } from "../../src/core/config.ts";
 import { saveOverride } from "../../src/core/overrides.ts";
+import { settingsFrom, whole } from "../../src/core/settings.ts";
 
 const known = (n: string) => ["MAX_TURNS", "X"].includes(n);
 
@@ -36,4 +37,27 @@ test("resolve: saved beats flag beats env, else default; env is one object that 
   c.refresh();
   assert.equal(c.env.MAX_TURNS, "20");
   assert.deepEqual(createConfig({ given: {}, flags: {}, file }).resolve("MAX_TURNS"), { env: null, flag: null, saved: null, effective: null, source: "default" });
+});
+
+test("settings come from declarations: the list, the flags known, restart-only, defaults and checks; a name declared twice is refused", () => {
+  const core = { PORT: { meaning: "The port (default 3457)", default: "3457", check: whole(0), restart: true } };
+  const feature = { MAX_ROUNDS: { meaning: "Rounds (default 2)", default: "2", check: whole(0) }, NOTE: { meaning: "Free text" } };
+  const s = settingsFrom(core, feature);
+  assert.deepEqual(s.list.map((x) => x.name), ["PORT", "MAX_ROUNDS", "NOTE"]);
+  assert.ok(s.has("MAX_ROUNDS") && !s.has("NOPE"));
+  assert.deepEqual([...s.restartOnly], ["PORT"]);
+  assert.equal(s.value({}, "MAX_ROUNDS"), "2", "unset: the declared default");
+  assert.equal(s.value({ MAX_ROUNDS: "5" }, "MAX_ROUNDS"), "5");
+  assert.equal(s.value({}, "NOTE"), undefined);
+  assert.doesNotThrow(() => s.check({}), "the defaults pass their own checks");
+  assert.throws(() => s.check({ MAX_ROUNDS: "-1" }), /MAX_ROUNDS must be a whole number of 0 or more, not "-1"/);
+  assert.throws(() => settingsFrom(core, { PORT: { meaning: "again" } }), /The setting PORT is declared twice/);
+});
+
+test("the server's settings: every default passes its check and is the one its meaning names; only PORT and OPEN_BROWSER wait for a restart", async () => {
+  const { SETTINGS } = await import("../../src/app.ts");
+  assert.doesNotThrow(() => SETTINGS.check({}));
+  for (const [name, d] of Object.entries(SETTINGS.all)) if (d.default !== undefined) assert.ok(d.meaning.includes(`(default ${d.default})`), `${name}: "${d.meaning}" names its default ${d.default}`);
+  assert.deepEqual([...SETTINGS.restartOnly], ["PORT", "OPEN_BROWSER"]);
+  for (const n of ["MAX_FIX_ROUNDS", "MAX_REVIEW_ROUNDS", "MAX_SECURITY_ROUNDS", "MERGE_METHOD", "AUTO_START", "RETRO", "REPO_ROOTS", "MODEL_FAST"]) assert.ok(SETTINGS.has(n), n);
 });

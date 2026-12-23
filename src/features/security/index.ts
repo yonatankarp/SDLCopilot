@@ -1,3 +1,4 @@
+import { type Settings, whole } from "../../core/settings.ts";
 import fs from "node:fs";
 import path from "node:path";
 import type { SDKResultSuccess } from "@anthropic-ai/claude-agent-sdk";
@@ -6,7 +7,7 @@ import { relativeInside } from "../../core/permissions.ts";
 import { status } from "../../core/statuses.ts";
 import type { Item, Ticket } from "../../core/store.ts";
 import { when } from "../../core/markdown.ts";
-import { securityMatches, type PatternMatch } from "./patterns.ts";
+import { parsePatterns, securityMatches, type PatternMatch } from "./patterns.ts";
 import { judgeSecurity, type Handoff, renderSecurity, SECURITY_SCHEMA, securityFixPrompt, securityPrompt, type SecurityFinding, type SecurityOutput, type Trigger } from "./prompts.ts";
 
 /** The security reviewer reads code and nothing else: no Bash, no edits, no questions. */
@@ -25,6 +26,12 @@ export interface SecuritySettings {
  */
 /** The security review's counts on a job: its round in this cycle. */
 type SecurityCounts = { round: number };
+
+/** The security review's settings. */
+export const SECURITY_SETTINGS: Settings = {
+  MAX_SECURITY_ROUNDS: { meaning: "Fix runs after a blocking security review (default 2)", default: "2", check: whole(0) },
+  SECURITY_PATTERNS: { meaning: "Comma-separated regular expressions the security review flags in a diff (default built in)", check: (v) => void parsePatterns(v) },
+};
 
 export const security = (s: SecuritySettings): FeatureFactory => (core) => {
   const { addItem, setStatus, enqueue, store } = core;
@@ -73,9 +80,10 @@ export const security = (s: SecuritySettings): FeatureFactory => (core) => {
       ...(round > 0 ? ["it ran in an earlier round of this cycle"] : []),
     ];
     addItem(ticket.id, { kind: "securitytrigger", text: `Security review: ${why.join("; ")}`, meta: { ran: true, matches, flag: flagReason, round: round + 1 } });
-    const docs = core.feature("gates")?.handoff(ticket.id) ?? { request: ticket.prompt, plan: "" };
+    const ctx = core.reviewContext(ticket);
+    const docs = ctx.docs ?? { request: ticket.prompt, plan: "" };
     // The linked issue as GitHub has it now, read here: the reviewer can't run gh.
-    const issue = (await core.feature("issues")?.issueNow(ticket.id)) ?? "";
+    const issue = (await ctx.issue?.()) ?? "";
     if (signal.aborted) return void setStatus(ticket.id, "cancelled");
     const prev = previous(ticket.id, round);
     enqueue(ticket.id, securityPrompt({ ...docs, issue }, change, { matches, flag: flagReason }, prev && { findings: prev }), {

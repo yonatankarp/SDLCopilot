@@ -13,6 +13,7 @@ import { SECURITY_PATTERNS } from "../../../src/features/security/patterns.ts";
 import { issues } from "../../../src/features/issues/index.ts";
 import type { Gh } from "../../../src/core/git.ts";
 import { status } from "../../../src/core/statuses.ts";
+import { handoff } from "../../../src/features/gates/prompts.ts";
 
 test("a passing build is reviewed in a new session, read-only, on the review tier; no blocking findings: done", async () => {
   const { store, runner, calls, prompts, statusIs } = setup(async function* (o) {
@@ -445,4 +446,22 @@ test("proof: a previous finding the reviewer reports again in other words is one
   const blocking = out.findings.filter((f) => f.severity === "blocking");
   assert.equal(blocking.length, 1, `one problem, one finding: ${blocking.map((f) => f.title).join(" | ")}`);
   assert.equal(stuck(blocking, out.previous ?? []), true, "nothing fixed: the lab should stop for you");
+});
+
+test("the reviewer's context comes from the features (reviewContext): the docs, the issue and the screens land in the prompt as before; the first feature to give a part wins", async () => {
+  let issueReads = 0;
+  const { store, runner, prompts, statusIs } = setup(async function* (o) {
+    yield isReview(o) ? verdict([SUGGESTION]) : result(0.01);
+  }, "build", { checkCommand: "npm test", checks: [PASS], review: { maxRounds: 2, diff: () => "+whole" },
+    more: [
+      () => ({ name: "context-a", reviewContext: () => ({ issue: async () => (issueReads++, "<issue>now</issue>"), screens: "Screens: web · Home" }) }),
+      () => ({ name: "context-b", reviewContext: () => ({ screens: "later: ignored" }) }),
+    ] });
+  const done = statusIs("done");
+  runner.enqueue("t-1", "build");
+  await done;
+  // The prompt the named calls built: gates' handoff, the issue, the screens.
+  assert.equal(prompts[1], reviewPrompt({ ...handoff(store, "t-1"), issue: "<issue>now</issue>" }, "+whole", "npm test", undefined, "Screens: web · Home", ""));
+  assert.equal(issueReads, 1, "the issue is read once, when the review starts");
+  assert.equal(store.listItems("t-1").find((i) => i.kind === "review")!.meta.visual, "Screens: web · Home");
 });
