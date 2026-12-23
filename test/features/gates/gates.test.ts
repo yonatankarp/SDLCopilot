@@ -7,9 +7,11 @@ import { buildPrompt, itemPrompt, planCheckPrompt, planPrompt, specPrompt, type 
 import fs from "node:fs";
 import { EXPLAIN_NOTE, PLAN_TOOLS, PLANNER_NOTE, renderDoc } from "../../../src/features/gates/index.ts";
 import { openStore, type Item, type Ticket } from "../../../src/core/store.ts";
-import { createTicket, makeLab, MODELS, PASS, setup, msg, result, PLAN, planCheck, planResult, SPEC, specResult, SPLIT, verdict } from "../../lab.ts";
+import { createTicket, isReview, makeLab, MODELS, PASS, setup, msg, result, PLAN, planCheck, planResult, SPEC, specResult, SPLIT, verdict } from "../../lab.ts";
 import { KEEP_AS_ONE } from "../../../src/features/gates/prompts.ts";
 import { reviewPrompt } from "../../../src/features/review/prompts.ts";
+import { REVIEW_TOOLS } from "../../../src/features/review/index.ts";
+import { decide } from "../../../src/core/permissions.ts";
 
 test("plan phase: read-only tools, and the final message becomes a plan waiting for review", async () => {
   const { store, runner, calls, statusIs } = setup(async function* () {
@@ -671,4 +673,29 @@ test("proof: the build and item prompts carry your post-spec decisions, as the r
   assert.match(reviewPrompt(h, "+x", ""), /<decisions>[\s\S]*Use BigInt/, "the reviewer judges against it");
   assert.match(buildPrompt("", "npm test", h, "b"), /Use BigInt, not Number\./, "the build is never told");
   assert.match(itemPrompt(h, 1, "none", { continuing: false, note: "" }, "b"), /Use BigInt, not Number\./, "nor is an item run");
+});
+
+test("proof: EXPLAIN_NOTE goes only to phases that can edit or run commands, and doesn't claim every edit is approved", async () => {
+  const { calls, runner, statusIs } = setup(async function* (o) {
+    yield isReview(o) ? verdict([]) : result(0.01);
+  }, "build", { checks: [PASS], review: { maxRounds: 1, diff: () => "+x" } });
+  const done = statusIs("done");
+  runner.enqueue("t-1", "build");
+  await done;
+  // Worktree edits never ask (core/permissions.ts decide): the note's "A person approves your file edits" is false for them.
+  assert.equal(decide("Edit", { file_path: `${process.cwd()}/src/app.ts` }, process.cwd()), "allow");
+  assert.doesNotMatch(EXPLAIN_NOTE, /approves your file edits/, "the note says a person approves every file edit");
+  assert.deepEqual(calls[1].tools, REVIEW_TOOLS, "the review is read-only");
+  assert.ok(!String(calls[1].systemPrompt ?? "").includes(EXPLAIN_NOTE), "a read-only review is told to explain each Edit, Write or Bash it can't make");
+});
+
+test("proof: added instructions keep Claude Code's default system prompt (preset + append), not replace it", async () => {
+  const { calls, runner, statusIs } = setup(async function* () { yield specResult(SPEC); }, "spec");
+  const review = statusIs("spec_review");
+  runner.enqueue("t-1", "spec it");
+  await review;
+  const sp = calls[0].systemPrompt as any;
+  assert.equal(typeof sp, "object", `systemPrompt is a bare ${typeof sp}: the SDK takes a string as the whole custom prompt`);
+  assert.deepEqual([sp.type, sp.preset], ["preset", "claude_code"]);
+  assert.ok(String(sp.append).includes(EXPLAIN_NOTE));
 });
