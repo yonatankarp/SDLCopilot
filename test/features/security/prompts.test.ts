@@ -48,13 +48,12 @@ test("renderSecurity shows trigger, downgrade note, file:line", () => {
   assert.match(text, /_\(downgraded: marked blocking without a line number\)_/);
 });
 
-test("securityPrompt contains trigger, diff, request, previous-findings in round 2", () => {
+test("securityPrompt contains trigger, diff and request; round 1 has no previous findings", () => {
   const h = { request: "Add a thing", plan: "p" };
   const t = { matches: [{ pattern: "p", where: "math.js: +exec(x)" }], flag: "" };
   const one = securityPrompt(h, "THE DIFF", t);
   assert.match(one, /<trigger>[\s\S]*math\.js: \+exec\(x\)/);
   assert.match(one, /<request>\nAdd a thing/);
   assert.match(one, /THE DIFF/);
-  assert.doesNotMatch(one, /previous-findings/);
-  assert.match(securityPrompt(h, "d", t, { findings: [F] }), /<previous-findings>[\s\S]*Shell injection/);
+  assert.doesNotMatch(one, /previous-findings/); // round 2's are checked in security.test.ts, on a real run
 });

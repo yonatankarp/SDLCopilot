@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -8,7 +9,7 @@ import { openStore, type Ticket } from "../../../src/core/store.ts";
 import type { CaptureOutcome, CaptureRequest, RunCapture } from "../../../src/features/visual/capture.ts";
 import type { VisualOutput } from "../../../src/features/visual/config.ts";
 import { visual, type VisualMeta } from "../../../src/features/visual/index.ts";
-import { createTicket, makeLab } from "../../lab.ts";
+import { createTicket, gitRepo, makeLab } from "../../lab.ts";
 
 const view = (name: string) => ({ name, target: `/${name.toLowerCase()}`, steps: [] });
 const config = (o: Partial<VisualOutput["surfaces"][0]> = {}, uiPatterns = ["src/ui/**"]): VisualOutput => ({
@@ -19,7 +20,7 @@ const config = (o: Partial<VisualOutput["surfaces"][0]> = {}, uiPatterns = ["src
 
 interface Call { tree: string; cfg: CaptureRequest }
 
-function setup(opts: { platform?: NodeJS.Platform; changed?: string[]; fail?: (tree: string, view: string) => string | undefined; outcome?: (tree: string) => Partial<CaptureOutcome> | undefined } = {}) {
+function setup(opts: { git?: boolean; platform?: NodeJS.Platform; changed?: string[]; fail?: (tree: string, view: string) => string | undefined; outcome?: (tree: string) => Partial<CaptureOutcome> | undefined } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-visual-"));
   const calls: Call[] = [];
   const runCapture: RunCapture = async (_t, cfg, tree) => {
@@ -42,19 +43,21 @@ function setup(opts: { platform?: NodeJS.Platform; changed?: string[]; fail?: (t
     store,
     more: [visual({ runCapture, platform: opts.platform ?? "linux", baseOf: () => "abc123def456", changedFiles: () => opts.changed ?? ["src/ui/inbox.tsx"], dataDir })],
   });
-  createTicket(store);
+  // git: a real checkout with a GitHub origin, for publish().
+  const repo = opts.git ? gitRepo("https://github.com/octo/repo.git") : undefined;
+  // Fetch and push go to a folder that isn't there, never to GitHub.
+  if (repo) execFileSync("git", ["config", `url.${path.join(repo, "no-network")}/.insteadOf`, "https://github.com/"], { cwd: repo });
+  createTicket(store, repo ? { repo, worktree: repo } : {});
   const approve = (c: unknown) => {
     lab.core.addItem("t-1", { kind: "plan", text: "plan", meta: { visual: c } });
     lab.core.milestone("t-1", "plan approved");
   };
-  let passedOn = 0;
   const afterBuild = async () => {
     const job: Job = { ticketId: "t-1", prompt: "", counters: {} };
     await lab.core.continueAfter("checks", { ticket: store.getTicket("t-1") as Ticket, job, signal: new AbortController().signal });
-    passedOn++;
   };
   const items = () => store.listItems("t-1").filter((i) => i.kind === "visual");
-  return { store, lab, calls, approve, afterBuild, items, dataDir, passed: () => passedOn };
+  return { store, lab, calls, approve, afterBuild, items, dataDir, status: () => store.getTicket("t-1")!.status };
 }
 
 test("AC1: a skip in the plan is noted, and no image is ever taken", async () => {
@@ -82,7 +85,7 @@ test("AC13: a change that touches no UI file takes no images and adds no item", 
   await s.afterBuild();
   assert.equal(s.calls.length, 0);
   assert.equal(s.items().length, before);
-  assert.equal(s.passed(), 1, "the ticket goes on");
+  assert.equal(s.status(), "done", "the ticket goes on");
 });
 
 test("AC14: 2 views × 2 schemes × before/after = 8 images", async () => {
@@ -141,7 +144,7 @@ test("AC17: an app that won't start is a note with the end of its output, and th
   assert.match(item.text, /Could not capture web view "Inbox"/);
   assert.match(item.text, /The app exited with code 1/);
   assert.match(item.text, /Error: port in use/);
-  assert.equal(s.passed(), 1, "the review goes on");
+  assert.equal(s.status(), "done", "the review goes on");
 });
 
 test("AC23: the route serves the latest images as data URLs", async () => {
@@ -163,7 +166,7 @@ test("AC25: on Windows the visual check is skipped with a note, and the ticket g
   assert.equal(s.calls.length, 0);
   const item = s.items().at(-1)!;
   assert.match(item.text, /isn't supported on Windows/);
-  assert.equal(s.passed(), 1);
+  assert.equal(s.status(), "done", "the ticket goes on");
 });
 
 test("the reviewer is told which views were captured, and how to look at them", async () => {
@@ -174,4 +177,18 @@ test("the reviewer is told which views were captured, and how to look at them", 
   const text = s.lab.feature<{ forReview: (id: string) => string }>("visual")!.forReview("t-1");
   assert.match(text, /web · Inbox · light: before and after/);
   assert.match(text, /mcp__visual__screenshots/);
+});
+
+test("a round where every surface was skipped shows its notes in the PR section, not older images", async () => {
+  let skip = false;
+  const s = setup({ git: true, outcome: () => (skip ? { skipped: "Android SDK not found. Install it and set ANDROID_HOME.", shots: [] } : undefined) });
+  s.approve(config());
+  await s.afterBuild();
+  assert.ok((s.items().at(-1)!.meta as unknown as VisualMeta).shots.some((x) => x.after), "the first round has images");
+  skip = true;
+  await s.afterBuild();
+  const section = await s.lab.feature<{ publish: (t: Ticket) => Promise<string> }>("visual")!.publish(s.store.getTicket("t-1") as Ticket);
+  assert.match(section, /## Screenshots/);
+  assert.match(section, /Android SDK not found/);
+  assert.doesNotMatch(section, /Inbox-light\.png|raw\.githubusercontent|!\[/, "no image from the earlier round");
 });
