@@ -1263,16 +1263,18 @@ test("ship failed: the error, then Retry pull request", async ({ page }) => {
 test("ready to merge in a repo without GitHub: Merge into the base branch asks first", async ({ page }) => {
   await open(page, "Seed ready local");
   await expect(page.locator("#d-turn")).toContainText("Your turn: merge it");
-  let asked = "";
-  page.once("dialog", (d) => {
-    asked = d.message();
-    void d.dismiss(); // no: nothing changes
-  });
+  const dialogs: string[] = [];
+  page.on("dialog", (d) => (dialogs.push(d.message()), d.dismiss()));
+  // It asks in the page, not in a confirm(): what the merge changes, then Merge or Not yet.
+  const ask = page.getByRole("alertdialog", { name: "Merge into main?" });
   await page.locator("#now-bar").getByRole("button", { name: "Merge into main" }).click();
-  await expect.poll(() => asked).toContain("into main");
+  await expect(ask).toContainText("it changes your checkout");
+  await ask.getByRole("button", { name: "Not yet" }).click(); // no: nothing changes
+  await expect(ask).toHaveCount(0);
   await expect(page.locator("#board .chip", { hasText: "Seed ready local" })).toHaveCount(0); // still waiting for you
-  page.once("dialog", (d) => void d.accept());
   await page.locator("#now-bar").getByRole("button", { name: "Merge into main" }).click();
+  await ask.getByRole("button", { name: "Merge", exact: true }).click();
+  expect(dialogs).toEqual([]);
   await expect(page.locator("#board .chip", { hasText: "Seed ready local" })).toBeVisible({ timeout: 20_000 }); // merged: done
 });
 

@@ -51,8 +51,9 @@ $("new").addEventListener("reset", () => setTimeout(() => {
   lockNote.hidden = true;
 }));
 registerHead((t) => [
-  ...(t.autoApprove ? [el("span", { className: "pill tone-neutral" }, "Auto-approve: nothing stops for you")] : []),
-  ...(t.plannerAsks ? [el("span", { className: "pill tone-neutral" }, "Planner asks you questions")] : []),
+  // The setting and what it means, both in view (not in a tooltip).
+  ...(t.autoApprove ? [el("span", {}, el("span", { className: "pill tone-neutral" }, "Auto-approve"), " nothing stops for you")] : []),
+  ...(t.plannerAsks ? [el("span", {}, el("span", { className: "pill tone-neutral" }, "Planner asks"), " it may stop to ask you")] : []),
 ]);
 
 // The spec and the plan in History: always a record. Earlier versions are folded under a one-line summary.

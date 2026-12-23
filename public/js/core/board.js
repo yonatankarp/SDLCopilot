@@ -11,7 +11,7 @@ export const pill = (t) => el("span", { className: `pill tone-${status(t).tone ?
 // spec → plan → build → review → ship: the phases, then the steps statuses add after them (ship), as the server lists them.
 const allSteps = () => [...new Set([...state.phases, ...Object.values(state.statuses).map((s) => s.step).filter((s) => s && s !== "finished")])];
 const stepOf = (t, all) => (status(t).step === "finished" ? all.length : all.indexOf(status(t).step ?? t.phase));
-const STEP_NAMES = { spec: "Spec", plan: "Plan", plancheck: "Plan check", build: "Build", review: "Review", security: "Security", retro: "Retro", ship: "Ship" };
+export const STEP_NAMES = { spec: "Spec", plan: "Plan", plancheck: "Plan check", build: "Build", review: "Review", security: "Security", retro: "Retro", ship: "Ship" };
 
 /** The phases as a track: done, the current one, to come. Its words are for the eye; the label says where it is. */
 export function stepper(t) {

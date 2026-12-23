@@ -18,6 +18,7 @@ let detailError = null; // the open ticket's detail didn't load: the conversatio
 let kept = new Map(); // the screen's card waiting for you, kept across redraws (keep.js)
 function forgetDrafts() {
   kept = new Map();
+  $("drawer-head").querySelector(".ask")?.remove(); // a Cancel asked on another ticket
 }
 
 const repeats = new Set(); // item kinds that repeat the agent's last message (a document): it is shown once
@@ -95,7 +96,6 @@ function open(id) {
   lastStatus = state.tickets.get(id).status;
   nowSig = ""; // another ticket, or a reload: build the screen again
   $("drawer").hidden = false;
-  $("drawer-head").querySelector(".ask")?.remove(); // a Cancel asked on another ticket
   $("drawer").dispatchEvent(new Event("select")); // features reset their parts
   renderBoard();
   show("now"); // a ticket always opens on the conversation
@@ -171,7 +171,7 @@ export const activityNow = (label) => (t) => ({
 /** Cancel, asked first in the page under `after`: what it stops, and how to get it back. */
 export const askCancel = (t, after) => ask(after, {
   title: "Cancel this ticket?",
-  text: "The run stops now and the ticket moves to Stopped. Its worktree and the agent's session stay: Resume, or a reply, starts it again from where it stopped.",
+  text: `${status(t).resting ? "Nothing is running: the ticket moves to Stopped." : "The run stops now and the ticket moves to Stopped."} Its worktree and the agent's session stay: Resume, or a reply, starts it again from where it stopped.`,
   yes: "Cancel ticket", no: "Keep it",
   run: () => api("POST", `/api/tickets/${t.id}/cancel`),
 });
@@ -183,12 +183,13 @@ function resumeButton(t, label) {
   return b;
 }
 /** A ticket that stopped: what happened, then Retry (or Resume) with what it does, the reply box below for anything else. */
-function stoppedNow(t, { turn, say, heading, text, label }) {
+function stoppedNow(t, { turn, say, heading, text, label, item }) {
   return {
-    turn, say, next: `${label} goes on from where it stopped`,
+    // item: the error it shows, left out of the conversation above.
+    turn, say, item, next: `${label} goes on from where it stopped`,
     body: [el("section", { className: "stopped-why" }, el("h3", {}, heading), el("p", {}, text)), costLine(t)],
     bar: el("div", { className: "actions" }, resumeButton(t, label),
-      el("p", { className: "muted action-note" }, `${label} resumes the same session. To change what it does, write it in the reply box instead.`)),
+      el("p", { className: "muted action-note" }, `${label} picks up the same session. To change what it does, write that in the reply box instead.`)),
   };
 }
 
@@ -343,8 +344,10 @@ registerItem("thinking", (it) => el("details", { className: "item thinking" }, e
 
 registerNow("running", (t) => activityNow(t.phase)(t));
 registerNow("queued", () => ({ turn: "lab", say: "queued", next: "it starts when a slot is free", body: [el("p", {}, "Waiting for a free slot.")] }));
-registerNow("failed", (t) => stoppedNow(t, { turn: "you", say: "it failed", heading: "What went wrong", label: "Retry",
-  text: state.items.findLast((it) => it.kind === "error")?.text ?? "The run failed." }));
+registerNow("failed", (t) => {
+  const error = state.items.findLast((it) => it.kind === "error");
+  return stoppedNow(t, { turn: "you", say: "it failed", heading: "What went wrong", label: "Retry", item: error, text: error?.text ?? "The run failed." });
+});
 registerNow("interrupted", (t) => stoppedNow(t, { turn: "you", say: "a restart stopped the run", heading: "What happened", label: "Retry",
   text: "Interrupted by a restart. Nothing is lost: the worktree and the agent's session are kept." }));
 registerNow("cancelled", (t) => stoppedNow(t, { turn: "lab", say: "you cancelled it", heading: "Cancelled", label: "Resume",
