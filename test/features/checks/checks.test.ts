@@ -471,10 +471,11 @@ const plan = (ciOnly: unknown, state = "approved") => item("plan", { state, ciOn
 test("ciInstructions and ciCheckInstructions: the lab's OS and network, as set now", async () => {
   for (const f of [ciInstructions, ciCheckInstructions]) {
     const linux = f("linux", []);
-    assert.ok(linux.includes("Linux") && linux.includes("no network"), f.name);
+    assert.match(linux, /Linux[\s\S]*no network|no network[\s\S]*Linux/, f.name);
     const mac = f("darwin", ["registry.npmjs.org"]);
-    assert.ok(mac.includes("macOS"), f.name);
-    assert.ok(mac.includes("registry.npmjs.org") && !mac.includes("no network"), `${f.name}: allowed hosts`);
+    assert.match(mac, /macOS/, f.name);
+    assert.match(mac, /registry\.npmjs\.org/, `${f.name}: allowed hosts`);
+    assert.doesNotMatch(mac, /no network/, f.name);
   }
 });
 
