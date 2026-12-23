@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openStore, type Ticket } from "../../src/core/store.ts";
 import { status } from "../../src/core/statuses.ts";
-import { createTicket, FAIL, makeLab, MODELS, setup, msg, result, SPEC, specResult } from "../lab.ts";
+import { createTicket, envPath, FAIL, makeLab, MODELS, setup, msg, result, SPEC, specResult } from "../lab.ts";
 import { agentEnv, leftForYou } from "../../src/core/runner.ts";
 import { ticketModels } from "../../src/core/models.ts";
 
@@ -552,7 +552,7 @@ test("proof: the agent's session doesn't inherit the server's secrets (GH_TOKEN,
     runner.enqueue("t-1", "p");
     await done;
     assert.equal(calls[0].env?.SDLC_PROOF_SECRET, undefined, "a server-only variable reaches the agent's Bash");
-    assert.equal(calls[0].env?.PATH, process.env.PATH, "the rest stays");
+    assert.equal(envPath(calls[0].env!), process.env.PATH, "the rest stays");
   } finally {
     delete process.env.SDLC_PROOF_SECRET;
   }

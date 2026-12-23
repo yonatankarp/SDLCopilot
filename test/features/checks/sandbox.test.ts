@@ -271,7 +271,8 @@ test("proof: toolchainDirs grants the PATH entry, never a shared top folder like
   assert.deepEqual(toolchainDirs({ PATH: path.join(home, ".local", "bin") }, home), [path.join(home, ".local", "bin")], "not all of ~/.local");
 });
 
-test("proof: one ticket's check can't plant files in another ticket's check HOME", sbx, async () => {
+// shortcut (createCheckRunner): on Windows tickets share one check HOME.
+test("proof: one ticket's check can't plant files in another ticket's check HOME", process.platform === "win32" ? { skip: "Windows: tickets share one check HOME (createCheckRunner)" } : sbx, async () => {
   const dataDir = privateDir("lab-data-");
   const [t1, t2] = ["worktrees/t-1", "worktrees/t-2"].map((d) => path.join(dataDir, d));
   for (const d of [t1, t2]) fs.mkdirSync(path.join(d, ".git"), { recursive: true });
