@@ -50,7 +50,7 @@ const SECTIONS = [
     MERGE_METHOD: { title: "Merge method", kind: "choice", options: ["merge", "squash", "rebase"], fallback: "merge", hint: "How the lab merges a pull request: a merge commit, one squashed commit, or the commits rebased. Pick one the repository allows." },
     PR_POLL_MIN: { title: "Look at open PRs every", kind: "number", unit: "min", hint: "How often the lab reads CI, reviews and comments on its pull requests." },
     MAX_PR_RUNS: { title: "Agent runs per PR", kind: "number", unit: "runs", hint: "Runs on one open PR since your last message." },
-    MAIN_CI_WATCH_MIN: { title: "Watch CI after a merge for", kind: "number", unit: "min", hint: "How long the lab follows CI on the merge commit, to catch a merge that breaks the base branch." },
+    MAIN_CI_WATCH_MIN: { title: "Wait for CI to start after a merge", kind: "number", unit: "min", hint: "How long the lab waits for CI to start on the merge commit. Checks still running are followed for up to 24 hours, to catch a merge that breaks the base branch." },
     RETRO: { title: "Retro after a merge", kind: "toggle", on: "on", off: "off", fallback: "on", hint: "The agent looks back at the ticket and proposes instruction changes." },
   } },
   { id: "issues", title: "Issues", blurb: "Starting GitHub issues without you.", tone: "--series-5", icon: ["M4 4.5h12v8H11l-3 3v-3H4z"], settings: {

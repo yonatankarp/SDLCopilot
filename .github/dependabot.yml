@@ -1,5 +1,5 @@
 # Weekly dependency updates. Minor and patch ones merge themselves once CI passes (workflows/dependabot.yml);
-# major ones wait for you.
+# major ones, and any @anthropic-ai package (the sandbox and the agent SDK), wait for you.
 version: 2
 
 updates:

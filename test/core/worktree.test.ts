@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { openStore, type Item } from "../../src/core/store.ts";
 import { ARTIFACTS_ROOT, artifactDir, recordArtifacts } from "../../src/features/artifacts/artifacts.ts";
-import { createWorktree, reviewDiff, slugify, ticketName } from "../../src/core/worktree.ts";
+import { createWorktree, moveBranch, reviewDiff, slugify, ticketName } from "../../src/core/worktree.ts";
 import { createTicket, makeLab, MODELS, type TestTicket } from "../lab.ts";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
@@ -63,4 +63,31 @@ test("reviewDiff: the ticket's change, committed or not, new files included, the
   assert.match(diff, /\+\+\+ b\/test\/math\.test\.js\n\+assert\(add\(2, 3\) === 5\);/, "a new file, which git diff alone doesn't show");
   assert.doesNotMatch(diff, /docs\/agentic|other\.js/);
   assert.match(reviewDiff(repo, worktree, "HEAD", 40), /\[The diff is cut here: \d+ characters in all/);
+});
+
+test("proof: reviewDiff doesn't follow an untracked symlink out of the worktree", () => {
+  const { repo, worktree } = fixture();
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "proof-secret-"));
+  fs.writeFileSync(path.join(outside, "id_rsa"), "PROOF-SECRET-123\n");
+  fs.symlinkSync(path.join(outside, "id_rsa"), path.join(worktree, "x")); // what `ln -s ~/.ssh/id_rsa x` in the agent's Bash makes
+  const diff = reviewDiff(repo, worktree, "HEAD", undefined, [ARTIFACTS_ROOT]);
+  assert.doesNotMatch(diff, /PROOF-SECRET-123/, "the link's target is outside the worktree: its text must not reach the reviewer");
+});
+
+test("proof: moveBranch runs no repo hooks (as labGit doesn't)", () => {
+  const { root, repo, worktree } = fixture();
+  const marker = path.join(root, "hook-ran");
+  // A hooks folder in the tracked tree (husky's way): the agent can write it from its worktree.
+  git(repo, "config", "core.hooksPath", ".githooks");
+  fs.mkdirSync(path.join(worktree, ".githooks"));
+  fs.writeFileSync(path.join(worktree, ".githooks", "pre-rebase"), `#!/bin/sh\necho pre-rebase >> "${marker}"\n`, { mode: 0o755 });
+  const from = git(worktree, "rev-parse", "HEAD");
+  fs.writeFileSync(path.join(worktree, "math.js"), "export const add = (a, b) => a + b;\n");
+  git(worktree, "add", "math.js");
+  git(worktree, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "fix");
+  fs.writeFileSync(path.join(repo, "other.js"), "x\n");
+  git(repo, "add", "other.js");
+  git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "other");
+  moveBranch(worktree, from, git(repo, "rev-parse", "main"));
+  assert.ok(!fs.existsSync(marker), "a hook the agent wrote ran in the server's own git (unsandboxed)");
 });

@@ -369,6 +369,12 @@ export function createShipper(deps: ShipDeps) {
     }
 
     if (view.isDraft || view.mergeable !== "MERGEABLE") return; // a draft is yours to hold
+    // A person asked for changes on GitHub: only they can lift that, so it waits for you even with CI green.
+    if (view.reviewDecision === "CHANGES_REQUESTED") {
+      if (!watched(t).some((i) => i.meta.watch === "changes-requested" && i.meta.sha === sha))
+        note(t, "A reviewer asked for changes on GitHub: the lab doesn't merge until they approve, or you merge it yourself.", { watch: "changes-requested", sha });
+      return void setStatus(t.id, "pr_needs_you");
+    }
     if (risk && "error" in risk) {
       if (!watched(t).some((i) => i.meta.watch === "risky-unknown" && i.meta.sha === sha))
         note(t, `Could not check the pull request's files for risky paths (${risk.error}): the lab doesn't merge until it can.`, { watch: "risky-unknown", sha });
@@ -424,6 +430,7 @@ export function createShipper(deps: ShipDeps) {
 
   const clock = () => (deps.now ?? Date.now)();
   const limitMin = () => deps.ciWatchMin ?? 120;
+  const PENDING_CAP_MIN = 24 * 60;
   type BaseRow = { ticket_id: string; repo: string; base: string; pr_url: string; merged_at: number; merge_sha: string | null; last_error: string | null };
 
   /** The lab just merged the PR: remember the merge commit, so its CI on the base branch is watched (R1). */
@@ -507,7 +514,9 @@ export function createShipper(deps: ShipDeps) {
       lastError = message(e);
       set("last_error = ?", lastError);
     }
-    const minutes = limitMin();
+    // Checks still queued or running are alive: GitHub ends them itself (a job's time limit, 24 hours in the queue), so the limit
+    // only stops a watch with no CI or no answer from GitHub. The 24-hour cap catches a check that never reports.
+    const minutes = seen === "pending" && !lastError ? Math.max(limitMin(), PENDING_CAP_MIN) : limitMin();
     if (clock() - row.merged_at < minutes * 60_000) return;
     set("state = 'gave_up'");
     const text = !lastError && seen === "pending" ? `CI on ${row.base} didn't finish within ${minutes} minutes: the lab stopped watching.`

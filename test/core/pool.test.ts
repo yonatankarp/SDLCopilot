@@ -106,6 +106,8 @@ test("the agent's Bash: sandboxed in the build, test files read-only in a fix ru
   const calls: Options[] = [];
   const query: QueryFn = ({ options }) => (calls.push(options), (async function* () { yield result(0); })());
   const checkHome = "/data/check-home";
+  const [own, gradle] = [path.join(checkHome, "homes", "wt"), path.join(checkHome, ".gradle")]; // the ticket's own home (its worktree's folder)
+  const gradleScripts = ["init.d", "init.gradle", "init.gradle.kts", "gradle.properties"].map((f) => path.join(gradle, f));
   const lab = makeLab({ store, events, query, agentSandbox: { allowedDomains: ["registry.npmjs.org"], env: { PATH: "" }, home: "/Users/me", checkHome } });
   createTicket(store, { id: "t-1", repo, baseBranch: "main", prUrl: null, title: "t", prompt: "p", models: MODELS, status: "queued", phase: "build", branch: "agent/t-1", worktree: wt, sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
   const settled = () => new Promise<void>((resolve) => events.on("ticket", (t: Ticket) => ["done", "failed", "plan_review"].includes(t.status) && resolve()));
@@ -123,24 +125,25 @@ test("the agent's Bash: sandboxed in the build, test files read-only in a fix ru
   const mac = process.platform === "darwin"; // elsewhere a commit still asks: see commitPaths
   const commit = !mac ? [] : [gitDir, `${git}/objects`, `${git}/refs/heads/agent/t-1`, `${git}/refs/heads/agent/t-1.lock`, `${git}/logs/refs/heads/agent/t-1`, `${git}/packed-refs.lock`];
   // Gradle runs in the sandbox on the checks' caches, instead of leaving it for ~/.gradle (ticket #274: 22 asks).
-  assert.deepEqual(build.filesystem?.allowWrite, [checkHome, ...commit]);
+  // Its own home, not all of check-home: another ticket's checks read theirs.
+  assert.deepEqual(build.filesystem?.allowWrite, [own, gradle, ...commit]);
   // Never what decides what git runs or where its data is, HEAD, other branches, or existing history.
   const gitReadOnly = !mac ? [] : [`${gitDir}/HEAD`, `${gitDir}/commondir`, `${gitDir}/gitdir`, `${gitDir}/config.worktree`, `${git}/objects/info`, `${git}/objects/pack`];
-  assert.deepEqual(build.filesystem?.denyWrite, [path.join(wt, ".git"), ...gitReadOnly], "the worktree's .git file says where git runs: never writable");
+  assert.deepEqual(build.filesystem?.denyWrite, [path.join(wt, ".git"), ...gitReadOnly, ...gradleScripts], "the worktree's .git file says where git runs: never writable; nor the scripts every ticket's Gradle runs");
   assert.deepEqual(commitPaths(wt, "agent/t-1", "linux"), { writable: [], readOnly: [] }, "bubblewrap can't grant one ref");
   for (const p of build.filesystem!.allowWrite!)
     for (const never of [`${git}/config`, `${git}/hooks`, `${git}/info`, `${git}/refs/heads/main`, `${git}/refs/heads/agent/t-2`, `${git}/packed-refs`])
       assert.ok(!isWithinPath(never, p), `${never} is writable through ${p}`);
-  assert.ok(build.filesystem?.allowRead?.includes(checkHome));
+  assert.ok(build.filesystem?.allowRead?.includes(own));
   assert.equal(calls[0].env?.GRADLE_USER_HOME, path.join(checkHome, ".gradle"));
-  assert.equal(calls[0].env?.JDK_JAVA_OPTIONS, `-Duser.home=${checkHome} -Djava.io.tmpdir=${path.join(checkHome, "tmp")} -Djava.awt.headless=true`, "headless: no test windows on your screen");
+  assert.equal(calls[0].env?.JDK_JAVA_OPTIONS, `-Duser.home=${own} -Djava.io.tmpdir=${path.join(own, "tmp")} -Djava.awt.headless=true`, "headless: no test windows on your screen");
   assert.match(calls[0].env?.GRADLE_OPTS ?? "", /-Dorg\.gradle\.daemon=false .*kotlin\.compiler\.execution\.strategy=in-process/, "no daemon shared across tickets' sandboxes");
   assert.equal(calls[0].env?.PATH, process.env.PATH, "the rest of the lab's environment stays");
 
   s = settled();
   lab.enqueue("t-1", "fix", { resume: true, fix: true });
   await s;
-  assert.deepEqual(calls[1].sandbox!.filesystem?.denyWrite?.toSorted(), [...[".git", "test/math.test.js", "test/new.test.js"].map((f) => path.join(wt, f)), ...gitReadOnly].toSorted());
+  assert.deepEqual(calls[1].sandbox!.filesystem?.denyWrite?.toSorted(), [...[".git", "test/math.test.js", "test/new.test.js"].map((f) => path.join(wt, f)), ...gitReadOnly, ...gradleScripts].toSorted());
 
   s = settled();
   lab.enqueue("t-1", "plan", { phase: "plan" });

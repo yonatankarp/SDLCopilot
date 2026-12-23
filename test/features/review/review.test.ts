@@ -12,6 +12,7 @@ import { PASS, setup, msg, result, isReview, isSecurity, verdict, verdictFlag, s
 import { SECURITY_PATTERNS } from "../../../src/features/security/patterns.ts";
 import { issues } from "../../../src/features/issues/index.ts";
 import type { Gh } from "../../../src/core/git.ts";
+import { status } from "../../../src/core/statuses.ts";
 
 test("a passing build is reviewed in a new session, read-only, on the review tier; no blocking findings: done", async () => {
   const { store, runner, calls, prompts, statusIs } = setup(async function* (o) {
@@ -105,6 +106,32 @@ test("a new cycle (a follow-up after the review) follows up on the last review a
   assert.match(prompts[3], /<previous-findings>[\s\S]*Name the constant/);
   assert.match(prompts[3], /<changed-since-last-review>\n\+since c1\n<\/changed-since-last-review>/);
   assert.match(prompts[3], /<diff>\n\+whole\n<\/diff>/, "the whole change is still there, for context");
+});
+
+test("on an open PR, a run that changed no code since the last passing review isn't reviewed or pushed: it goes back to watching (fbd2)", async () => {
+  let since = "+fixed";
+  const { store, runner, prompts, statusIs } = setup(async function* (o) {
+    yield isReview(o) ? verdict([SUGGESTION]) : result(0.01);
+  }, "build", { checkCommand: "npm test", checks: [PASS], review: { maxRounds: 2, diff: () => "+whole", head: () => "c1", diffSince: () => since },
+    more: [() => ({ name: "ship", statuses: { pr_open: status("In review", "PR open", "success") }, api: {} })] });
+  let done = statusIs("done");
+  runner.enqueue("t-1", "build");
+  await done;
+  store.db.prepare("UPDATE tickets SET pr_url = 'https://github.com/o/r/pull/1' WHERE id = 't-1'").run();
+  const reviews = () => store.listItems("t-1").filter((i) => i.kind === "review").length;
+  done = statusIs("done");
+  runner.enqueue("t-1", "fix CI", { resume: true });
+  await done;
+  assert.equal(reviews(), 2, "code changed since: reviewed");
+  since = "";
+  const before = prompts.length;
+  const watching = statusIs("pr_open");
+  runner.enqueue("t-1", "fix CI", { resume: true });
+  await watching;
+  assert.equal(reviews(), 2, "no review run");
+  assert.equal(prompts.length, before + 1, "only the fix run itself");
+  assert.match(store.listItems("t-1").at(-1)!.text, /changed no code since the last review passed, so nothing was reviewed or pushed/);
+  assert.notEqual(store.getTicket("t-1")!.status, "done", "never done: done ships (commit and push)");
 });
 
 test("a build that changed nothing isn't reviewed and waits for you, on auto-approve too; a reviewer without a findings list stops the ticket for you", async () => {
