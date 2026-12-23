@@ -24,3 +24,12 @@ test("changesTest: a fix may create a new test file (the test a review says is m
   assert.equal(change("Write", "test/old.test.ts"), true, "rewriting one asks");
   assert.equal(change("Edit", "test/old.test.ts"), true, "editing one asks");
 });
+
+test("proof: a fix may add a test to an existing test file (CLAUDE.md: new tests go in the feature's test file); only changing old lines asks", () => {
+  fs.mkdirSync(path.join(root, "test"), { recursive: true });
+  fs.writeFileSync(path.join(root, "test", "add.test.ts"), "test('adds', () => assert.equal(add(2, 3), 5));\n");
+  const file_path = path.join(root, "test", "add.test.ts");
+  const old_string = "test('adds', () => assert.equal(add(2, 3), 5));";
+  assert.equal(changesTest("Edit", { file_path, old_string, new_string: "test('adds', () => assert.equal(add(2, 3), 6));" }, root, TEST_PATTERNS), true, "weakening an assertion asks");
+  assert.equal(changesTest("Edit", { file_path, old_string, new_string: `${old_string}\ntest('negatives', () => assert.equal(add(-1, 1), 0));` }, root, TEST_PATTERNS), false, "a purely additive edit keeps every old line");
+});
