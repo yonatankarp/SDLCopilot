@@ -119,9 +119,7 @@ export function checkSettings(env: NodeJS.ProcessEnv, phases: { name: string; mo
   if (!Number.isFinite(ciWatchMin) || ciWatchMin <= 0) throw new Error("MAIN_CI_WATCH_MIN must be a positive number of minutes");
   if ((env.RETRO ?? "on") !== "on" && env.RETRO !== "off") throw new Error("RETRO must be on or off");
   if (!MERGE_METHODS.includes((env.MERGE_METHOD ?? "merge") as never)) throw new Error(`MERGE_METHOD must be merge, squash or rebase, not "${env.MERGE_METHOD}"`);
-  const maxBudget = Number(env.MAX_BUDGET_USD ?? 1);
-  if (!Number.isFinite(maxBudget) || maxBudget <= 0) throw new Error(`MAX_BUDGET_USD must be a positive number of dollars, not "${env.MAX_BUDGET_USD}"`);
-  budgetSettings(env);
+  budgetSettings(env); // MAX_BUDGET_USD, MAX_BUILD_BUDGET_USD, MAX_TICKET_USD
   parsePatterns(env.SECURITY_PATTERNS);
   parseRiskyPaths(env.RISKY_PATHS);
   testPatternsOf(env);

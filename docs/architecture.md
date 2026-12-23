@@ -16,6 +16,7 @@ flowchart TD
   askGate{{"You approve a command that leaves the sandbox"}}
   checks["Checks in the sandbox"]
   review["Review with fresh context"]
+  security["Security review, when the change is security-relevant"]
   pr["Pull request"]
   ci["CI and review comments"]
   merge["Merge"]
@@ -33,8 +34,10 @@ flowchart TD
   build --> checks
   checks -->|pass| review
   checks -.->|failures, bounded fix rounds| build
-  review -->|pass| pr
+  review -->|pass| security
   review -.->|blocking findings| build
+  security -->|pass or not needed| pr
+  security -.->|blocking findings| build
   pr --> ci
   ci -->|CI passes| merge
   ci -.->|failed CI or review comments| build
@@ -63,7 +66,7 @@ Without it, "the tests pass" is the agent's word, and the commands it runs can r
 
 ### Review loop
 
-Without it, the agent that wrote the change also grades it, with every assumption it made still in its context. Once the checks pass, SDLCopilot starts a reviewer with fresh context. The reviewer sees the spec, the plan and the diff, not the build's conversation, and writes `review.md`. Each acceptance criterion and planned test gets a row, and the verdict for each row is decided in code, not left to the model's summary. Blocking findings go back to the build, for at most `MAX_REVIEW_ROUNDS` rounds. Code: [`src/features/review/`](../src/features/review/). Design notes: [step 04, review](design-notes/steps/04-review.md), [step 09, autonomy](design-notes/steps/09-autonomy.md).
+Without it, the agent that wrote the change also grades it, with every assumption it made still in its context. Once the checks pass, SDLCopilot starts a reviewer with fresh context. The reviewer sees the spec, the plan and the diff, not the build's conversation, and writes `review.md`. Each acceptance criterion and planned test gets a row, and the verdict for each row is decided in code, not left to the model's summary. Blocking findings go back to the build, for at most `MAX_REVIEW_ROUNDS` rounds. When the change is security-relevant (it matches one of `SECURITY_PATTERNS`, or the reviewer says so), a second reviewer, in its own session, reads it for security problems only. It can read code but run nothing. Its blocking findings go back to the build too, for at most `MAX_SECURITY_ROUNDS` rounds. With no verdict, nothing ships. Code: [`src/features/review/`](../src/features/review/), [`src/features/security/`](../src/features/security/). Design notes: [step 04, review](design-notes/steps/04-review.md), [step 09, autonomy](design-notes/steps/09-autonomy.md).
 
 ### PR babysitting
 

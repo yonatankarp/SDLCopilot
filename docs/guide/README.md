@@ -9,7 +9,7 @@
 - [Spec and plan gates](gates.md)
 - [Models and effort](models.md)
 - [Checks](checks.md)
-- [Review](review.md)
+- [Review and security review](review.md)
 - [Visual check](visual-check.md)
 - [Shipping](shipping.md)
 - [Instruction proposals](instruction-proposals.md)

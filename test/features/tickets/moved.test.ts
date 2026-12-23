@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import http from "node:http";
 import net from "node:net";
 import { once } from "node:events";
 import os from "node:os";
@@ -120,7 +121,7 @@ async function serve(env: Record<string, string>, query: QueryFn = (() => (async
   const { server, token } = await startServer({ env, query, gh: async () => "", runCheck: async () => ({ exitCode: 0, output: "", timedOut: false, durationMs: 0 }) }).finally(() => (console.log = log));
   const call = (method: string, url: string, body?: unknown) =>
     fetch(`http://127.0.0.1:${env.PORT}${url}`, { method, headers: { "X-SDLCopilot-Token": token!, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
-  return { server, call };
+  return { server, call, token: token! };
 }
 
 test("a ticket whose plan waits for you moves to another branch: its commits go along, and the plan is written again there", async () => {
@@ -260,6 +261,64 @@ test("after GitHub's default branch is renamed, a new ticket starts from the new
     const { id } = await res.json();
     const detail = await (await call("GET", `/api/tickets/${id}`)).json();
     assert.equal(detail.ticket.baseBranch, "trunk", "origin/HEAD still names the old main");
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});
+
+/** A lab with one ticket of a given status in a repo of its own, as a restart finds it. */
+function restingTicket(prefix: string, status: string, extra: Record<string, string> = {}) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
+  const repo = path.join(dir, "repos", "app");
+  fs.mkdirSync(repo, { recursive: true });
+  execFileSync("git", ["init", "-q"], { cwd: repo });
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "first"], { cwd: repo });
+  const env: Record<string, string> = { DATA_DIR: path.join(dir, "data"), REPO_ROOTS: path.join(dir, "repos"), PORT: "", PR_POLL_MIN: "60", ...extra };
+  fs.mkdirSync(env.DATA_DIR);
+  const store = openStore(path.join(env.DATA_DIR, "lab.db"));
+  const wt = createWorktree(repo, path.join(dir, "worktrees"), "t-1", "Ticket");
+  const model = { tier: "balanced", effort: "medium", model: "m" };
+  store.createTicket({ id: "t-1", repo, title: "Ticket", prompt: "x", models: { build: model }, status, phase: "build", ...wt, sessionId: "s-1", costUsd: 2, priorCostUsd: 0, createdAt: Date.now() } as never);
+  store.db.close();
+  return env;
+}
+
+test("proof: two follow-ups sent at once start one run, not two", async () => {
+  const env = restingTicket("sdlcopilot-twice-", "failed");
+  const prompts: string[] = [];
+  const query = ((o: { prompt: string }) => (prompts.push(o.prompt), (async function* () {})())) as unknown as QueryFn;
+  const { server, token } = await serve(env, query);
+  try {
+    // Both requests' headers first, their bodies a moment later: as two quick clicks on a slow link arrive.
+    const post = (prompt: string) => {
+      const body = JSON.stringify({ prompt });
+      const req = http.request({ host: "127.0.0.1", port: Number(env.PORT), method: "POST", path: "/api/tickets/t-1/messages", headers: { "X-SDLCopilot-Token": token, "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) } });
+      req.flushHeaders();
+      const status = new Promise<number>((resolve, reject) => req.on("response", (res) => (res.resume(), resolve(res.statusCode!))).on("error", reject));
+      return { send: () => req.end(body), status };
+    };
+    const a = post("first");
+    const b = post("second");
+    await new Promise((r) => setTimeout(r, 100));
+    a.send();
+    b.send();
+    const statuses = (await Promise.all([a.status, b.status])).sort();
+    for (let i = 0; i < 30 && prompts.length < 2; i++) await new Promise((r) => setTimeout(r, 10));
+    assert.deepEqual(statuses, [202, 409], `answers ${statuses}; runs started: ${prompts.length}`);
+    assert.equal(prompts.length, 1);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});
+
+test("proof: Continue on a ticket at its cost cap still works after a restart", async () => {
+  const env = restingTicket("sdlcopilot-cap-", "cost_cap", { MAX_TICKET_USD: "1" });
+  const { server, call } = await serve(env);
+  try {
+    const res = await call("POST", "/api/tickets/t-1/continue");
+    assert.equal(res.status, 202, await res.clone().text());
   } finally {
     server.close();
     server.closeAllConnections();

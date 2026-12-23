@@ -68,6 +68,20 @@ test("lists live sessions with their task lists; dead and SDK sessions are left 
   assert.deepEqual((await list()).sessions[0].tasks, [["New", "pending"]]);
 });
 
+test("two reads at once see the same transcript lines: neither skips what the other read", async () => {
+  const { dir, session, transcript } = config();
+  session("1.json", { pid: process.pid, sessionId: "busy-1", cwd: "/u/Projects/app", name: "Busy one", status: "busy", entrypoint: "claude-desktop" });
+  fs.writeFileSync(transcript("busy-1"), plan("a", items(["Read", "in_progress"], ["Build", "pending"])));
+  const list = claudeSessions(dir);
+  await list();
+  fs.appendFileSync(transcript("busy-1"), plan("b", { advance: true }));
+  const [a, b] = await Promise.all([list(), list()]);
+  assert.deepEqual(a.sessions[0].tasks, [["Read", "completed"], ["Build", "in_progress"]]);
+  assert.deepEqual(b.sessions[0].tasks, a.sessions[0].tasks);
+  fs.appendFileSync(transcript("busy-1"), plan("c-longer-than-the-last-line", { done: [2] }));
+  assert.deepEqual((await list()).sessions[0].tasks, [["Read", "completed"], ["Build", "completed"]], "the next read starts where the last ended");
+});
+
 test("no config folder, or no transcript: an empty list and an empty task list, not an error", async () => {
   assert.deepEqual(await claudeSessions(path.join(os.tmpdir(), "no-such-claude-dir"))(), { sessions: [], hidden: 0 });
   const { dir, session } = config();

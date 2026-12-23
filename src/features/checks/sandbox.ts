@@ -31,6 +31,8 @@ export interface SandboxPaths {
 }
 
 const MAX_OUTPUT = 64_000;
+/** How long a check has after SIGTERM (cancel, timeout) before SIGKILL. */
+const KILL_GRACE_MS = 2_000;
 // The runtime's own helpers (Linux runs vendor/seccomp/*/apply-seccomp inside the sandbox): readable even when the lab
 // is installed in your home, which the sandbox denies. Before, a PATH entry in node_modules/.bin opened it by chance.
 const RUNTIME_DIR = path.dirname(fs.realpathSync(createRequire(import.meta.url).resolve("@anthropic-ai/sandbox-runtime/package.json")));
@@ -405,13 +407,23 @@ export async function runSandboxed(
     };
     child.stdout.on("data", append);
     child.stderr.on("data", append);
+    let hard: ReturnType<typeof setTimeout> | undefined;
+    const group = (sig: NodeJS.Signals) => {
+      try {
+        process.kill(-child.pid!, sig);
+      } catch {} // already gone
+    };
+    // SIGTERM first, so what the check started can stop its own children (the visual driver its app server). Then
+    // SIGKILL, and stop reading: a grandchild that left the group (setsid) can hold the output open long after.
     const kill = () => {
-      if (!child.pid) return;
-      if (process.platform === "win32") spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
-      else
-        try {
-          process.kill(-child.pid, "SIGKILL");
-        } catch {} // already gone
+      if (!child.pid || hard) return;
+      if (process.platform === "win32") return void spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+      group("SIGTERM");
+      hard = setTimeout(() => {
+        group("SIGKILL");
+        child.stdout.destroy();
+        child.stderr.destroy();
+      }, KILL_GRACE_MS);
     };
     const timer = setTimeout(() => {
       timedOut = true;
@@ -420,6 +432,7 @@ export async function runSandboxed(
     signal.addEventListener("abort", kill, { once: true });
     const done = (exitCode: number | null, extra = "") => {
       clearTimeout(timer);
+      clearTimeout(hard);
       signal.removeEventListener("abort", kill);
       SandboxManager.cleanupAfterCommand();
       // On failure, name the sandbox's denials, so the fixing agent doesn't take a blocked download for a bug

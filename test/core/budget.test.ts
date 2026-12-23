@@ -16,4 +16,6 @@ test("a bad value names the setting", () => {
   assert.throws(() => budgetSettings({ MAX_TICKET_USD: "abc" }), /MAX_TICKET_USD.*"abc"/);
   assert.throws(() => budgetSettings({ MAX_TICKET_USD: "0" }), /MAX_TICKET_USD.*"0"/);
   assert.throws(() => budgetSettings({ MAX_BUILD_BUDGET_USD: "-1" }), /MAX_BUILD_BUDGET_USD.*"-1"/);
+  assert.throws(() => budgetSettings({ MAX_BUDGET_USD: "abc" }), /MAX_BUDGET_USD.*"abc"/);
+  assert.throws(() => budgetSettings({ MAX_BUDGET_USD: "0" }), /MAX_BUDGET_USD.*"0"/);
 });
