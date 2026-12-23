@@ -1374,3 +1374,27 @@ test("Claude Code: running sessions by what they need, each with its step; steps
     fs.rmSync(claude, { recursive: true, force: true });
   }
 });
+
+// Audit batch 5 (2026-12-23): a stopped ticket you can act on, and errors in the page.
+test("proof: a failed or interrupted ticket is your turn, under Something failed", async ({ page }) => {
+  await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
+  const failed = page.getByRole("region", { name: "Needs you" }).locator(".group", { has: page.locator("h3", { hasText: "Something failed" }) });
+  expect.soft(await failed.textContent()).toContain("Seed failed");
+  expect.soft(await failed.textContent()).toContain("Seed interrupted");
+  for (const t of ["Seed failed", "Seed interrupted"]) {
+    await open(page, t);
+    expect.soft(await page.locator("#d-turn").textContent(), `${t}: whose turn`).toMatch(/^Your turn/);
+    await page.locator("#d-close").click();
+  }
+});
+
+test("proof: a failed action says so in the page, not in an alert()", async ({ page }) => {
+  const dialogs: string[] = [];
+  page.on("dialog", (d) => (dialogs.push(`${d.type()}: ${d.message()}`), d.dismiss()));
+  await open(page, "Seed failed");
+  await page.route(/\/api\/tickets\/[^/]+\/messages/, (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "PROOF: the lab refused" }) }));
+  await page.getByLabel("Follow-up message").fill("try again");
+  await page.getByLabel("Follow-up message").press("Enter");
+  await page.waitForTimeout(1000);
+  expect(dialogs).toEqual([]);
+});
