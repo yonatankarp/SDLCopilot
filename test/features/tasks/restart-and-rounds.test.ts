@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { FAIL, PASS } from "../../lab.ts";
-import { git, scenario } from "./harness2.ts";
+import { git, scenario } from "./harness.ts";
 
 test("R10: a restart while item 2 is still queued: your message starts item 2 in a fresh session, not item 1's", async () => {
   const s = scenario(3, { parallel: 1 });

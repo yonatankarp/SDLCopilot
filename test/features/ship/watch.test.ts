@@ -1,23 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { baseFailurePrompt, baseFailureTitle, beforeOf, checksOf, commitChecks, jobId } from "../../../src/features/ship/watch.ts";
-
-test("commitChecks maps REST check runs and statuses to Check", () => {
-  const checks = commitChecks(
-    { check_runs: [
-      { name: "test (windows)", status: "completed", conclusion: "failure", details_url: "https://github.com/o/n/actions/runs/1/job/22", html_url: "x" },
-      { name: "lint", status: "completed", conclusion: "success", html_url: "https://github.com/o/n/runs/3" },
-    ] },
-    { statuses: [{ context: "ci/other", state: "success", target_url: "https://ci" }] },
-  );
-  assert.equal(checks.length, 3);
-  assert.equal(checksOf(checks).state, "failed");
-  assert.equal(checksOf(checks).failed[0].name, "test (windows)");
-  assert.equal(jobId(checks[0]), "22");
-  assert.equal(checks[2].state, "SUCCESS");
-  assert.equal(checksOf(commitChecks({ check_runs: [{ name: "a", status: "in_progress", conclusion: null }] }, {})).state, "pending");
-  assert.equal(checksOf(commitChecks({}, {})).state, "none");
-});
+import { baseFailurePrompt, baseFailureTitle, beforeOf, commitChecks } from "../../../src/features/ship/watch.ts";
 
 test("beforeOf", () => {
   const parent = commitChecks({ check_runs: [

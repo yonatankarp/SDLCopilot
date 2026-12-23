@@ -13,10 +13,10 @@ test("a README-only change matches nothing", () => {
   assert.deepEqual(securityMatches(hunk("README.md", "+Some docs"), SECURITY_PATTERNS), []);
 });
 
-test("a shell line matches pattern 2 with file and line", () => {
+test("a shell line matches the shell pattern, with file and line", () => {
   const m = securityMatches(hunk("src/x.ts", "+execSync(`git ${b}`)"), SECURITY_PATTERNS);
   assert.equal(m.length, 1);
-  assert.equal(m[0].pattern, SECURITY_PATTERNS[1].source);
+  assert.match(m[0].pattern, /child_process/, "the shell pattern, wherever it is in the list");
   assert.match(m[0].where, /^src\/x\.ts: \+execSync/);
 });
 

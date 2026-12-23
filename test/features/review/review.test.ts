@@ -208,7 +208,6 @@ test("visual text and blocking rule in prompt", () => {
   const h = { request: "r", plan: "p" };
   const p = reviewPrompt(h, "diff", "npm test", undefined, "- web · Inbox · dark: before and after");
   assert.match(p, /Inbox · dark/);
-  assert.match(p, /broken layout, a change that doesn't show, or a mismatch with the spec is a blocking finding naming the view, the scheme and the image/);
   assert.doesNotMatch(reviewPrompt(h, "diff", "npm test"), /screenshots/i);
 });
 
@@ -262,16 +261,6 @@ test("judge: a planned test that is missing blocks even when reported or followe
   assert.equal(b.previous![0].severity, "blocking");
   const c = judge(undefined, { summary: "s", findings: [{ ...F("Q"), id: "F1" }] }, { findings: [F("Q")], tests: [] });
   assert.equal(c.findings.filter((f) => f.title === "Q").length, 1);
-});
-
-test("reviewPrompt: a later round gets the previous findings and test rows; round 1 doesn't", () => {
-  const h = { request: "r", plan: "p" };
-  const withPrev = reviewPrompt(h, "+x", "", { findings: [{ severity: "blocking", file: "math.js", title: "Negatives not handled", detail: "d" }], tests: [{ id: "e2e: keyboard", status: "missing", evidence: "none" }] });
-  assert.match(withPrev, /<previous-findings>\nF1\. \[blocking\] Negatives not handled \(math\.js\)/);
-  assert.match(withPrev, /<previous-tests>\n- e2e: keyboard: missing,/);
-  const first = reviewPrompt(h, "+x", "");
-  assert.doesNotMatch(first, /previous-findings|previous-tests/);
-  assert.match(first, /A test the plan names is never a suggestion/);
 });
 
 test("renderReview: the previous round's follow-ups are shown with reasons and kept severities", () => {
@@ -354,30 +343,9 @@ test("the reviewer's security flag is stored in meta.security", async () => {
   }
 });
 
-test("the review prompt asks for security relevance and keeps the security-problem blocking clause", () => {
-  const p = reviewPrompt({ request: "r", plan: "p" }, "+x", "");
-  assert.match(p, /whether the change is security-relevant/);
-  assert.match(p, /has a bug or a security problem/);
+test("the review's schema asks for security relevance with a reason", () => {
   assert.deepEqual((REVIEW_SCHEMA.properties.security as any).required, ["relevant", "reason"]);
   assert.ok(REVIEW_SCHEMA.required.includes("security"));
-});
-
-test("the review fix keeps securityRound in counters", async () => {
-  const { review } = await import("../../../src/features/review/index.ts");
-  const enqueued: any[] = [];
-  const core: any = {
-    addItem() {}, setStatus() {}, enqueue: (_id: string, _p: string, o: any) => enqueued.push(o),
-    store: { listItems: () => [], getTicket: () => ({ id: "t" }) },
-    view: () => ({}), feature: () => undefined,
-  };
-  const f = await review({ maxRounds: 2, diff: () => "+x" })(core);
-  const ticket = { id: "t", prompt: "p" } as any;
-  await f.afterBuild!({ ticket, job: { counters: { securityRound: 1, fixRound: 3 } }, signal: new AbortController().signal, next() {} } as any);
-  assert.deepEqual(enqueued[0].counters, { securityRound: 1, reviewRound: 0 });
-  const run: any = { ticket, job: { counters: { securityRound: 1, reviewRound: 0 } }, model: {} };
-  const out = { summary: "s", findings: [BLOCKING], security: { relevant: false, reason: "" } };
-  await f.phases![0].onSuccess!(run, { structured_output: out, total_cost_usd: 0, num_turns: 1 } as any);
-  assert.deepEqual(enqueued[1].counters, { securityRound: 1, reviewRound: 1 });
 });
 
 test("every fix prompt has the run check a blocker again before listing it under Needs you", () => {

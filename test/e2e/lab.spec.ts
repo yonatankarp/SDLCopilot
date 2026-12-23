@@ -1271,6 +1271,25 @@ test("ready to merge in a repo without GitHub: Merge into the base branch asks f
   await expect(page.locator("#board .chip", { hasText: "Seed ready local" })).toBeVisible({ timeout: 20_000 }); // merged: done
 });
 
+test("an instruction proposal: Approve, Send back and Reject on Now, Send back needs feedback; the retro shows on its source's Debug tab", async ({ page }) => {
+  await open(page, "Seed proposal");
+  await expect(page.locator("#d-turn")).toContainText("Your turn: approve the instruction proposal");
+  await expect(page.locator("#now-body")).toContainText("Build test paths with path.join.");
+  const bar = page.locator("#now-bar");
+  for (const name of ["Approve", "Send back", "Reject"]) await expect(bar.getByRole("button", { name, exact: true })).toBeVisible();
+  await bar.getByRole("button", { name: "Send back" }).click();
+  expect(await bar.getByLabel("Proposal feedback").evaluate((e: HTMLTextAreaElement) => e.validationMessage), "nothing sent without feedback").toBe("Say what to change");
+  await expect(page.locator("#d-turn")).toContainText("Your turn: approve the instruction proposal");
+  await bar.getByRole("button", { name: "Reject" }).click();
+  await expect(page.locator("#d-turn")).not.toContainText("Your turn: approve the instruction proposal", { timeout: 20_000 });
+
+  await open(page, "Seed retro");
+  await page.getByRole("tab", { name: "Debug" }).click();
+  const retroCard = page.locator("#debug .card", { has: page.locator("h3", { hasText: /^Retro$/ }) });
+  await expect(retroCard).toContainText("One rule: build test paths with path.join.");
+  await expect(retroCard).toContainText("1 proposed · 2 friction signals");
+});
+
 test("a tool request is denied on Now, and the build goes on", async ({ page }) => {
   const title = unique("Deny and decline");
   const dialog = await openDialog(page, dir);
