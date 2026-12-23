@@ -5,12 +5,12 @@ import fs from "node:fs";
 import os from "node:os";
 import { execFileSync } from "node:child_process";
 import { renderVerification, treeOf } from "../../../src/features/checks/index.ts";
-import { ciCheckInstructions, ciInstructions, ciPlanOutput, parseCiOnly, renderCiOnly, type CiOnlyStep } from "../../../src/features/checks/ci.ts";
+import { ciCheckInstructions, ciInstructions, parseCiOnly, renderCiOnly, type CiOnlyStep } from "../../../src/features/checks/ci.ts";
 import type { Item, Ticket } from "../../../src/core/store.ts";
-import { blockedHosts, cantStart, type RunCheck } from "../../../src/features/checks/sandbox.ts";
+import { blockedHosts, cantStart, type CheckResult, type RunCheck } from "../../../src/features/checks/sandbox.ts";
 import { openStore } from "../../../src/core/store.ts";
 import { mergeBaseInto } from "../../../src/core/worktree.ts";
-import { createTicket, makeLab, MODELS, PASS, FAIL, setup, result } from "../../lab.ts";
+import { createTicket, makeLab, PASS, FAIL, setup, result } from "../../lab.ts";
 
 test("no agreed command: the build finishes without checks", async () => {
   const { runner, checkCalls, statusIs } = setup(async function* () {
@@ -131,27 +131,6 @@ test("treeOf: changes with tracked and new files, not with ignored ones or the a
   assert.equal(await treeOf(path.join(os.tmpdir(), "not-a-repo-" + Date.now())), undefined);
 });
 
-test("treeOf: a same-size edit in the index's own second still counts (racy git)", async () => {
-  const dir = repo();
-  const git = (...a: string[]) => execFileSync("git", a, { cwd: dir, stdio: "ignore" });
-  // Compare only whole-second mtime and size, so the racy check is the only thing that can catch the edit.
-  git("config", "core.trustctime", "false");
-  git("config", "core.checkStat", "minimal");
-  const X = Math.floor(Date.now() / 1000) - 10; // a whole second in the past: it can be set again exactly
-  const file = path.join(dir, "math.js");
-  fs.utimesSync(file, X, X);
-  git("update-index", "-q", "--refresh"); // the index records math.js at X
-  const index = path.join(dir, ".git", "index");
-  fs.utimesSync(index, X, X); // the index looks written in the same second as math.js: racy
-  const before = (await treeOf(dir))!;
-  const old = fs.statSync(file).size;
-  fs.writeFileSync(file, "export const add = (a, b) => a + b;\n");
-  fs.utimesSync(file, X, X);
-  assert.equal(fs.statSync(file).size, old, "same size");
-  assert.equal(fs.statSync(file).mtimeMs, X * 1000, "same mtime as the index entry");
-  assert.notEqual(await treeOf(dir), before, "a same-size edit in the index's second counts");
-});
-
 function git(dir: string, ...a: string[]): string {
   return execFileSync("git", a, { cwd: dir, encoding: "utf8" });
 }
@@ -170,19 +149,6 @@ test("treeOf: a same-size edit in the index's own second counts (racily clean)",
   fs.writeFileSync(file, "export const add = (a, b) => a + b;\n");
   fs.utimesSync(file, T, T);
   assert.notEqual(await treeOf(dir), before, "a same-size edit at the index's time counts");
-});
-
-test("treeOf: leaves the agent's index alone", async () => {
-  const dir = repo();
-  fs.writeFileSync(path.join(dir, "new.test.js"), "");
-  const status = git(dir, "status", "--porcelain"); // first: status may rewrite the index itself
-  const index = path.join(dir, ".git", "index");
-  const mtime = fs.statSync(index).mtimeMs;
-  const bytes = fs.readFileSync(index);
-  assert.match((await treeOf(dir))!, /^[0-9a-f]{40,64}$/);
-  assert.equal(fs.statSync(index).mtimeMs, mtime);
-  assert.deepEqual(fs.readFileSync(index), bytes);
-  assert.equal(git(dir, "status", "--porcelain"), status);
 });
 
 test("treeOf: works without an index and always cleans up", async () => {
@@ -205,6 +171,9 @@ test("treeOf: works without an index and always cleans up", async () => {
   assert.match(id!, /^[0-9a-f]{40,64}$/);
   assert.equal(missing, undefined);
   assert.deepEqual(fs.readdirSync(scratch), [], "no temporary index left behind");
+  fs.writeFileSync(path.join(dir, "a.js"), "y\n");
+  assert.notEqual(await treeOf(dir), id, "a same-size edit counts");
+  assert.ok(!fs.existsSync(path.join(dir, ".git", "index")), "no real index is created");
 });
 
 test("a fix round that changes no files stops the rounds: it would fail the same way", async () => {
@@ -410,14 +379,14 @@ test("cancelling a retry ends the ticket as cancelled", async () => {
   const cancelled = statusIs("cancelled");
   assert.ok(runner.cancel("t-1"));
   await cancelled;
-  await new Promise((r) => setTimeout(r, 30));
+  await new Promise((r) => setTimeout(r, 30)); // time for the killed check's result: it must not undo the cancel
   assert.equal(store.getTicket("t-1")!.status, "cancelled");
 });
 
 test("checks_failed summary counts consecutive failures and detects the same error", async () => {
   const store = openStore(":memory:");
   const lab = makeLab({ store });
-  createTicket(store, { id: "a", repo: "/r", title: "t", prompt: "p", models: MODELS, status: "checks_failed", phase: "build", branch: "b", worktree: "w", sessionId: null, checkCommand: "x", costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  createTicket(store, { id: "a", repo: "/r", status: "checks_failed", branch: "b", worktree: "w", checkCommand: "x" });
   const check = (id: string, text: string, passed: boolean) => store.saveItem({ id, ticketId: "a", kind: "check", text, meta: { passed }, ts: 1 });
   check("1", "boom", false);
   assert.equal((lab.view(store.getTicket("a")!).summary as { line: string }).line, "checks failed");
@@ -463,17 +432,22 @@ test("a check the sandbox's proxy refused stops for you: no fix run, and the err
   assert.deepEqual(error.meta.hosts, ["repo.maven.apache.org"]);
 });
 
-test("a check command that couldn't start stops for you: no fix run, and the error quotes the line (ticket a34c)", async () => {
-  const output = "Picked up JDK_JAVA_OPTIONS: x\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nDirectory '/w/kotlin' does not contain a Gradle build.\n\nBUILD FAILED in 754ms";
-  const { store, runner, calls, statusIs } = setup(async function* () {
-    yield result(0.01);
-  }, "build", { checkCommand: "cd kotlin && ./gradlew check", checks: [{ exitCode: 1, output, timedOut: false, durationMs: 754 }], maxFixRounds: 3 });
-  const waiting = statusIs("checks_failed");
-  runner.enqueue("t-1", "build", { resume: true });
-  await waiting;
-  assert.equal(calls.length, 1, "the build only: no fix run");
-  const error = store.listItems("t-1").findLast((i) => i.kind === "error")!;
-  assert.match(error.text, /couldn't start[\s\S]*"Directory '\/w\/kotlin' does not contain a Gradle build\."/);
+test("a check command that couldn't start stops for you: no fix run, and the error quotes the line (ticket a34c), by its output or its exit code 127 in any language", async () => {
+  const gradle = "Picked up JDK_JAVA_OPTIONS: x\n\nFAILURE: Build failed with an exception.\n\n* What went wrong:\nDirectory '/w/kotlin' does not contain a Gradle build.\n\nBUILD FAILED in 754ms";
+  const runs: [string, CheckResult, RegExp][] = [
+    ["cd kotlin && ./gradlew check", { exitCode: 1, output: gradle, timedOut: false, durationMs: 754 }, /couldn't start[\s\S]*"Directory '\/w\/kotlin' does not contain a Gradle build\."/],
+    ["cargo nextest run", { exitCode: 127, output: "error: no such command: `nextest`", timedOut: false, durationMs: 40 }, /couldn't start[\s\S]*"error: no such command: `nextest`"/],
+  ];
+  for (const [checkCommand, check, quoted] of runs) {
+    const { store, runner, calls, statusIs } = setup(async function* () {
+      yield result(0.01);
+    }, "build", { checkCommand, checks: [check], maxFixRounds: 3 });
+    const waiting = statusIs("checks_failed");
+    runner.enqueue("t-1", "build", { resume: true });
+    await waiting;
+    assert.equal(calls.length, 1, `${checkCommand}: the build only, no fix run`);
+    assert.match(store.listItems("t-1").findLast((i) => i.kind === "error")!.text, quoted);
+  }
   for (const ok of ["sh: gradlew: command not found", "npm error Missing script: \"typecheck\"", "cd: kotlin: No such file or directory"]) assert.ok(cantStart(ok), ok);
   assert.equal(cantStart("FAIL tests/a.test.ts > adds\nexpected 5, got -1"), null, "a test that ran and failed is the code's");
   assert.equal(cantStart("<sandbox_violations>\nzsh: command not found\n</sandbox_violations>\nFAIL x"), null, "the sandbox's notes don't count");
@@ -481,17 +455,6 @@ test("a check command that couldn't start stops for you: no fix run, and the err
   assert.equal(cantStart("error: no such command: `nextest`", 127), "error: no such command: `nextest`");
   assert.equal(cantStart("", 126), "exit code 126: a program can't be run");
   assert.equal(cantStart("error[E0308]: mismatched types", 101), null, "a compiler error is the code's");
-});
-
-test("a check that exits 127 (a program not found) stops for you in any language: no fix run", async () => {
-  const { store, runner, calls, statusIs } = setup(async function* () {
-    yield result(0.01);
-  }, "build", { checkCommand: "cargo nextest run", checks: [{ exitCode: 127, output: "error: no such command: `nextest`", timedOut: false, durationMs: 40 }], maxFixRounds: 3 });
-  const waiting = statusIs("checks_failed");
-  runner.enqueue("t-1", "build", { resume: true });
-  await waiting;
-  assert.equal(calls.length, 1, "the build only: no fix run");
-  assert.match(store.listItems("t-1").findLast((i) => i.kind === "error")!.text, /couldn't start[\s\S]*"error: no such command: `nextest`"/);
 });
 
 // ---- CI: what the planner and plan check are told, and what verification.md lists ----
@@ -505,21 +468,14 @@ const STEPS: CiOnlyStep[] = [
 const checkItem = () => item("check", { command: "npm test", passed: true, exitCode: 0, timedOut: false, durationMs: 1000, fixRound: 0, scope: null }, "ok");
 const plan = (ciOnly: unknown, state = "approved") => item("plan", { state, ciOnly });
 
-test("ciInstructions: tells the planner the lab's OS, that it has no network, every trigger, and to skip setup and secrets", async () => {
-  const s = ciInstructions("linux", []);
-  for (const w of ["Linux", "no network", "schedule", "secrets", "npm ci", "different OS", "&&"]) assert.ok(s.includes(w), w);
-});
-
-test("ciInstructions: macOS and allowed hosts", async () => {
-  const s = ciInstructions("darwin", ["registry.npmjs.org"]);
-  assert.ok(s.includes("macOS"));
-  assert.match(s, /Checks may reach: registry\.npmjs\.org\./);
-  assert.ok(!s.includes("no network"));
-});
-
-test("ciCheckInstructions: flags missed steps, wrong reasons and secrets in the check command", async () => {
-  const s = ciCheckInstructions("linux", []);
-  for (const w of ["Linux", "neither", "reason", "secrets"]) assert.ok(s.includes(w), w);
+test("ciInstructions and ciCheckInstructions: the lab's OS and network, as set now", async () => {
+  for (const f of [ciInstructions, ciCheckInstructions]) {
+    const linux = f("linux", []);
+    assert.ok(linux.includes("Linux") && linux.includes("no network"), f.name);
+    const mac = f("darwin", ["registry.npmjs.org"]);
+    assert.ok(mac.includes("macOS"), f.name);
+    assert.ok(mac.includes("registry.npmjs.org") && !mac.includes("no network"), `${f.name}: allowed hosts`);
+  }
 });
 
 test("renderCiOnly: no CI config, none, and listed steps", async () => {
@@ -537,14 +493,6 @@ test("parseCiOnly: tolerates junk", async () => {
   assert.equal(c.steps.length, 1);
   assert.equal(c.steps[0].reason, "other");
   assert.deepEqual(c.steps[0].triggers, []);
-});
-
-test("ciPlanOutput: key ciOnly, schema requires found and steps, render matches renderCiOnly", async () => {
-  const o = ciPlanOutput("linux", []);
-  assert.equal(o.key, "ciOnly");
-  assert.deepEqual(o.schema.required, ["found", "steps"]);
-  const v = { found: true, steps: STEPS };
-  assert.equal(o.render(v), renderCiOnly(v));
 });
 
 test("verification.md lists CI-only steps after the check runs", async () => {

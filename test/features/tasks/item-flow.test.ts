@@ -1,6 +1,5 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { writesAudit } from "../../../src/features/artifacts/index.ts";
 import { FAIL, PASS } from "../../lab.ts";
 import { git, limit, ok, scenario } from "./harness.ts";

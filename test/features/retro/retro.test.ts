@@ -14,7 +14,7 @@ import { frictionOf, redact } from "../../../src/features/retro/record.ts";
 import { shipping } from "../../../src/features/ship/index.ts";
 import { openTicket } from "../../../src/features/tickets/index.ts";
 import { baseRef } from "../../../src/features/tickets/repos.ts";
-import { createTicket, makeLab, MODELS, msg } from "../../lab.ts";
+import { createTicket, makeLab, msg } from "../../lab.ts";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { cwd, encoding: "utf8", stdio: "pipe" }).trim();
 const write = (dir: string, file: string, text: string) => {
@@ -71,7 +71,7 @@ function setup(o: { github?: boolean; claude?: string | null; enabled?: boolean;
     retro({ enabled: o.enabled ?? true, query, open: (x) => open(x), readInstructions, baseRef: (r) => baseRef(r, repos) }),
   ] });
   open = async (x) => (await openTicket({ lab, repos, worktreeRoot: wts }, x)).ticket;
-  createTicket(store, { id: "t-src", repo, title: "Fix add", prompt: "add() subtracts.", models: MODELS, status: "done", phase: "build", branch: "b", worktree: path.join(root, "gone"), sessionId: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  createTicket(store, { id: "t-src", repo, title: "Fix add", prompt: "add() subtracts.", status: "done", branch: "b", worktree: path.join(root, "gone") });
   const add = (kind: string, text: string, meta: Record<string, unknown> = {}, id = "t-src") => lab.addItem(id, { kind, text, meta });
   const ci = () => add("ship", "CI failed (windows): the agent fixes it.", { watch: "ci", sha: "abc123", run: true });
   // A retro ends with a retro or error item on its ticket, then a proposal item if it proposed something. One that

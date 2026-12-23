@@ -5,13 +5,13 @@ import { CORE_STATUSES } from "../../../src/core/statuses.ts";
 import type { Feature } from "../../../src/core/feature.ts";
 import { openStore } from "../../../src/core/store.ts";
 import { report } from "../../../src/features/report/index.ts";
-import { createTicket, MODELS } from "../../lab.ts";
+import { createTicket } from "../../lab.ts";
 
 const day = (d: number) => Date.UTC(2026, 11, d, 12);
 function setup(now = () => day(20)) {
   const store = openStore(":memory:");
   const add = (id: string, repo: string, createdAt: number, status = "done") =>
-    createTicket(store, { id, repo, baseBranch: "main", prUrl: null, title: id, prompt: "p", models: MODELS, status: status as any, phase: "build", branch: "b", worktree: "/tmp/w", sessionId: null, checkCommand: "", costUsd: 0, priorCostUsd: 0, createdAt });
+    createTicket(store, { id, repo, title: id, status: status as any, branch: "b", worktree: "/tmp/w", checkCommand: "", createdAt });
   const feature = report({ now })({ store, statuses: CORE_STATUSES } as any) as Feature;
   const get = (qs: string) => (feature.routes![0].handle as any)({ url: new URL(`http://x/api/report?${qs}`) });
   return { store, add, feature, get };

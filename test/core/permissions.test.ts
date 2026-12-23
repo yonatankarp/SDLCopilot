@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { decide, decide as core, decideWithLookup, isInside, parseRunView, safeNetworkHint } from "../../src/core/permissions.ts";
+import { decide, decideWithLookup, isInside, parseRunView, safeNetworkHint } from "../../src/core/permissions.ts";
 import type { Gh } from "../../src/core/git.ts";
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "lab-perm-")));

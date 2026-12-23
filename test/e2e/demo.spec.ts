@@ -1,44 +1,13 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { blankTicket, card, noPrivate, openDialog } from "./page.ts";
 
 // The README's demo video, from the fake agent and fake gh (test/e2e/serve.ts with E2E_DEMO=1). npm run demo.
 // It records the marks of every idle wait, so test/e2e/record-demo.ts can speed those up.
 const dir = path.join(os.tmpdir(), "sdlcopilot-demo");
 const outDir = path.join(os.tmpdir(), "sdlcopilot-demo-out");
-
-async function openDialog(page: Page) {
-  await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
-  await page.getByRole("button", { name: "New ticket" }).click();
-  const dialog = page.getByRole("dialog", { name: "New ticket" });
-  await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/api/intent-forms")),
-    page.waitForResponse((r) => r.url().includes("/api/issues?")),
-    dialog.getByLabel("Repository", { exact: true }).selectOption({ label: "demo" }),
-  ]);
-  return dialog;
-}
-
-// Nothing of the machine may show: no home folder, no token link, no user name in a path.
-async function noPrivate(page: Page) {
-  const body = page.locator("body");
-  await expect(body).not.toContainText(os.homedir());
-  await expect(body).not.toContainText("#token=");
-  await expect(body).not.toContainText(`${os.userInfo().username}/`);
-}
-
-const card = (page: Page, title: string) => page.locator("#board .row, #board .chip", { hasText: title });
-
-async function blankTicket(page: Page, dialog: Locator, title: string, intent: string) {
-  await dialog.getByRole("button", { name: "Blank" }).click();
-  await dialog.getByLabel("Title", { exact: true }).fill(title);
-  await dialog.getByLabel("Intent").fill(intent);
-  await dialog.getByLabel("Spec first").setChecked(false);
-  await dialog.getByLabel("Auto-approve").setChecked(true);
-  await dialog.getByRole("button", { name: "Create ticket" }).click();
-  await expect(dialog).toBeHidden();
-}
 
 test("demo walkthrough", async ({ page }) => {
   test.setTimeout(240_000);
@@ -53,7 +22,7 @@ test("demo walkthrough", async ({ page }) => {
   const pause = (ms: number) => page.waitForTimeout(ms);
 
   // 1. A new ticket: a repository, an intent form, a description.
-  const dialog = await openDialog(page);
+  const dialog = await openDialog(page, dir);
   await dialog.getByRole("button", { name: "Bug" }).click();
   await dialog.getByLabel("Title", { exact: true }).pressSequentially("Fix add() subtracting", { delay: 25 });
   await dialog.getByLabel("What happens").pressSequentially("add(2, 3) returns -1.", { delay: 25 });
@@ -77,8 +46,8 @@ test("demo walkthrough", async ({ page }) => {
   await pause(1500);
 
   // Two more tickets, building at the same time.
-  await blankTicket(page, await openDialog(page), "Validate add() arguments", "Throw a TypeError when an argument is not a number.");
-  await blankTicket(page, await openDialog(page), "Add a sub() helper", "Export sub(a, b) next to add().");
+  await blankTicket(await openDialog(page, dir), "Validate add() arguments", "Throw a TypeError when an argument is not a number.", { specFirst: false, autoApprove: true });
+  await blankTicket(await openDialog(page, dir), "Add a sub() helper", "Export sub(a, b) next to add().", { specFirst: false, autoApprove: true });
   await page.locator("#d-close").click();
   await expect(page.locator("#drawer")).toBeHidden();
   const running = async () => Number(await page.getByRole("group", { name: "Summary" }).locator(".viz-tile", { hasText: "Running" }).locator(".viz-tile-value").textContent());

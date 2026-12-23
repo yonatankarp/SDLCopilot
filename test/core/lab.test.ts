@@ -119,12 +119,16 @@ test("session additions: features' instructions, skills and tools reach the SDK;
   assert.deepEqual(plain.settingSources, [], "never the repo's settings");
 
   const a: FeatureFactory = () => ({ name: "a", session: () => ({ instructions: "Use tabs." }) });
-  const b: FeatureFactory = () => ({ name: "b", session: () => ({ instructions: "Say hi.", skills: ["repo:x"], plugins: [{ type: "local", path: "/p" }], tools: ["Skill", "Read"] }) });
+  const server = { type: "sdk", name: "visual" } as never;
+  const b: FeatureFactory = () => ({ name: "b", session: () => ({ instructions: "Say hi.", skills: ["repo:x"], plugins: [{ type: "local", path: "/p" }], tools: ["Skill", "Read"], mcpServers: { visual: server }, allowedTools: ["mcp__visual__capture"] }) });
   const broken: FeatureFactory = () => ({ name: "broken", session: () => { throw new Error("boom"); } });
   const added = await runOnce([a, broken, b]);
   assert.equal(added.systemPrompt, "Use tabs.\n\nSay hi.", "in feature order; a failing feature is left out, not fatal");
   assert.deepEqual(added.skills, ["repo:x"]);
   assert.deepEqual(added.plugins, [{ type: "local", path: "/p" }]);
+  assert.deepEqual(added.mcpServers, { visual: server });
+  assert.deepEqual(added.allowedTools, ["mcp__visual__capture"]);
+  assert.equal(added.strictMcpConfig, true);
   assert.ok(Array.isArray(added.tools) && (added.tools as string[]).includes("Skill") && (added.tools as string[]).filter((t) => t === "Read").length === 1);
   assert.deepEqual(added.settingSources, []);
 });

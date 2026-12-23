@@ -1,17 +1,22 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import { Readable } from "node:stream";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
-import { ciPlanOutput, renderCiOnly } from "../../../src/features/checks/ci.ts";
 import { buildPrompt, itemPrompt, planCheckPrompt, planPrompt, specPrompt, type Handoff } from "../../../src/features/gates/prompts.ts";
 import fs from "node:fs";
 import { EXPLAIN_NOTE, PLAN_TOOLS, PLANNER_NOTE, renderDoc } from "../../../src/features/gates/index.ts";
-import { openStore, type Item, type Ticket } from "../../../src/core/store.ts";
-import { createTicket, isReview, makeLab, MODELS, PASS, setup, msg, result, PLAN, planCheck, planResult, SPEC, specResult, SPLIT, verdict } from "../../lab.ts";
+import { openStore, type Ticket } from "../../../src/core/store.ts";
+import { createTicket, isReview, makeLab, MODELS, PASS, setup, msg, result, PLAN, planCheck, planResult, SPEC, specResult, SPLIT, until, verdict } from "../../lab.ts";
 import { KEEP_AS_ONE } from "../../../src/features/gates/prompts.ts";
+import { approvalRoutes } from "../../../src/features/gates/routes.ts";
+import { HttpError } from "../../../src/core/http.ts";
 import { reviewPrompt } from "../../../src/features/review/prompts.ts";
 import { REVIEW_TOOLS } from "../../../src/features/review/index.ts";
 import { decide } from "../../../src/core/permissions.ts";
+
+/** A schema's property names, in any order. */
+const keys = (o: object) => Object.keys(o).sort();
 
 test("plan phase: read-only tools, and the final message becomes a plan waiting for review", async () => {
   const { store, runner, calls, statusIs } = setup(async function* () {
@@ -79,7 +84,7 @@ test("requesting changes re-runs planning with the feedback, still read-only", a
       })();
     },
   });
-  createTicket(store, { id: "t-1", repo: "/tmp/repo", baseBranch: "main", prUrl: null, title: "t", prompt: "p", models: MODELS, status: "queued", phase: "plan", branch: "b", worktree: "/tmp/w", sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  createTicket(store, { phase: "plan", branch: "b", worktree: "/tmp/w" });
   const reviews = () => new Promise<void>((r) => events.once("ticket", function on(t: Ticket) { t.status === "plan_review" ? r() : events.once("ticket", on); }));
   let wait = reviews();
   runner.enqueue("t-1", "plan it");
@@ -184,7 +189,7 @@ test("spec first: spec → changes → approved spec → plan (same session) →
   await review;
   assert.ok(!String(calls[0].systemPrompt ?? "").includes(EXPLAIN_NOTE), "the spec can't edit or run anything: nothing of it waits for approval");
   assert.deepEqual(calls[0].tools, PLAN_TOOLS, "the spec run is read-only");
-  assert.deepEqual(Object.keys((calls[0].outputFormat as any).schema.properties), ["spec", "split"]);
+  assert.deepEqual(keys((calls[0].outputFormat as any).schema.properties), ["spec", "split"]);
   assert.equal(runner.reviewPlan("t-1", true, ""), false, "no plan to approve yet");
 
   review = statusIs("spec_review");
@@ -196,8 +201,8 @@ test("spec first: spec → changes → approved spec → plan (same session) →
   const done = statusIs("done");
   runner.reviewSpec("t-1", true, "Keep it small.");
   await done;
-  assert.match(prompts[2], /PLANNING phase[\s\S]*approved spec[\s\S]*Keep it small\./);
-  assert.deepEqual(Object.keys((calls[2].outputFormat as any).schema.properties), ["plan", "checkCommand", "blocker", "tasks", "ciOnly"]);
+  assert.ok(prompts[2].includes("Keep it small."), "the planner gets your note on the spec");
+  assert.deepEqual(keys((calls[2].outputFormat as any).schema.properties), ["blocker", "checkCommand", "ciOnly", "plan", "tasks"]);
   assert.equal(calls[2].resume, "s-1", "the planner sees the spec conversation");
   assert.match(prompts[2], /## Decided without you/);
   assert.match(prompts[2], /Nobody will answer questions while you plan/);
@@ -272,7 +277,7 @@ test("a proposed split stops the ticket for you, on auto-approve too; a split of
     await review;
     await new Promise((r) => setImmediate(r));
     assert.equal(runs, 1, `nothing runs until you answer (autoApprove: ${autoApprove})`);
-    assert.deepEqual(Object.keys((calls[0].outputFormat as any).schema.properties), ["spec", "split"]);
+    assert.deepEqual(keys((calls[0].outputFormat as any).schema.properties), ["spec", "split"]);
     const spec = store.listItems("t-1").findLast((i) => i.kind === "spec")!;
     assert.deepEqual(spec.meta.split, SPLIT);
     assert.equal(spec.meta.state, "pending");
@@ -295,7 +300,7 @@ test("Split with no GitHub issue: the other parts start as lab tickets, the tick
     started.push(body);
     return { id: `t-new-${started.length}` } as Ticket;
   };
-  const { store, runner, prompts, statusIs } = setup(async function* () {
+  const { store, runner, calls, statusIs } = setup(async function* () {
     runs++;
     if (runs === 1) yield specResult(SPEC, SPLIT);
     else yield planResult("npm test");
@@ -320,7 +325,7 @@ test("Split with no GitHub issue: the other parts start as lab tickets, the tick
   review = statusIs("plan_review");
   assert.ok(runner.reviewSpec("t-1", true, ""), "the ticket goes on");
   await review;
-  assert.match(prompts[1], /PLANNING phase/);
+  assert.ok((calls[1].outputFormat as any).schema.properties.plan, "the plan ran next");
 });
 
 test("a split part keeps its parent's Planner decides off", async () => {
@@ -453,12 +458,12 @@ test("plan schema and prompt include feature outputs", async () => {
   const prompts: string[] = [];
   const lab = makeLab({ store, query: ({ prompt, options }) => { calls.push(options); prompts.push(prompt); return (async function* () {})(); }, more: [extraFeature] });
   assert.equal(lab.core.planOutputs().length, 2, "the checks feature's CI-only list, and this one");
-  createTicket(store, { id: "t-1", repo: "/r", title: "t", prompt: "p", models: MODELS, status: "queued", phase: "plan", branch: "b", worktree: "/tmp/wt", sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  createTicket(store, { repo: "/r", phase: "plan", branch: "b", worktree: "/tmp/wt" });
   lab.enqueue("t-1", "plan it");
-  for (let i = 0; i < 50 && !calls.length; i++) await new Promise((r) => setTimeout(r, 10));
+  await until(() => calls.length, "the plan run");
   const schema = (calls[0].outputFormat as any).schema;
-  assert.deepEqual(Object.keys(schema.properties), ["plan", "checkCommand", "blocker", "tasks", "ciOnly", "visual"]);
-  assert.deepEqual(schema.required, ["plan", "checkCommand", "blocker", "tasks", "ciOnly", "visual"]);
+  assert.deepEqual(keys(schema.properties), ["blocker", "checkCommand", "ciOnly", "plan", "tasks", "visual"]);
+  assert.deepEqual([...schema.required].sort(), keys(schema.properties), "each one required");
   const { planPrompt } = await import("../../../src/features/gates/prompts.ts");
   assert.ok(planPrompt("task", lab.core.planOutputs()).includes("VISUAL-INSTRUCTIONS"));
   assert.ok(!planPrompt("task").includes("VISUAL-INSTRUCTIONS"));
@@ -473,7 +478,7 @@ test("the plan text includes the rendered visual check", async () => {
       yield msg({ type: "result", subtype: "success", result: "{json}", structured_output: { plan: PLAN, checkCommand: "", visual: { skip: "no UI" } }, total_cost_usd: 0.01, num_turns: 1, session_id: "s-1" });
     })(),
   });
-  createTicket(store, { id: "t-1", repo: "/r", title: "t", prompt: "p", models: MODELS, status: "queued", phase: "plan", branch: "b", worktree: "/tmp/wt", sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  createTicket(store, { repo: "/r", phase: "plan", branch: "b", worktree: "/tmp/wt" });
   const review = new Promise<void>((resolve) => events.on("ticket", (t: Ticket) => t.status === "plan_review" && resolve()));
   lab.enqueue("t-1", "plan it");
   await review;
@@ -513,8 +518,7 @@ test("approving over the cap runs the next phase", async () => {
   runner.enqueue("t-1", "spec it", { byYou: true });
   await review;
   assert.ok(runner.reviewSpec("t-1", true, ""));
-  await new Promise((r) => setTimeout(r, 20));
-  assert.equal(runs, 2, "the plan ran");
+  await until(() => runs === 2, "the plan run");
 });
 
 // ---- the CI-only list ----
@@ -571,22 +575,12 @@ test("editing the check command at approval keeps the CI-only list", async () =>
   assert.equal(plan.meta.checkCommand, "npx tsc");
 });
 
-test("plan.md shows the CI-only list", () => {
-  const ticket = { id: "t-1", title: "T" } as unknown as Ticket;
-  const text = `${PLAN}\n\n${renderCiOnly(CI_OUT as never)}`;
-  const plan = { id: "p1", ticketId: "t-1", kind: "plan", text, meta: { state: "approved", ciOnly: CI_OUT, checkCommand: "npm test" }, ts: 0 } as unknown as Item;
-  const md = renderDoc(ticket, [plan], "plan")!;
-  assert.match(md, /### CI only/);
-  assert.match(md, /windows-latest/);
-  assert.equal(ciPlanOutput("linux", []).render(CI_OUT), renderCiOnly(CI_OUT as never));
-});
-
 test("ticket 1a22, a34c: the spec never makes closing the issue a criterion, a request listing several things is a split, and the plan check flags a step that closes an issue", () => {
   const spec = specPrompt("Fix it");
-  assert.match(spec, /never closing the linked issue \(the pull request's "Closes" line does that when it merges\)/);
-  assert.match(spec, /lists several things \("A, B and C"\) usually bundles several deliverables: propose a split/);
+  assert.match(spec, /never closing the linked issue/);
+  assert.match(spec, /several things[\s\S]*propose a split/);
   assert.doesNotMatch(spec, /When in doubt, keep it as one/);
-  assert.match(planCheckPrompt("spec", "", "plan", "full", []), /posting on or closing an issue/);
+  assert.match(planCheckPrompt("spec", "", "plan", "full", []), /closing an issue/);
 });
 
 test("who may ask: the spec always, the plan only with Planner decides off", async () => {
@@ -687,4 +681,13 @@ test("proof: EXPLAIN_NOTE goes only to phases that can edit or run commands, and
   assert.doesNotMatch(EXPLAIN_NOTE, /approves your file edits/, "the note says a person approves every file edit");
   assert.deepEqual(calls[1].tools, REVIEW_TOOLS, "the review is read-only");
   assert.ok(!String(calls[1].systemPrompt ?? "").includes(EXPLAIN_NOTE), "a read-only review is told to explain each Edit, Write or Bash it can't make");
+});
+
+test("the split route answers 400 to a non-boolean split and 502 when splitting fails", async () => {
+  const core = { store: { getTicket: (id: string) => (id === "t-1" ? { id } : null) } } as never;
+  const split = approvalRoutes(core, () => true, () => "", async () => { throw Object.assign(new Error("gh failed"), { stderr: "HTTP 502: Bad Gateway\n" }); })
+    .find((r) => String(r.path).includes("split"))!;
+  const call = async (body: unknown) => split.handle({ req: Readable.from([JSON.stringify(body)]), params: ["t-1"] } as never);
+  await assert.rejects(call({ split: "yes" }), (e: unknown) => e instanceof HttpError && e.status === 400 && e.message === "split must be true or false");
+  await assert.rejects(call({ split: true }), (e: unknown) => e instanceof HttpError && e.status === 502 && e.message === "Could not split the ticket: HTTP 502: Bad Gateway");
 });

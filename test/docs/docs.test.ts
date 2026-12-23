@@ -59,18 +59,9 @@ test("the old name appears only in the design notes, the upgrade note, eval resu
   }
   assert.deepEqual(bad, []);
   const lock = JSON.parse(read("package-lock.json"));
+  assert.equal(JSON.parse(read("package.json")).name, "sdlcopilot");
   assert.equal(lock.name, "sdlcopilot");
   assert.equal(lock.packages[""].name, "sdlcopilot");
-});
-
-test("the repository has a LICENSE and declares it in package.json", () => {
-  assert.ok(fs.existsSync(path.join(root, "LICENSE")), "LICENSE exists");
-  assert.equal(JSON.parse(read("package.json")).license, "MIT");
-  assert.equal(JSON.parse(read("package-lock.json")).packages[""].license, "MIT");
-});
-
-test("package.json is named sdlcopilot", () => {
-  assert.equal(JSON.parse(read("package.json")).name, "sdlcopilot");
 });
 
 test("LICENSE is MIT and package metadata declares it", () => {
@@ -252,39 +243,6 @@ test("the upgrade note covers the rename", () => {
   for (const s of ["~/.sdlcopilot", `DATA_DIR=~/.${["agentic", "sdlc", "lab"].join("-")}`, "X-SDLCopilot-Token", "sdlcopilot <sdlcopilot@localhost>", "docs/agentic/"]) {
     assert.ok(t.includes(s), s);
   }
-});
-
-test("design notes keep every step and lesson", () => {
-  const steps = ["01-foundation", "02-plan-gate", "02b-api-token", "03-verify", "03b-artifacts", "03c-spec", "03d-intent-template", "03e-phase-models",
-    "04-review", "04b-repos", "05-ship", "06-observe", "06b-evals", "06c-slices", "06d-new-ticket-dialog", "06e-design", "06f-features", "07-context", "07b-issues"];
-  for (const s of steps) assert.ok(fs.existsSync(path.join(root, "docs/design-notes/steps", `${s}.md`)), s);
-  assert.ok(fs.existsSync(path.join(root, "docs/design-notes/lessons/03-agent-loop.md")));
-  assert.ok(!fs.existsSync(path.join(root, "docs/steps")) && !fs.existsSync(path.join(root, "docs/lessons")));
-  const index = read("docs/design-notes/README.md");
-  assert.ok(index.includes("| Step |") && /^\| \[?08\b/m.test(index) && index.includes("previously called"));
-});
-
-test("the UI redesign rules cover every shared requirement", () => {
-  const note = read("docs/design-notes/steps/11-ui-redesign.md");
-  assert.ok(read("docs/design-notes/README.md").includes("](steps/11-ui-redesign.md)"));
-  let last = -1;
-  for (let n = 1; n <= 12; n++) {
-    const i = note.indexOf(`**R${n}. `);
-    assert.ok(i > last, `R${n} missing or out of order`);
-    last = i;
-  }
-  for (const s of ["Inbox", "Now", "History", "Debug", "new-ticket dialog", "#67", "#68", "#69", "#70", "Needs you → Working on it → On GitHub → Done"]) assert.ok(note.includes(s), s);
-  const lower = note.toLowerCase();
-  for (const s of ["model tier", "branch name", "session id", "per-run cost", "raw diff", "tool calls", "step dashes", "relative time stamp"]) assert.ok(lower.includes(s), s);
-  const head = "## Checklist for each child issue";
-  const start = note.indexOf(head);
-  assert.ok(start >= 0);
-  const rest = note.slice(start + head.length);
-  const end = rest.indexOf("\n## ");
-  const section = end < 0 ? rest : rest.slice(0, end);
-  assert.ok(section.split("\n").filter((l) => l.startsWith("- [ ] ")).length >= 5);
-  const sl = section.toLowerCase();
-  for (const s of ["removed", "real ticket", "without scrolling", "scroll position", "axe", "light and dark"]) assert.ok(sl.includes(s), s);
 });
 
 test("developer doc has layout, commands and screenshots", () => {

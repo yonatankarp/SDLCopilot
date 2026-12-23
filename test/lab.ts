@@ -1,9 +1,15 @@
+import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import type { FeatureFactory } from "../src/core/feature.ts";
 import { ticketModels } from "../src/core/models.ts";
 import { createLab, type LabDeps, type QueryFn } from "../src/core/runner.ts";
 import { openStore, type Item, type Phase, type Status, type Store, type Ticket } from "../src/core/store.ts";
+import { createWorktree } from "../src/core/worktree.ts";
 import { artifacts } from "../src/features/artifacts/index.ts";
+import { artifactDir, recordArtifacts } from "../src/features/artifacts/artifacts.ts";
 import { checks, type CheckSettings } from "../src/features/checks/index.ts";
 import type { CheckResult, RunCheck } from "../src/features/checks/sandbox.ts";
 import { debug } from "../src/features/debug/index.ts";
@@ -76,9 +82,58 @@ export const MODELS = ticketModels(undefined, makeLab({ store: openStore(":memor
 /** A ticket as the tests write it: the core's fields, plus the features' columns (checks', ship's). */
 export type TestTicket = Ticket & { checkCommand?: string | null; baseBranch?: string | null; prUrl?: string | null };
 
-export function createTicket(store: Store, { checkCommand = null, baseBranch = null, prUrl = null, statusSince: _, ...t }: Omit<TestTicket, "statusSince"> & { statusSince?: number }): void {
+/** A queued build ticket t-1 in /tmp/repo, with what a test sets on top. */
+export const testTicket = (over: Partial<TestTicket> = {}): TestTicket => ({
+  statusSince: 0, id: "t-1", repo: "/tmp/repo", baseBranch: "main", prUrl: null, title: "t", prompt: "p", models: MODELS, status: "queued", phase: "build",
+  branch: "agent/t-1", worktree: "/tmp/wt-t-1", sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0, ...over,
+});
+
+/** Saves testTicket(over): fields a test leaves out get its defaults. */
+export function createTicket(store: Store, over: Partial<TestTicket> = {}): void {
+  const { checkCommand = null, baseBranch = null, prUrl = null, statusSince: _, ...t } = testTicket(over);
   store.createTicket(t);
   store.db.prepare("UPDATE tickets SET check_command = ?, base_branch = ?, pr_url = ? WHERE id = ?").run(checkCommand, baseBranch, prUrl, t.id);
+}
+
+/** An empty git repo, with origin set to `origin` when given. */
+export function gitRepo(origin: string | null = null): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-repo-"));
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  if (origin) execFileSync("git", ["config", "remote.origin.url", origin], { cwd: dir });
+  return dir;
+}
+
+/** A GitHub issue as the GraphQL backlog query returns it: labelled "agent: ready", by a member. */
+export const issueNode = (n: number, o: Record<string, unknown> = {}) => ({
+  number: n, title: `Issue ${n}`, body: `Body ${n}`, createdAt: `2026-01-${String(n).padStart(2, "0")}T00:00:00Z`, updatedAt: "2026-01-30T00:00:00Z",
+  author: { login: "ana" }, authorAssociation: "MEMBER", labels: { nodes: [{ name: "agent: ready" }] }, blockedBy: { nodes: [] }, ...o,
+});
+
+const gitIn = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+
+/** A repo with one commit, a done ticket's worktree on it, and the audit trail recorder the server uses. */
+export function artifactsFixture() {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "lab-art-")));
+  const repo = path.join(root, "repo");
+  fs.mkdirSync(repo);
+  gitIn(repo, "init", "-q", "-b", "main");
+  fs.writeFileSync(path.join(repo, "math.js"), "export const add = (a, b) => a - b;\n");
+  gitIn(repo, "add", "-A");
+  gitIn(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "init");
+  const { branch, worktree } = createWorktree(repo, path.join(root, "wts"), "t-mxir07j1-650a", "Fix add");
+  const store = openStore(":memory:");
+  const ticket = testTicket({
+    id: "t-mxir07j1-650a", repo, title: "Fix add", prompt: "add() is wrong.\nFix it, keep it small.", status: "done",
+    branch, worktree, sessionId: "s", checkCommand: "node --test", createdAt: Date.UTC(2026, 11, 11, 9, 30),
+  });
+  createTicket(store, ticket);
+  // Every feature's files of the trail, as the server records them.
+  const sections = makeLab({ store, review: { maxRounds: 1, diff: () => "" } }).core.sections();
+  const record = (id: string, milestone: string) => recordArtifacts(store, id, milestone, sections);
+  let n = 0;
+  const add = (kind: Item["kind"], text: string, meta: Record<string, unknown>) =>
+    store.saveItem({ id: `i${++n}`, ticketId: ticket.id, kind, text, meta, ts: ticket.createdAt + n * 1000 });
+  return { root, repo, worktree, store, ticket, add, record, dir: path.join(worktree, artifactDir(ticket)) };
 }
 
 
@@ -116,11 +171,7 @@ export function setup(
   const recorded: string[] = [];
   const record = (_s: unknown, _id: string, milestone: string) => void recorded.push(milestone);
   const runner = makeLab({ store, events, query, runCheck: runCheck ?? fakeCheck, maxFixRounds, record, review, security, maxBuildBudgetUsd, maxTicketUsd, start, more, mergeBase });
-  const ticket: TestTicket = { statusSince: 0,
-    id: "t-1", repo: "/tmp/repo", baseBranch: "main", prUrl: null, title: "t", prompt: "p", models: MODELS, status: "queued", phase, branch: "agent/t-1",
-    worktree, sessionId: null, checkCommand, costUsd, priorCostUsd: 0, createdAt: 0, autoApprove, plannerAsks,
-  };
-  createTicket(store, ticket);
+  createTicket(store, { phase, worktree, checkCommand, costUsd, autoApprove, plannerAsks });
   const deltas: unknown[] = [];
   events.on("delta", (d) => deltas.push(d));
   const statusIs = (s: Status) =>
@@ -179,3 +230,21 @@ export const verdictFlag = (findings: unknown[], relevant: boolean, reason: stri
 
 /** An env's PATH whatever its case: on Windows process.env's entries spell it Path. */
 export const envPath = (env: object): string | undefined => Object.entries(env).find(([k]) => k.toUpperCase() === "PATH")?.[1];
+
+/** p, or a failure after ms: a wait for an event that never comes fails the test instead of hanging the run. */
+export function within<T>(p: Promise<T>, what: string, ms = 10_000): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`no ${what} within ${ms} ms`)), ms); });
+  return Promise.race([p, late]).finally(() => clearTimeout(timer));
+}
+
+/** Polls until check() is truthy, failing after ms: for a state no event announces (a file, a row, a page). */
+export async function until<T>(check: () => T | Promise<T>, what: string, ms = 10_000): Promise<T> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const v = await check();
+    if (v) return v;
+    if (Date.now() > end) throw new Error(`no ${what} within ${ms} ms`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}

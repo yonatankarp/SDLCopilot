@@ -1,16 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { openStore } from "../../../src/core/store.ts";
 import { formSections } from "../../../src/features/issues/github.ts";
 import { issues } from "../../../src/features/issues/index.ts";
 import { prefillFrom, unfence, type PrefillForm } from "../../../src/features/issues/prefill.ts";
 import { parseForm } from "../../../src/features/tickets/intent.ts";
-import { makeLab } from "../../lab.ts";
+import { gitRepo, makeLab } from "../../lab.ts";
 
 const bug = parseForm("bug", fs.readFileSync("templates/intent/bug.yml", "utf8"));
 const feature = parseForm("feature", fs.readFileSync("templates/intent/feature.yml", "utf8"));
@@ -19,25 +17,13 @@ const bodyWith = (logs: string) =>
   `### What happens\n\nadd(2, 3) returns -1.\n\n### What should happen\n\nadd(2, 3) returns 5.\n\n### Steps to reproduce\n\n_No response_\n\n### Error output\n\n${logs}\n\n### How often\n\nAlways\n\n### Constraints\n\n\`\`\`\nKeep the signature.\n\`\`\``;
 const BUG_BODY = bodyWith("```text\nTypeError: x is undefined\n```");
 
-test("unfence: GitHub's ```text fence comes off", () => {
-  assert.equal(unfence("```text\nTypeError: x is undefined\n```"), "TypeError: x is undefined");
-  assert.equal(unfence("```\na\n\nb\n```"), "a\n\nb");
-  assert.equal(unfence("\n```text\nx\n```\n"), "x");
-});
-
-test("unfence: backticks inside stay", () => {
-  assert.equal(unfence("```shell\necho ```hi```\n```"), "echo ```hi```");
-  assert.equal(unfence("````\n```js\na()\n```\n````"), "```js\na()\n```");
-});
-
-test("unfence: anything but one whole block is left as is", () => {
-  for (const s of ["plain text", "see below\n```\nx\n```", "```text\nno close", "```\na\n```\nb\n```", "```\na\n```\n\n```\nb\n```", "````\nx\n```", "```"]) {
-    assert.equal(unfence(s), s);
-  }
-});
-
-test("unfence: an empty block is empty", () => {
-  assert.equal(unfence("```text\n```"), "");
+test("unfence: one whole fenced block comes off, backticks inside stay, anything else is left as is", () => {
+  const cases: [string, string][] = [
+    ["```text\nTypeError: x is undefined\n```", "TypeError: x is undefined"], ["```\na\n\nb\n```", "a\n\nb"], ["\n```text\nx\n```\n", "x"],
+    ["```shell\necho ```hi```\n```", "echo ```hi```"], ["````\n```js\na()\n```\n````", "```js\na()\n```"], ["```text\n```", ""],
+    ...["plain text", "see below\n```\nx\n```", "```text\nno close", "```\na\n```\nb\n```", "```\na\n```\n\n```\nb\n```", "````\nx\n```", "```"].map((s): [string, string] => [s, s]),
+  ];
+  for (const [input, out] of cases) assert.equal(unfence(input), out, JSON.stringify(input));
 });
 
 test("prefillFrom: a Bug-form issue fills the Bug form, Error output without GitHub's fence", () => {
@@ -83,10 +69,8 @@ test("prefillFrom: no sections, or no form with every label, is no prefill", () 
 });
 
 test("route: an issue form's issue comes back as the matched form's answers; a plain issue as the request", async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "issues-prefill-"));
+  const dir = gitRepo("https://github.com/octo/demo.git");
   try {
-    execFileSync("git", ["init", "-q"], { cwd: dir });
-    execFileSync("git", ["config", "remote.origin.url", "https://github.com/octo/demo.git"], { cwd: dir });
     let body = BUG_BODY;
     const gh = async () => JSON.stringify({ number: 5, title: "Fix", url: "u", body, author: { login: "ana" }, labels: [], comments: [] });
     const lab = makeLab({

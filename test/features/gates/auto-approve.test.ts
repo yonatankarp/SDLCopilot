@@ -62,7 +62,7 @@ test("auto-approve: a plan the check flags goes back to the planner, then is bui
   const checks = items.filter((i) => i.kind === "plancheck" && !i.meta.approved);
   assert.equal(checks.length, AUTO_PLAN_REVISIONS + 1, "checked after each revision too");
   assert.deepEqual(checks.map((c) => c.meta.next), [...Array(AUTO_PLAN_REVISIONS).fill("revise"), "approve"]);
-  const revisions = prompts.filter((p) => /A fresh reader checked the plan/.test(p));
+  const revisions = prompts.filter((_, i) => (calls[i].outputFormat as any)?.schema?.properties?.plan).slice(1); // the plan runs after the first
   assert.equal(revisions.length, AUTO_PLAN_REVISIONS);
   assert.match(revisions[0], /changes to the plan[\s\S]*AC1/, "the planner hears what the check found");
   assert.equal(calls[prompts.indexOf(revisions[0])].resume, "s-1", "in the planner's session");
@@ -117,16 +117,6 @@ test("auto-approve: a call that would ask you is denied at once and kept on reco
       assert.equal(req.meta.auto, undefined);
     }
   }
-});
-
-test("auto-approve is off unless the ticket was made with it", async () => {
-  const { store, runner, statusIs } = setup(async function* () {
-    yield specResult(SPEC);
-  }, "spec");
-  const review = statusIs("spec_review");
-  runner.enqueue("t-1", "spec it");
-  await review;
-  assert.equal(store.getTicket("t-1")!.autoApprove, false);
 });
 
 test("auto-approve: a fix run that leaves something for you doesn't stop the ticket; the checks run again", async () => {

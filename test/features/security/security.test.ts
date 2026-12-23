@@ -6,7 +6,7 @@ import path from "node:path";
 import { SECURITY_TOOLS } from "../../../src/features/security/index.ts";
 import { SECURITY_PATTERNS } from "../../../src/features/security/patterns.ts";
 import { renderSecurityReviews } from "../../../src/features/security/index.ts";
-import { PASS, setup, result, isReview, isSecurity, verdict, verdictFlag, secVerdict, SEC_BLOCKING, SUGGESTION } from "../../lab.ts";
+import { PASS, setup, result, isReview, isSecurity, verdict, verdictFlag, secVerdict, SEC_BLOCKING } from "../../lab.ts";
 
 const SHELL = "diff --git a/src/x.ts b/src/x.ts\n+++ b/src/x.ts\n+execSync(`git ${b}`)";
 const DOCS = "diff --git a/README.md b/README.md\n+++ b/README.md\n+Some docs";

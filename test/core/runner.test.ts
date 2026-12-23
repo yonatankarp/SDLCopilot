@@ -2,10 +2,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openStore, type Ticket } from "../../src/core/store.ts";
 import { status } from "../../src/core/statuses.ts";
-import { createTicket, envPath, FAIL, makeLab, MODELS, setup, msg, result, SPEC, specResult } from "../lab.ts";
+import { createTicket, envPath, until, FAIL, makeLab, MODELS, setup, msg, result, SPEC, specResult } from "../lab.ts";
 import { agentEnv, leftForYou } from "../../src/core/runner.ts";
 import { ticketModels } from "../../src/core/models.ts";
 
+const TOOLS_SEEN = ["Read", "Glob", "Grep", "Edit", "Write", "Bash"];
 test("Bash waits for approval, then the run completes and is stored", async () => {
   let bashDecision: unknown;
   const { store, runner, calls, deltas, statusIs, nextRequest } = setup(async function* (options) {
@@ -26,7 +27,7 @@ test("Bash waits for approval, then the run completes and is stored", async () =
   assert.deepEqual(calls[0].settingSources, []);
   assert.deepEqual(calls[0].settings, { attribution: { commit: "", pr: "" } }, "no attribution in commits or PRs");
   assert.equal(calls[0].permissionMode, "default");
-  assert.ok(!calls[0].tools || (Array.isArray(calls[0].tools) && !calls[0].tools.includes("WebFetch")));
+  assert.deepEqual(calls[0].tools, TOOLS_SEEN, "the build's own tools: never the SDK default of every tool (WebFetch, WebSearch)");
   assert.equal(calls[0].allowedTools, undefined, "nothing may skip canUseTool");
   assert.equal(calls[0].strictMcpConfig, true, "no MCP servers from the account or settings");
   assert.deepEqual(calls[0].mcpServers, {});
@@ -104,11 +105,11 @@ test("mark done closes a ticket waiting for your decision as done; a running tic
     yield result(0);
   });
   runner.enqueue("t-1", "p");
-  await rest();
+  await until(() => store.getTicket("t-1")!.status === "running", "running");
   assert.equal(runner.markDone("t-1"), false);
   assert.equal(store.getTicket("t-1")!.status, "running");
   release();
-  await rest();
+  await until(() => store.getTicket("t-1")!.status === "done", "done");
   store.updateTicket("t-1", { status: "needs_decision" });
   assert.equal(runner.markDone("t-1"), true);
   assert.equal(store.getTicket("t-1")!.status, "no_change"); // not "done": with the ship feature that is "Ready to merge"
@@ -187,14 +188,14 @@ test("view adds the owning feature's summary", () => {
     store,
     more: [() => ({ name: "x", statuses: { x_wait: status("Needs you", "X", "attention") }, summary: (t) => ({ line: `for ${t.id}`, action: "Go" }) })],
   });
-  createTicket(store, { id: "a", repo: "/r", title: "t", prompt: "p", models: MODELS, status: "x_wait", phase: "build", branch: "b", worktree: "w", sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  createTicket(store, { id: "a", repo: "/r", status: "x_wait", branch: "b", worktree: "w" });
   assert.deepEqual(lab.view(store.getTicket("a")!).summary, { line: "for a", action: "Go" });
 });
 
 test("view uses coreSummary for core statuses", () => {
   const store = openStore(":memory:");
   const lab = makeLab({ store });
-  createTicket(store, { id: "a", repo: "/r", title: "t", prompt: "p", models: MODELS, status: "needs_input", phase: "build", branch: "b", worktree: "w", sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  createTicket(store, { id: "a", repo: "/r", status: "needs_input", branch: "b", worktree: "w" });
   assert.equal((lab.view(store.getTicket("a")!).summary as { action: string }).action, "Answer");
   store.updateTicket("a", { status: "running" });
   assert.deepEqual(lab.view(store.getTicket("a")!).summary, { phase: "Building" });
@@ -231,58 +232,41 @@ test("leftForYou: a fix run's \"Needs you\" section with something in it", () =>
   assert.equal(leftForYou("I fixed finding 1 and left 2 to 7: they need you."), false, "prose isn't the section: the prompt asks for it");
 });
 
-test("session mcpServers and allowedTools reach query options", async () => {
-  const store = openStore(":memory:");
-  const calls: any[] = [];
-  const server = { type: "sdk", name: "visual" } as never;
-  const lab = makeLab({
-    store,
-    query: ({ options }) => { calls.push(options); return (async function* () { yield result(0.01); })(); },
-    more: [() => ({ name: "x", session: () => ({ mcpServers: { visual: server }, allowedTools: ["mcp__visual__capture"] }) })],
-  });
-  createTicket(store, { id: "t-1", repo: "/r", title: "t", prompt: "p", models: MODELS, status: "queued", phase: "build", branch: "b", worktree: "/tmp/wt", sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
-  lab.enqueue("t-1", "p");
-  for (let i = 0; i < 50 && !calls.length; i++) await new Promise((r) => setTimeout(r, 10));
-  assert.deepEqual(calls[0].mcpServers, { visual: server });
-  assert.deepEqual(calls[0].allowedTools, ["mcp__visual__capture"]);
-  assert.equal(calls[0].strictMcpConfig, true);
-});
-
 test("function schema resolved per run", async () => {
-  const store = openStore(":memory:");
-  const calls: any[] = [];
   let n = 0;
-  const lab = makeLab({
-    store,
-    query: ({ options }) => { calls.push(options); return (async function* () { yield result(0.01); })(); },
+  const { runner, calls, store, events } = setup(async function* () { yield result(0.01); }, "xp" as never, {
     more: [() => ({ name: "x", phases: [{ name: "xp", order: 5, tools: [], model: { tier: "fast", effort: "low" }, schema: () => ({ type: "object", n: ++n }) }] })],
   });
-  createTicket(store, { id: "t-1", repo: "/r", title: "t", prompt: "p", models: MODELS, status: "queued", phase: "xp", branch: "b", worktree: "/tmp/wt", sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
-  lab.enqueue("t-1", "p");
-  for (let i = 0; i < 50 && !calls.length; i++) await new Promise((r) => setTimeout(r, 10));
-  assert.deepEqual((calls[0].outputFormat as any).schema, { type: "object", n: 1 });
+  const settled = () => new Promise<void>((resolve) => events.on("ticket", (t: Ticket) => t.id === "t-1" && t.status !== "running" && t.status !== "queued" && resolve()));
+  for (const run of [1, 2]) {
+    const s = settled();
+    runner.enqueue("t-1", "p");
+    await s;
+    assert.equal(calls.length, run, store.getTicket("t-1")!.status);
+  }
+  assert.deepEqual(calls.map((c) => (c.outputFormat as any).schema.n), [1, 2], "each run asks for the schema again (live settings)");
 });
 
 // The cost cap and the build budget.
-const rest = () => new Promise((r) => setTimeout(r, 30));
+const statusOf = (s: { store: ReturnType<typeof openStore> }, status: string, id = "t-1") => until(() => s.store.getTicket(id)!.status === status, `${id} ${status}`);
 const overBudget = () =>
   msg({ type: "result", subtype: "error_max_budget_usd", errors: ["Reached maximum budget"], total_cost_usd: 1.5, num_turns: 2, session_id: "s-1" });
 
 test("build runs use the build budget, other phases the run budget", async () => {
   const build = setup(async function* () { yield result(0.01); }, "build", { maxBuildBudgetUsd: 3 });
   build.runner.enqueue("t-1", "p");
-  await rest();
+  await until(() => build.calls.length, "the build run");
   assert.equal(build.calls[0].maxBudgetUsd, 3);
   const spec = setup(async function* () { yield result(0.01); }, "spec", { maxBuildBudgetUsd: 3 });
   spec.runner.enqueue("t-1", "p", { phase: "spec" });
-  await rest();
+  await until(() => spec.calls.length, "the spec run");
   assert.equal(spec.calls[0].maxBudgetUsd, 0.1);
 });
 
 test("no cap: the full budget and no cost_cap", async () => {
   const s = setup(async function* () { yield result(0.01); }, "build", { costUsd: 50, maxBuildBudgetUsd: 3 });
   s.runner.enqueue("t-1", "p");
-  await rest();
+  await statusOf(s, "done");
   assert.equal(s.calls[0].maxBudgetUsd, 3);
   assert.equal(s.store.getTicket("t-1")!.status, "done");
   assert.equal(s.runner.view(s.store.getTicket("t-1")!).capUsd, null);
@@ -291,7 +275,7 @@ test("no cap: the full budget and no cost_cap", async () => {
 test("a run under the cap gets what's left", async () => {
   const s = setup(async function* () { yield result(0.01); }, "build", { costUsd: 8.5, maxBuildBudgetUsd: 3, maxTicketUsd: 10 });
   s.runner.enqueue("t-1", "p");
-  await rest();
+  await statusOf(s, "done");
   assert.equal(s.calls[0].maxBudgetUsd, 1.5);
   assert.equal(s.runner.view(s.store.getTicket("t-1")!).capUsd, 10);
 });
@@ -299,7 +283,7 @@ test("a run under the cap gets what's left", async () => {
 test("hitting the cut-down budget stops at the cap, not failed", async () => {
   const s = setup(async function* () { yield overBudget(); throw new Error("Reached maximum budget"); }, "build", { maxBuildBudgetUsd: 3, maxTicketUsd: 1, costUsd: 0 });
   s.runner.enqueue("t-1", "p");
-  await rest();
+  await statusOf(s, "cost_cap");
   const t = s.store.getTicket("t-1")!;
   assert.equal(t.status, "cost_cap");
   const items = s.store.listItems("t-1");
@@ -311,14 +295,15 @@ test("hitting the cut-down budget stops at the cap, not failed", async () => {
 test("the full budget running out still fails", async () => {
   const s = setup(async function* () { yield overBudget(); throw new Error("Reached maximum budget"); });
   s.runner.enqueue("t-1", "p");
-  await rest();
+  await statusOf(s, "failed");
   assert.equal(s.store.getTicket("t-1")!.status, "failed");
 });
 
 test("a lab-started run over the cap is held", async () => {
   const s = setup(async function* () { yield result(0.01); }, "build", { costUsd: 10.2, maxTicketUsd: 10 });
   s.runner.enqueue("t-1", "p", { label: "review, round 1" });
-  await rest();
+  await statusOf(s, "cost_cap");
+  await until(() => s.recorded.includes("cost cap"), "the cost cap recorded");
   assert.equal(s.calls.length, 0);
   const t = s.store.getTicket("t-1")!;
   assert.equal(t.status, "cost_cap");
@@ -331,9 +316,9 @@ test("a lab-started run over the cap is held", async () => {
 test("continueHeld runs it once with the full budget", async () => {
   const s = setup(async function* () { yield result(0.01); }, "build", { costUsd: 10.2, maxTicketUsd: 10, maxBuildBudgetUsd: 3 });
   s.runner.enqueue("t-1", "p", { label: "build" });
-  await rest();
+  await statusOf(s, "cost_cap");
   assert.equal(s.runner.continueHeld("t-1"), true);
-  await rest();
+  await statusOf(s, "done");
   assert.equal(s.calls.length, 1);
   assert.equal(s.calls[0].maxBudgetUsd, 3);
   assert.equal(s.runner.continueHeld("t-1"), false, "once");
@@ -342,21 +327,21 @@ test("continueHeld runs it once with the full budget", async () => {
 test("after a restart, Continue runs the held run the cap card saved", async () => {
   const s = setup(async function* () { yield result(0.01); }, "build", { costUsd: 10.2, maxTicketUsd: 10 });
   s.runner.enqueue("t-1", "the held prompt", { label: "review, round 1" });
-  await rest();
+  await statusOf(s, "cost_cap");
   const prompts: string[] = [];
   const restarted = makeLab({ store: s.store, maxTicketUsd: 10, query: ({ prompt }) => (prompts.push(prompt), (async function* () { yield result(0.01); })()) });
   assert.equal(restarted.view(s.store.getTicket("t-1")!).held, "review, round 1", "the Continue button is back");
   assert.equal(restarted.continueHeld("t-1"), true);
-  await rest();
+  await until(() => prompts.length, "the held run");
   assert.deepEqual(prompts, ["the held prompt"]);
 });
 
 test("a reply drops the held run", async () => {
   const s = setup(async function* () { yield result(0.01); }, "build", { costUsd: 10.2, maxTicketUsd: 10, maxBuildBudgetUsd: 3 });
   s.runner.enqueue("t-1", "p", { label: "review, round 1" });
-  await rest();
+  await statusOf(s, "cost_cap");
   s.runner.enqueue("t-1", "skip the review", { resume: true, byYou: true });
-  await rest();
+  await statusOf(s, "done");
   assert.equal(s.calls.length, 1);
   assert.equal(s.calls[0].maxBudgetUsd, 3);
   assert.equal(s.runner.view(s.store.getTicket("t-1")!).held, null);
@@ -365,7 +350,7 @@ test("a reply drops the held run", async () => {
 test("cancel at the cap", async () => {
   const s = setup(async function* () { yield result(0.01); }, "build", { costUsd: 10.2, maxTicketUsd: 10 });
   s.runner.enqueue("t-1", "p");
-  await rest();
+  await statusOf(s, "cost_cap");
   assert.ok(s.runner.cancel("t-1"));
   const t = s.store.getTicket("t-1")!;
   assert.equal(t.status, "cancelled");
@@ -384,7 +369,7 @@ test("a ticket at the cap doesn't hold a slot", async () => {
   createTicket(store, { ...base, id: "b", branch: "b", costUsd: 0 } as Ticket);
   lab.enqueue("a", "A");
   lab.enqueue("b", "B");
-  await rest();
+  await until(() => store.getTicket("b")!.status === "done" && store.getTicket("a")!.status === "cost_cap", "b done while a is held");
   assert.deepEqual(calls, ["B"]);
   assert.equal(store.getTicket("a")!.status, "cost_cap");
 });
@@ -392,7 +377,7 @@ test("a ticket at the cap doesn't hold a slot", async () => {
 test("after a byYou run, a lab follow-up is held again", async () => {
   const s = setup(async function* () { yield result(0.01); }, "build", { costUsd: 10.2, maxTicketUsd: 10, checkCommand: "npm test", checks: [FAIL] });
   s.runner.enqueue("t-1", "p", { byYou: true });
-  await rest();
+  await statusOf(s, "cost_cap");
   assert.equal(s.calls.length, 1, "the fix run is held");
   assert.equal(s.store.getTicket("t-1")!.status, "cost_cap");
   assert.ok(s.runner.view(s.store.getTicket("t-1")!).held);
@@ -401,7 +386,7 @@ test("after a byYou run, a lab follow-up is held again", async () => {
 test("checks still run while the review is held", async () => {
   const s = setup(async function* () { yield result(0.01); }, "build", { costUsd: 10.2, maxTicketUsd: 10, checkCommand: "npm test", review: { maxRounds: 1, diff: () => "diff --git a b" } });
   s.runner.enqueue("t-1", "p", { byYou: true });
-  await rest();
+  await statusOf(s, "cost_cap");
   assert.equal(s.checkCalls.length, 1);
   assert.equal(s.calls.length, 1, "no review query");
   assert.equal(s.store.getTicket("t-1")!.status, "cost_cap");
@@ -424,7 +409,7 @@ test("the plan's weekly window: the last run's 7-day rate_limit_event; other win
 
 // Settings read while the lab runs (the Settings screen changes them).
 const mk = (store: ReturnType<typeof openStore>, id: string, models = MODELS) =>
-  createTicket(store, { id, repo: "/r", title: "t", prompt: "p", models, status: "queued", phase: "build", branch: id, worktree: `/tmp/wt-${id}`, sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  createTicket(store, { id, repo: "/r", models, branch: id, worktree: `/tmp/wt-${id}` });
 
 test("maxTurns and budgets are read per run", async () => {
   const store = openStore(":memory:");
@@ -433,10 +418,10 @@ test("maxTurns and budgets are read per run", async () => {
   const lab = makeLab({ store, over: { get maxTurns() { return n; } }, query: ({ options }) => { turns.push(options.maxTurns); return (async function* () { yield result(0.01); })(); } });
   mk(store, "t-1");
   lab.enqueue("t-1", "p");
-  await rest();
+  await until(() => turns.length === 1 && store.getTicket("t-1")!.status === "done", "run 1");
   n = 9;
   lab.enqueue("t-1", "p");
-  await rest();
+  await until(() => turns.length === 2, "run 2");
   assert.deepEqual(turns, [5, 9]);
 });
 
@@ -449,15 +434,16 @@ test("a phase's own turn limit caps MAX_TURNS, never raises it; each run gets an
     query: ({ options }) => { calls.push(options); return (async function* () { yield result(0.01); })(); },
     more: [() => ({ name: "x", phases: [{ name: "xp", order: 5, tools: [], maxTurns: 10, model: { tier: "strong", effort: "low" } }] })],
   });
-  createTicket(store, { id: "t-1", repo: "/r", title: "t", prompt: "p", models: ticketModels(undefined, lab.core.models), status: "queued", phase: "xp", branch: "b", worktree: "/tmp/wt", sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  createTicket(store, { repo: "/r", models: ticketModels(undefined, lab.core.models), phase: "xp", branch: "b", worktree: "/tmp/wt" });
   mk(store, "t-2", ticketModels(undefined, lab.core.models));
+  const settled = (k: number) => until(() => calls.length === k && !["queued", "running"].includes(store.getTicket(k < 3 ? "t-1" : "t-2")!.status), `run ${k}`);
   lab.enqueue("t-1", "p");
-  await rest();
+  await settled(1);
   n = 4;
   lab.enqueue("t-1", "p");
-  await rest();
+  await settled(2);
   lab.enqueue("t-2", "p"); // the build: no limit of its own
-  await rest();
+  await settled(3);
   assert.deepEqual(calls.map((c) => c.maxTurns), [10, 4, 4]);
   const { strong, balanced } = lab.core.models.tiers;
   assert.notEqual(strong, balanced);
@@ -480,20 +466,20 @@ test("lowering maxParallel stops no running ticket and starts none until under t
     },
   });
   for (const id of ["t-1", "t-2", "t-3", "t-4"]) { mk(store, id); lab.enqueue(id, "p"); }
-  await rest();
-  assert.equal(started, 3);
+  await until(() => started === 3, "3 started");
   limit = 1;
   lab.settingsChanged();
-  await rest();
   assert.equal(started, 3, "none started, none aborted");
+  // Each release finishes one run; the next start, if any, comes as that run ends.
+  const finished = (k: number) => until(() => ["t-1", "t-2", "t-3", "t-4"].filter((id) => store.getTicket(id)!.status === "done").length === k, `${k} done`);
   release.shift()!(); // 2 still running: under the old limit, over the new
-  await rest();
+  await finished(1);
   assert.equal(started, 3);
   release.shift()!();
-  await rest();
+  await finished(2);
   assert.equal(started, 3, "1 still running");
   release.shift()!();
-  await rest();
+  await until(() => started === 4, "the 4th started");
   assert.equal(started, 4, "the 4th starts once none runs");
   assert.equal(aborted, 0);
   release.forEach((r) => r());
@@ -510,7 +496,7 @@ test("models follow the env for new tickets only", async () => {
     query: ({ options }) => { seen[current] = { model: options.model, effort: options.effort }; return (async function* () { yield result(0.01); })(); },
   });
   const newTicket = (id: string, requested?: unknown) => mk(store, id, ticketModels(requested, lab.core.models));
-  const run = async (id: string) => { current = id; lab.enqueue(id, "p"); await rest(); };
+  const run = async (id: string) => { current = id; lab.enqueue(id, "p"); await until(() => seen[id] && store.getTicket(id)!.status === "done", `${id} run`); };
 
   // Created before the change, with build on strong:high (AC13).
   newTicket("old", { build: { tier: "strong", effort: "high" } });

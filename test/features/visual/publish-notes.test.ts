@@ -7,7 +7,7 @@ import path from "node:path";
 import { openStore, type Ticket } from "../../../src/core/store.ts";
 import type { RunCapture } from "../../../src/features/visual/capture.ts";
 import { visual } from "../../../src/features/visual/index.ts";
-import { createTicket, makeLab, MODELS } from "../../lab.ts";
+import { createTicket, makeLab } from "../../lab.ts";
 
 test("a round where every surface was skipped shows its notes in the PR section, not older images", async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-visual-"));
@@ -24,7 +24,7 @@ test("a round where every surface was skipped shows its notes in the PR section,
   };
   const store = openStore(":memory:");
   const lab = makeLab({ store, more: [visual({ runCapture, platform: "linux", baseOf: () => "abc123def456", changedFiles: () => ["src/ui/a.tsx"], dataDir })] });
-  createTicket(store, { id: "t-1", repo, baseBranch: "main", prUrl: null, title: "t", prompt: "p", models: MODELS, status: "queued", phase: "build", branch: "agent/t-1", worktree: repo, sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0, statusSince: 0 });
+  createTicket(store, { repo, worktree: repo });
   lab.core.addItem("t-1", { kind: "plan", text: "plan", meta: { visual: { skip: "", uiPatterns: ["src/ui/**"], surfaces: [{ kind: "android", start: "gradle", ready: "app", device: "Pixel", size: "", schemes: ["light"], schemeEnv: { light: [], dark: [] }, views: [{ name: "Main", target: "main", steps: [] }] }] } } });
   lab.core.milestone("t-1", "plan approved");
   const round = () => lab.core.continueAfter("checks", { ticket: store.getTicket("t-1") as Ticket, job: { ticketId: "t-1", prompt: "", counters: {} }, signal: new AbortController().signal });
