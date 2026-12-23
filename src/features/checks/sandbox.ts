@@ -1,5 +1,6 @@
 import { PRODUCT_NAME } from "../../core/product.ts";
 import { execFileSync, spawn } from "node:child_process";
+import { createRequire } from "node:module";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -30,6 +31,9 @@ export interface SandboxPaths {
 }
 
 const MAX_OUTPUT = 64_000;
+// The runtime's own helpers (Linux runs vendor/seccomp/*/apply-seccomp inside the sandbox): readable even when the lab
+// is installed in your home, which the sandbox denies. Before, a PATH entry in node_modules/.bin opened it by chance.
+const RUNTIME_DIR = path.dirname(fs.realpathSync(createRequire(import.meta.url).resolve("@anthropic-ai/sandbox-runtime/package.json")));
 // Only these reach the check. Everything else (API keys, tokens in your shell env) stays out.
 // SDKMAN_*: where toolchains live (Gradle finds a project's JDK there). ANDROID_*: the Android SDK, for Android
 // Gradle builds. The last lines: what Windows programs need.
@@ -54,7 +58,7 @@ export function sandboxPolicy(p: SandboxPaths): Partial<SandboxRuntimeConfig> {
   return {
     filesystem: {
       denyRead: p.denied,
-      allowRead: [p.worktree, p.checkHome, p.gitDir, ...p.readable, ...(p.writable ?? []), ...tmpInDenied],
+      allowRead: [p.worktree, p.checkHome, p.gitDir, RUNTIME_DIR, ...p.readable, ...(p.writable ?? []), ...tmpInDenied],
       allowWrite: [p.worktree, p.checkHome, ...(p.writable ?? []), ...p.tmp],
       denyWrite: [p.gitDir, ...(p.readOnly ?? [])], // even if the repo sits in a temp folder: whoever writes .git chooses what git runs
     },
