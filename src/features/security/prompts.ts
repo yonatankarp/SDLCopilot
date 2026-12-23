@@ -1,4 +1,6 @@
+import { FIX_CONTRACT } from "../checks/prompts.ts";
 import { decisionsBlock } from "../../core/markdown.ts";
+import { FOLLOW_UP_RULES, followUp, numbered, type FollowedUp, type FollowUp } from "../review/prompts.ts";
 /** What the reviewer judges against: the approved spec (or the request when there was none) and the plan. */
 export interface Handoff {
   spec?: string;
@@ -8,52 +10,11 @@ export interface Handoff {
   /** The linked GitHub issue as it is now (issues' issueNow), quoted; "" or absent without one. */
   issue?: string;
 }
-type Severity = "blocking" | "suggestion";
-export interface FollowUp {
-  title: string;
-  status: "fixed" | "still open" | "no longer applies";
-  severity: Severity;
-  reason: string;
-}
-export interface FollowedUp {
-  title: string;
-  status: "fixed" | "still open" | "no longer applies" | "not followed up";
-  was: Severity;
-  severity: Severity;
-  reason: string;
-  /** The reviewer asked for another severity without a reason: the old one was kept. */
-  kept: boolean;
-}
-/** Previous findings and what the reviewer said about each (the general review's rules): what carries on, and what is shown. */
-function followUp(prev: SecurityFinding[], ups: FollowUp[] | undefined): { carried: SecurityFinding[]; previous: FollowedUp[] } {
-  const carried: SecurityFinding[] = [];
-  const previous: FollowedUp[] = [];
-  const seen = new Set<string>();
-  for (const p of prev) {
-    if (seen.has(p.title)) continue;
-    seen.add(p.title);
-    const u = (ups ?? []).find((x) => x.title === p.title);
-    const reason = u?.reason ?? "";
-    const rec = (status: FollowedUp["status"], severity: Severity, why: string, kept = false) =>
-      previous.push({ title: p.title, status, was: p.severity, severity, reason: why, kept });
-    if (u?.status === "fixed") rec("fixed", p.severity, reason);
-    else if (u?.status === "no longer applies" && reason.trim()) rec("no longer applies", p.severity, reason);
-    else if (u?.status === "still open") {
-      const change = u.severity !== p.severity;
-      const ok = change && reason.trim() !== "";
-      const severity = ok ? u.severity : p.severity;
-      rec("still open", severity, reason, change && !ok);
-      carried.push({ ...p, severity });
-    } else {
-      rec("not followed up", p.severity, "");
-      carried.push({ ...p });
-    }
-  }
-  return { carried, previous };
-}
 import type { PatternMatch } from "./patterns.ts";
 
 export interface SecurityFinding {
+  /** F1, F2, ...: kept from round to round (review's numbered). */
+  id?: string;
   severity: "blocking" | "suggestion";
   file: string;
   line: number;
@@ -86,6 +47,7 @@ export const SECURITY_SCHEMA = {
       items: {
         type: "object",
         properties: {
+          id: { type: "string", description: "Empty for a new finding; for a problem the previous round reported, its id (F1, F2, ...)" },
           severity: { type: "string", enum: ["blocking", "suggestion"] },
           file: { type: "string", description: "Path in the repository" },
           line: { type: "integer", description: "Line number in the file; 0 if no single line" },
@@ -93,22 +55,22 @@ export const SECURITY_SCHEMA = {
           exploit: { type: "string", description: "Who or what input triggers it, the path to the weak code, and the impact; empty if you can't say how it is exploited" },
           fix: { type: "string", description: "What would fix it" },
         },
-        required: ["severity", "file", "line", "title", "exploit", "fix"],
+        required: ["id", "severity", "file", "line", "title", "exploit", "fix"],
         additionalProperties: false,
       },
     },
     followUps: {
       type: "array",
-      description: "One per finding of the previous round, title copied exactly; empty in round 1",
+      description: "One per finding of the previous round, by its id (F1, F2, ...); empty in round 1",
       items: {
         type: "object",
         properties: {
-          title: { type: "string" },
+          id: { type: "string" },
           status: { type: "string", enum: ["fixed", "still open", "no longer applies"] },
           severity: { type: "string", enum: ["blocking", "suggestion"] },
           reason: { type: "string", description: "Why it no longer applies, or why its severity changed; empty otherwise" },
         },
-        required: ["title", "status", "severity", "reason"],
+        required: ["id", "status", "severity", "reason"],
         additionalProperties: false,
       },
     },
@@ -122,10 +84,10 @@ export function securityPrompt(h: Handoff, diff: string, trigger: Trigger, prev?
   const why = [...trigger.matches.map((m) => `- matched \`${m.pattern}\` at ${m.where}`), ...(trigger.flag ? [`- the general reviewer flagged it: ${trigger.flag}`] : [])];
   const previous = prev
     ? `
-This is a later round. The previous round's security reviewer, in a session you don't have, reported the findings below. For each one, add a followUp with its title copied exactly: fixed, still open, or no longer applies (say why). A finding that is still open keeps its severity: change it only with a reason. Don't report a previous finding again as a new one: new findings are for problems not listed here.
+This is a later round. The previous round's security reviewer, in a session you don't have, reported the findings below. ${FOLLOW_UP_RULES}
 
 <previous-findings>
-${prev.findings.length ? prev.findings.map((f, i) => `${i + 1}. [${f.severity}] ${f.title} (${f.file}:${f.line})\n   Exploit: ${f.exploit}`).join("\n") : "None"}
+${prev.findings.length ? numbered(prev.findings).map((f) => `${f.id}. [${f.severity}] ${f.title} (${f.file}:${f.line})\n   Exploit: ${f.exploit}`).join("\n") : "None"}
 </previous-findings>
 `
     : "";
@@ -162,10 +124,10 @@ export function validate(f: SecurityFinding, exists: (file: string) => boolean):
 }
 
 export function judgeSecurity(out: SecurityOutput, exists: (file: string) => boolean, prev?: SecurityFinding[]): SecurityOutput {
-  const { carried, previous } = followUp(prev ?? [], out.followUps);
-  const carriedBack = carried;
-  const fresh = out.findings.filter((f) => !carriedBack.some((c) => c.title === f.title)).map((f) => validate(f, exists));
-  return { summary: out.summary, findings: [...fresh, ...carriedBack], previous };
+  const before = numbered(prev ?? []);
+  const { carried, previous } = followUp(before, out.followUps);
+  const fresh = out.findings.filter((f) => !f.id || !carried.some((c) => c.id === f.id)).map((f) => validate(f, exists));
+  return { summary: out.summary, findings: numbered([...fresh, ...carried], before), previous };
 }
 
 /** The blocking findings, sent back to the build's session. */
@@ -177,7 +139,7 @@ ${list}
 
 Fix them, then summarize what you changed. If you believe a finding is wrong, don't change code for it: say which and why in your summary.
 
-You can't ask the person during this run. Fix every one you can. A new test goes in a new test file: creating one never asks. Changing an existing test asks the person first, so do it only if the test itself is wrong. A choice the spec and plan leave open: decide, and say so in your summary. Only if something truly needs the person (a decision the spec contradicts, access, a secret), end your summary with a \`## Needs you\` section listing each: the lab then stops for them instead of starting the checks and review again. Check each item again in this run before you list it (run the command, read the file): a blocker an earlier round reported may be fixed by now, and one you didn't check is left out.`;
+${FIX_CONTRACT}`;
 }
 
 export function renderSecurity(r: SecurityOutput, trigger: Trigger): string {

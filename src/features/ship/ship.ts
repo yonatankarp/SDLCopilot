@@ -305,14 +305,14 @@ export function createShipper(deps: ShipDeps) {
     // Over the cap the run is held, so it never ran: it counts toward no limit (no `run` mark).
     if (core.capReached(t.id)) {
       note(t, text, watch);
-      return void core.enqueue(t.id, prompt, { resume: true, label });
+      return void core.enqueue(t.id, prompt, { resume: true, fix: true, label });
     }
     if (!runsLeft(t)) {
       note(t, `${text} ${waitsForYou()}`, watch);
       return void setStatus(t.id, "pr_needs_you");
     }
     note(t, text, { ...watch, run: true });
-    core.enqueue(t.id, prompt, { resume: true, label });
+    core.enqueue(t.id, prompt, { resume: true, fix: true, label });
   }
 
   /**

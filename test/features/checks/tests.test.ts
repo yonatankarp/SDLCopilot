@@ -32,4 +32,10 @@ test("proof: a fix may add a test to an existing test file (CLAUDE.md: new tests
   const old_string = "test('adds', () => assert.equal(add(2, 3), 5));";
   assert.equal(changesTest("Edit", { file_path, old_string, new_string: "test('adds', () => assert.equal(add(2, 3), 6));" }, root, TEST_PATTERNS), true, "weakening an assertion asks");
   assert.equal(changesTest("Edit", { file_path, old_string, new_string: `${old_string}\ntest('negatives', () => assert.equal(add(-1, 1), 0));` }, root, TEST_PATTERNS), false, "a purely additive edit keeps every old line");
+  assert.equal(changesTest("Edit", { file_path, old_string, new_string: "" }, root, TEST_PATTERNS), true, "deleting a test asks");
+  assert.equal(changesTest("Write", { file_path, content: "test('negatives', () => assert.equal(add(-1, 1), 0));\n" }, root, TEST_PATTERNS), true, "a Write that drops the old test asks");
+  assert.equal(changesTest("Write", { file_path, content: `${old_string}\ntest('negatives', () => {});\n` }, root, TEST_PATTERNS), false, "a Write that keeps the old content and adds after it doesn't");
+  fs.writeFileSync(file_path, "describe('add', () => {\n  test('a', () => {\n    assert.equal(add(2, 3), 5);\n  });\n});\n");
+  assert.equal(changesTest("Edit", { file_path, old_string: "    assert.equal(add(2, 3), 5);\n  });\n});", new_string: "    return;\n    assert.equal(add(2, 3), 5);\n  });\n});" }, root, TEST_PATTERNS), true, "a line slipped in before an old assertion asks");
+  assert.equal(changesTest("Edit", { file_path, old_string: "  });\n});\n", new_string: "  });\n\n  test('b', () => assert.ok(add));\n});\n" }, root, TEST_PATTERNS), false, "a new test before the closing brackets doesn't");
 });

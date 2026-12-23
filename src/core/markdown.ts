@@ -14,7 +14,7 @@ export function fenced(text: string): string {
   return `${fence}\n${text.replace(/\n$/, "")}\n${fence}`;
 }
 
-/** For the code and security reviews: decisions you made in messages after the spec win over it, or every round reports the same findings again (ticket 7629). */
+/** For the build, item runs and the code and security reviews: decisions you made in messages after the spec win over it, or every round reports the same findings again (ticket 7629). */
 export function decisionsBlock(decisions: string[] | undefined): string {
   if (!decisions?.length) return "";
   return `

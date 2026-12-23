@@ -1,3 +1,4 @@
+import { FIX_CONTRACT } from "../checks/prompts.ts";
 import { decisionsBlock } from "../../core/markdown.ts";
 /** What the reviewer judges against: the approved spec (or the request when there was none) and the plan. */
 export interface Handoff {
@@ -14,6 +15,8 @@ export interface Handoff {
 
 /** The reviewer's findings. Blocking ones go back to the build; suggestions are only written down. */
 export interface Finding {
+  /** F1, F2, ...: kept from round to round, so a reworded finding is still the same one. numbered sets it. */
+  id?: string;
   severity: "blocking" | "suggestion";
   file: string;
   title: string;
@@ -22,12 +25,13 @@ export interface Finding {
   row?: string;
 }
 export interface FollowUp {
-  title: string;
+  id: string;
   status: "fixed" | "still open" | "no longer applies";
   severity: "blocking" | "suggestion";
   reason: string;
 }
 export interface FollowedUp {
+  id: string;
   title: string;
   status: "fixed" | "still open" | "no longer applies" | "not followed up";
   was: Finding["severity"];
@@ -86,12 +90,13 @@ export const REVIEW_SCHEMA = {
       items: {
         type: "object",
         properties: {
+          id: { type: "string", description: "Empty for a new finding; for a problem the previous round reported, its id (F1, F2, ...)" },
           severity: { type: "string", enum: ["blocking", "suggestion"] },
           file: { type: "string", description: "Path in the repository, or an empty string if it's about the change as a whole" },
           title: { type: "string", description: "One line" },
           detail: { type: "string", description: "What is wrong, why it matters, and what would fix it" },
         },
-        required: ["severity", "file", "title", "detail"],
+        required: ["id", "severity", "file", "title", "detail"],
         additionalProperties: false,
       },
     },
@@ -108,16 +113,16 @@ export const REVIEW_SCHEMA = {
     },
     followUps: {
       type: "array",
-      description: "One per finding of the previous round, title copied exactly; empty in round 1",
+      description: "One per finding of the previous round, by its id (F1, F2, ...); empty in round 1",
       items: {
         type: "object",
         properties: {
-          title: { type: "string" },
+          id: { type: "string" },
           status: { type: "string", enum: ["fixed", "still open", "no longer applies"] },
           severity: { type: "string", enum: ["blocking", "suggestion"] },
           reason: { type: "string", description: "Why it no longer applies, or why its severity changed; empty otherwise" },
         },
-        required: ["title", "status", "severity", "reason"],
+        required: ["id", "status", "severity", "reason"],
         additionalProperties: false,
       },
     },
@@ -149,19 +154,36 @@ export function rowFindings(spec: string | undefined, r: ReviewOutput, prevTests
   return out;
 }
 
-/** Previous findings and what the reviewer said about each: what carries into this round, and what is shown. */
-export function followUp(prev: Finding[], ups: FollowUp[] | undefined, rows: Row[]): { carried: Finding[]; previous: FollowedUp[] } {
-  const carried: Finding[] = [];
+/**
+ * Findings with ids: one that has an earlier finding's id keeps it (the same problem, maybe reworded); any other gets
+ * the next free F number. Findings stored before ids existed are numbered in order, as the prompt then showed them.
+ */
+export function numbered<F extends { id?: string }>(findings: F[], earlier: { id?: string }[] = []): (F & { id: string })[] {
+  const known = new Set(earlier.map((e) => e.id));
+  let n = Math.max(0, ...[...known, ...findings.map((f) => f.id)].map((id) => Number(/^F(\d+)$/.exec(id ?? "")?.[1] ?? 0)));
+  const used = new Set<string>();
+  return findings.map((f) => {
+    const id = f.id && (known.has(f.id) || !earlier.length) && !used.has(f.id) ? f.id : `F${++n}`;
+    used.add(id);
+    return { ...f, id };
+  });
+}
+
+/** A finding as the review and the security review keep it: what followUp needs. */
+type Followed = { id?: string; severity: Finding["severity"]; title: string; file: string; row?: string };
+
+/** Previous findings and what the reviewer said about each, matched by id: what carries into this round, and what is shown. */
+export function followUp<F extends Followed>(prev: F[], ups: FollowUp[] | undefined, rows: Row[] = []): { carried: (F & { id: string })[]; previous: FollowedUp[] } {
+  const carried: (F & { id: string })[] = [];
   const previous: FollowedUp[] = [];
   const seen = new Set<string>();
-  for (const p of prev) {
-    if (seen.has(p.title)) continue;
-    seen.add(p.title);
-    // The prompt lists a finding as "title (file)", and reviewers copy the suffix too.
-    const u = (ups ?? []).find((x) => x.title === p.title || (p.file !== "" && x.title === `${p.title} (${p.file})`));
+  for (const p of numbered(prev)) {
+    if (seen.has(p.id)) continue;
+    seen.add(p.id);
+    const u = (ups ?? []).find((x) => x.id === p.id);
     const reason = u?.reason ?? "";
     const rec = (status: FollowedUp["status"], severity: Finding["severity"], why: string, kept = false) =>
-      previous.push({ title: p.title, status, was: p.severity, severity, reason: why, kept });
+      previous.push({ id: p.id, title: p.title, status, was: p.severity, severity, reason: why, kept });
     if (u?.status === "fixed") rec("fixed", p.severity, reason);
     else if (u?.status === "no longer applies" && reason.trim()) rec("no longer applies", p.severity, reason);
     else if (u?.status === "still open") {
@@ -182,15 +204,16 @@ export function followUp(prev: Finding[], ups: FollowUp[] | undefined, rows: Row
 /** No progress: every blocking finding was already blocking in the review before, and the fix in between fixed none of those. */
 export function stuck(blocking: Finding[], previous: FollowedUp[]): boolean {
   const before = previous.filter((p) => p.was === "blocking");
-  return blocking.length > 0 && before.length > 0 && !before.some((p) => p.status === "fixed" || p.status === "no longer applies") && blocking.every((f) => before.some((p) => p.title === f.title));
+  return blocking.length > 0 && before.length > 0 && !before.some((p) => p.status === "fixed" || p.status === "no longer applies") && blocking.every((f) => before.some((p) => p.id === f.id));
 }
 
 /** The reviewer's output with the rules applied: rows, follow-ups and severities that carry from round to round. */
 export function judge(spec: string | undefined, out: ReviewOutput, prev?: Previous): ReviewOutput {
   const criteria = out.criteria ?? [];
   const tests = out.tests ?? [];
-  const { carried, previous } = followUp(prev?.findings ?? [], out.followUps, [...criteria, ...tests]);
-  const findings: Finding[] = [...out.findings.filter((f) => !carried.some((c) => c.title === f.title)).map((f) => ({ ...f })), ...carried];
+  const before = numbered(prev?.findings ?? []);
+  const { carried, previous } = followUp(before, out.followUps, [...criteria, ...tests]);
+  let findings: Finding[] = [...out.findings.filter((f) => !f.id || !carried.some((c) => c.id === f.id)).map((f) => ({ ...f })), ...carried];
   for (const f of rowFindings(spec, { summary: out.summary, findings: [], criteria, tests }, prev?.tests)) {
     const same = findings.find((g) => g.title === f.title);
     if (same) {
@@ -198,8 +221,9 @@ export function judge(spec: string | undefined, out: ReviewOutput, prev?: Previo
       same.row ??= f.row;
     } else findings.push(f);
   }
+  findings = numbered(findings, before);
   for (const p of previous)
-    if (p.status === "still open" || p.status === "not followed up") p.severity = findings.find((f) => f.title === p.title)?.severity ?? p.severity;
+    if (p.status === "still open" || p.status === "not followed up") p.severity = findings.find((f) => f.id === p.id)?.severity ?? p.severity;
   return { summary: out.summary, criteria, tests, findings, previous, security: out.security };
 }
 /**
@@ -239,15 +263,18 @@ ${diff}
 </diff>`;
 }
 
+/** How a later round follows up on the previous one's findings: the review's and the security review's prompts. */
+export const FOLLOW_UP_RULES = `For each one, add a followUp with its id (F1, F2, ...): fixed, still open, or no longer applies (say why). A finding that is still open keeps its severity: change it only with a reason. Don't report a previous finding again as a new one: new findings are for problems not listed here, with an empty id. If you do report a listed problem as a finding, in any words, give it that finding's id.`;
+
 function previousBlock(prev: Previous): string {
   const list = prev.findings.length
-    ? prev.findings.map((f, i) => `${i + 1}. [${f.severity}] ${f.title}${f.file ? ` (${f.file})` : ""}\n   ${f.detail}`).join("\n")
+    ? numbered(prev.findings).map((f) => `${f.id}. [${f.severity}] ${f.title}${f.file ? ` (${f.file})` : ""}\n   ${f.detail}`).join("\n")
     : "None";
   const tests = prev.tests.length
     ? `\nGive each of these planned tests a row again, with the same id word for word:\n\n<previous-tests>\n${prev.tests.map((t) => `- ${t.id}: ${t.status}, ${t.evidence}`).join("\n")}\n</previous-tests>\n`
     : "";
   return `
-This is a later round. The previous round's reviewer, in a session you don't have, reported the findings below. For each one, add a followUp with its title copied exactly: fixed, still open, or no longer applies (say why). A finding that is still open keeps its severity: change it only with a reason. Don't report a previous finding again as a new one: new findings are for problems not listed here.
+This is a later round. The previous round's reviewer, in a session you don't have, reported the findings below. ${FOLLOW_UP_RULES}
 
 <previous-findings>
 ${list}
@@ -275,7 +302,7 @@ ${list}
 
 Fix them, then summarize what you changed. If you believe a finding is wrong, don't change code for it: say which and why in your summary.
 
-You can't ask the person during this run. Fix every one you can. A missing test goes in a new test file: creating one never asks. Changing an existing test asks the person first, so do it only if the test itself is wrong. A choice the spec and plan leave open: decide, and say so in your summary. Only if something truly needs the person (a decision the spec contradicts, access, a secret), end your summary with a \`## Needs you\` section listing each: the lab then stops for them instead of starting the checks and review again. Check each item again in this run before you list it (run the command, read the file): a blocker an earlier round reported may be fixed by now, and one you didn't check is left out.`;
+${FIX_CONTRACT}`;
 }
 
 /** A review as Markdown: the card's text and review.md's sections. */

@@ -77,7 +77,7 @@ test("blocking findings go back to the build's session; a fix may change a test 
 });
 
 test("a fix that changes none of the blocking findings stops for you, instead of sending the same list back again (ticket 1a22)", async () => {
-  const same = { summary: "s", findings: [BLOCKING], followUps: [{ title: BLOCKING.title, status: "still open", severity: "blocking", reason: "" }] };
+  const same = { summary: "s", findings: [{ ...BLOCKING, id: "F1" }], followUps: [{ id: "F1", status: "still open", severity: "blocking", reason: "" }] };
   const { store, calls, runner, statusIs } = setup(async function* (o) {
     yield isReview(o) ? msg({ type: "result", subtype: "success", result: "", total_cost_usd: 0.03, num_turns: 3, session_id: "s-r", structured_output: same }) : result(0.01);
   }, "build", { checkCommand: "npm test", checks: [PASS], review: { maxRounds: 5, diff: () => "+change" } });
@@ -198,7 +198,7 @@ test("a fix run that leaves something for you stops at Needs you, instead of goi
   const stopped = statusIs("needs_decision");
   runner.enqueue("t-1", "build");
   await stopped;
-  assert.match(prompts[2], /You can't ask the person during this run[\s\S]*A missing test goes in a new test file[\s\S]*## Needs you/, "the fix prompt says how");
+  assert.match(prompts[2], /You can't ask the person during this run[\s\S]*Add a missing test to the feature's existing test file[\s\S]*## Needs you/, "the fix prompt says how");
   assert.equal(prompts.length, 3, "no second review");
   assert.equal(checkCalls.length, 1, "no second check");
   assert.match(store.listItems("t-1").findLast((i) => i.kind === "error")!.text, /left something for you/);
@@ -226,12 +226,12 @@ test("rowFindings: a planned test the previous round had and this one left out b
 test("followUp: severity keeps unless a reason is given; silence keeps it open", () => {
   const prev = [F("A"), F("B"), F("C", "suggestion"), F("D"), F("E"), F("F", "blocking", "AC1")];
   const ups = [
-    { title: "A", status: "still open" as const, severity: "suggestion" as const, reason: "" },
-    { title: "B", status: "still open" as const, severity: "suggestion" as const, reason: "minor" },
-    { title: "C", status: "still open" as const, severity: "blocking" as const, reason: "bug" },
-    { title: "D", status: "fixed" as const, severity: "blocking" as const, reason: "" },
-    { title: "E", status: "no longer applies" as const, severity: "blocking" as const, reason: "removed" },
-    { title: "Z", status: "fixed" as const, severity: "blocking" as const, reason: "" },
+    { id: "F1", status: "still open" as const, severity: "suggestion" as const, reason: "" },
+    { id: "F2", status: "still open" as const, severity: "suggestion" as const, reason: "minor" },
+    { id: "F3", status: "still open" as const, severity: "blocking" as const, reason: "bug" },
+    { id: "F4", status: "fixed" as const, severity: "blocking" as const, reason: "" },
+    { id: "F5", status: "no longer applies" as const, severity: "blocking" as const, reason: "removed" },
+    { id: "F9", status: "fixed" as const, severity: "blocking" as const, reason: "" },
   ];
   const met = followUp(prev, ups, [{ id: "AC1", status: "met", evidence: "" }]);
   assert.deepEqual(met.carried.map((f) => [f.title, f.severity]), [["A", "blocking"], ["B", "suggestion"], ["C", "blocking"]]);
@@ -246,8 +246,8 @@ test("followUp: severity keeps unless a reason is given; silence keeps it open",
   assert.ok(silent.previous.every((p) => p.status === "not followed up"));
 });
 
-test("followUp: a title copied with the prompt's file suffix still matches", () => {
-  const out = followUp([F("A")], [{ title: "A (a.ts)", status: "fixed", severity: "blocking", reason: "" }], []);
+test("followUp: a follow-up matches its finding by id, whatever the title", () => {
+  const out = followUp([F("A")], [{ id: "F1", status: "fixed", severity: "blocking", reason: "" }], []);
   assert.deepEqual(out.carried, []);
   assert.equal(out.previous[0].status, "fixed");
 });
@@ -256,18 +256,18 @@ test("judge: a planned test that is missing blocks even when reported or followe
   const tests = [{ id: "T1", status: "missing" as const, evidence: "none" }];
   const a = judge(undefined, { summary: "s", findings: [F("T1 is missing", "suggestion")], tests });
   assert.deepEqual(a.findings.filter((f) => f.title === "T1 is missing").map((f) => f.severity), ["blocking"]);
-  const b = judge(undefined, { summary: "s", findings: [], tests, followUps: [{ title: "T1 is missing", status: "still open", severity: "suggestion", reason: "nice to have" }] },
+  const b = judge(undefined, { summary: "s", findings: [], tests, followUps: [{ id: "F1", status: "still open", severity: "suggestion", reason: "nice to have" }] },
     { findings: [F("T1 is missing", "blocking", "T1")], tests });
   assert.deepEqual(b.findings.map((f) => [f.title, f.severity]), [["T1 is missing", "blocking"]]);
   assert.equal(b.previous![0].severity, "blocking");
-  const c = judge(undefined, { summary: "s", findings: [F("Q")] }, { findings: [F("Q")], tests: [] });
+  const c = judge(undefined, { summary: "s", findings: [{ ...F("Q"), id: "F1" }] }, { findings: [F("Q")], tests: [] });
   assert.equal(c.findings.filter((f) => f.title === "Q").length, 1);
 });
 
 test("reviewPrompt: a later round gets the previous findings and test rows; round 1 doesn't", () => {
   const h = { request: "r", plan: "p" };
   const withPrev = reviewPrompt(h, "+x", "", { findings: [{ severity: "blocking", file: "math.js", title: "Negatives not handled", detail: "d" }], tests: [{ id: "e2e: keyboard", status: "missing", evidence: "none" }] });
-  assert.match(withPrev, /<previous-findings>\n1\. \[blocking\] Negatives not handled \(math\.js\)/);
+  assert.match(withPrev, /<previous-findings>\nF1\. \[blocking\] Negatives not handled \(math\.js\)/);
   assert.match(withPrev, /<previous-tests>\n- e2e: keyboard: missing,/);
   const first = reviewPrompt(h, "+x", "");
   assert.doesNotMatch(first, /previous-findings|previous-tests/);
@@ -275,7 +275,7 @@ test("reviewPrompt: a later round gets the previous findings and test rows; roun
 });
 
 test("renderReview: the previous round's follow-ups are shown with reasons and kept severities", () => {
-  const base = { title: "", was: "blocking" as const, severity: "blocking" as const, reason: "", kept: false };
+  const base = { id: "", title: "", was: "blocking" as const, severity: "blocking" as const, reason: "", kept: false };
   const previous = [
     { ...base, title: "F1", status: "fixed" as const },
     { ...base, title: "N1", status: "no longer applies" as const, reason: "code removed" },
@@ -304,7 +304,7 @@ test("ticket #67 replayed: a planned test dropped from the rows and turned into 
     else {
       const prevTitles = [T1, `${KB} wasn't checked`, `${KB} is missing`, "AC16 is missing", "No keyboard e2e test for AC16"];
       yield out(3, { summary: "s", criteria: [{ id: "AC16", status: "met", evidence: "e" }], tests: [{ id: KB, status: "met", evidence: "e" }], findings: [],
-        followUps: prevTitles.map((title) => ({ title, status: "fixed", severity: "blocking", reason: "" })) });
+        followUps: prevTitles.map((_, i) => ({ id: `F${i + 1}`, status: "fixed", severity: "blocking", reason: "" })) });
     }
   }, "build", { review: { maxRounds: 2, diff: () => "+x" } });
   store.saveItem({ id: "spec-1", ticketId: "t-1", kind: "spec", text: "AC16: keyboard.", meta: { state: "approved" }, ts: 0 });
@@ -394,7 +394,7 @@ test("ticket 7629: a decision you send after the spec reaches the next code revi
   const DECISION = "Keep R9 and reword AC4. Don't delete the TypeScript .mp3 clips.";
   const settled = msg({ type: "result", subtype: "success", result: "", total_cost_usd: 0.03, num_turns: 3, session_id: "s-review", structured_output: {
     summary: "Done as decided.", findings: [], criteria: [{ id: "AC4", status: "met", evidence: "clips kept, as decided" }], tests: [],
-    followUps: [{ title: BLOCKING.title, status: "no longer applies", severity: "blocking", reason: "the decision settles it" }], security: { relevant: true, reason: "deletes files" },
+    followUps: [{ id: "F1", status: "no longer applies", severity: "blocking", reason: "the decision settles it" }], security: { relevant: true, reason: "deletes files" },
   } });
   let reviews = 0;
   let builds = 0;
@@ -466,9 +466,12 @@ test("re-roll#294: the linked issue as GitHub has it now reaches the code and se
 });
 
 test("proof: a previous finding the reviewer reports again in other words is one finding, and a fix that fixed nothing is stuck", () => {
-  const prev = { findings: [BLOCKING as Finding], tests: [] };
-  // Round 2: the fix changed nothing; the reviewer gives no follow-up and re-reports the same problem, reworded.
-  const out = judge(undefined, { summary: "s", findings: [{ ...(BLOCKING as Finding), title: "add() mishandles negative numbers" }], followUps: [] }, prev);
+  const round1 = judge(undefined, { summary: "s", findings: [{ ...(BLOCKING as Finding), id: "" }], followUps: [] });
+  assert.equal(round1.findings[0].id, "F1", "the lab numbers each finding");
+  const prev = { findings: round1.findings, tests: [] };
+  assert.match(reviewPrompt({ request: "r", plan: "p" }, "+x", "", prev), /F1\. \[blocking\] Negatives not handled/, "the next reviewer sees the id");
+  // Round 2: the fix changed nothing; the reviewer gives no follow-up and re-reports the same problem, reworded, with its id.
+  const out = judge(undefined, { summary: "s", findings: [{ ...(BLOCKING as Finding), id: "F1", title: "add() mishandles negative numbers" }], followUps: [] }, prev);
   const blocking = out.findings.filter((f) => f.severity === "blocking");
   assert.equal(blocking.length, 1, `one problem, one finding: ${blocking.map((f) => f.title).join(" | ")}`);
   assert.equal(stuck(blocking, out.previous ?? []), true, "nothing fixed: the lab should stop for you");

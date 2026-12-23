@@ -182,7 +182,7 @@ test("spec first: spec → changes → approved spec → plan (same session) →
   let review = statusIs("spec_review");
   runner.enqueue("t-1", "spec it");
   await review;
-  assert.ok(String(calls[0].systemPrompt).includes(EXPLAIN_NOTE), "you approve its calls: it says why before each");
+  assert.ok(!String(calls[0].systemPrompt ?? "").includes(EXPLAIN_NOTE), "the spec can't edit or run anything: nothing of it waits for approval");
   assert.deepEqual(calls[0].tools, PLAN_TOOLS, "the spec run is read-only");
   assert.deepEqual(Object.keys((calls[0].outputFormat as any).schema.properties), ["spec", "split"]);
   assert.equal(runner.reviewPlan("t-1", true, ""), false, "no plan to approve yet");
