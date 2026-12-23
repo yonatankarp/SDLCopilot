@@ -31,4 +31,5 @@ From round 2 on, the reviewer still starts a fresh session, but it is given the 
 - The review shows each previous finding with its follow-up and any reason.
 - If a fix changes none of the blocking findings (each one still open, none fixed), the lab stops at "Review failed" instead of sending the same list back again. Reply with a fix or say why a finding doesn't apply.
 - A new cycle (your follow-up, a CI fix, a merge of the base branch) picks up from the ticket's last review: the reviewer follows up on its findings, and gets what changed since that review alongside the whole change. Suggestions on code the last review already read aren't raised again.
+- On an open pull request, a run that changed no code since the last passing review (a CI fix or comments run that edited nothing) isn't reviewed or pushed: a push would only start CI over. The ticket goes back to PR open, and the PR watch decides from there (CI still failing on the same commit waits for you).
 For a UI ticket the reviewer also looks at before/after images; see [Visual check](visual-check.md).

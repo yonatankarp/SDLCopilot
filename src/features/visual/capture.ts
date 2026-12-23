@@ -22,6 +22,7 @@ export interface SandboxPaths {
   readable: string[];
   tmp: string[];
   writable?: string[];
+  readOnly?: string[];
 }
 export interface CheckResult {
   exitCode: number | null;
@@ -161,6 +162,28 @@ function realScreenAllowed(): boolean {
   }
 }
 
+/**
+ * A shot's file, if it is a PNG right in `outDir`. The app under test runs beside the driver and can write result.json
+ * and the folder: a path elsewhere, or a link to your files, would have the server read and publish what it points at.
+ */
+function pngIn(outDir: string, s: Shot): Shot {
+  const file = path.resolve(outDir, s.file!);
+  try {
+    if (fs.realpathSync.native(path.dirname(file)) === fs.realpathSync.native(outDir) && fs.lstatSync(file).isFile()) {
+      const head = Buffer.alloc(8);
+      const fd = fs.openSync(file, "r");
+      try {
+        fs.readSync(fd, head, 0, 8, 0);
+      } finally {
+        fs.closeSync(fd);
+      }
+      if (head.equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { ...s, file };
+    }
+  } catch {} // missing: same answer
+  const { file: _, ...rest } = s;
+  return { ...rest, error: s.error ?? "The capture left no PNG image in its own folder for this view." };
+}
+
 export function createCaptureRunner(opts: { dataDir: string; allowedDomains: string[]; timeoutMs: number }, deps: Partial<CaptureDeps> = {}): RunCapture {
   const platform = deps.platform ?? process.platform;
   const home = realpathOr(os.homedir());
@@ -212,11 +235,14 @@ export function createCaptureRunner(opts: { dataDir: string; allowedDomains: str
     fs.rmSync(path.join(outDir, "result.json"), { force: true });
 
     const androidHome = path.join(home, ".android");
+    // The ticket's own home (as its checks have, ticketHome); Gradle's stays shared, but not the scripts it runs.
+    const own = path.join(checkHome, "homes", t.id);
+    const gradleHome = path.join(checkHome, ".gradle");
     const env: Record<string, string> = {
-      HOME: checkHome,
-      USERPROFILE: checkHome,
-      JDK_JAVA_OPTIONS: `-Duser.home=${checkHome}`,
-      GRADLE_USER_HOME: path.join(checkHome, ".gradle"),
+      HOME: own,
+      USERPROFILE: own,
+      JDK_JAVA_OPTIONS: `-Duser.home=${own}`,
+      GRADLE_USER_HOME: gradleHome,
       NODE_USE_ENV_PROXY: "1",
       TMPDIR: os.tmpdir(),
       CI: "true",
@@ -228,13 +254,14 @@ export function createCaptureRunner(opts: { dataDir: string; allowedDomains: str
     const paths: SandboxPaths = {
       denied: [home, dataDir],
       worktree: cwd,
-      checkHome,
+      checkHome: own,
       gitDir: path.join(t.repo, ".git"),
       readable: [...toolchainDirs(process.env, home), codeDir, ...(playwrightDir ? [playwrightDir] : []), browsersDir(home, platform), androidHome, ...(sdk ? [sdk] : [])],
       tmp: [...new Set([realpathOr(os.tmpdir()), ...(fs.existsSync("/tmp") ? [realpathOr("/tmp")] : [])])],
-      writable: [outDir, ...(surface.kind === "android" ? [path.join(androidHome, "avd")] : [])],
+      writable: [outDir, gradleHome, ...(surface.kind === "android" ? [path.join(androidHome, "avd")] : [])],
+      readOnly: ["init.d", "init.gradle", "init.gradle.kts", "gradle.properties"].map((f) => path.join(gradleHome, f)),
     };
-    fs.mkdirSync(checkHome, { recursive: true });
+    fs.mkdirSync(own, { recursive: true });
     const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
     const command = `${quote(process.execPath)} ${quote(path.join(codeDir, "driver.ts"))} ${quote(jobFile)}`;
     const r = await run(paths, opts.allowedDomains, command, env, opts.timeoutMs, signal);
@@ -246,7 +273,7 @@ export function createCaptureRunner(opts: { dataDir: string; allowedDomains: str
     const failed = !result || result.shots.some((s) => s.error);
     // The sandbox's own output names denied hosts (AC18); the app's log comes from the driver.
     const log = [result?.log ?? "", failed || r.exitCode !== 0 ? r.output : ""].map(tail).filter(Boolean).join("\n").slice(-MAX_LOG * 2);
-    const shots = (result?.shots ?? []).map((s) => (s.file ? { ...s, file: path.resolve(outDir, s.file) } : s));
+    const shots = (result?.shots ?? []).map((s) => (s.file ? pngIn(outDir, s) : s));
     const out: CaptureOutcome = { shots, log, notes: result?.notes ?? [] };
     if (!result) {
       out.error = r.timedOut ? `The capture ran past the time limit (${Math.round(opts.timeoutMs / 60_000)} min).` : `The capture driver failed (exit ${r.exitCode}) and wrote no result.`;

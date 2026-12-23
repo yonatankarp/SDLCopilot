@@ -4,7 +4,7 @@ import { ticketModels } from "../src/core/models.ts";
 import { createLab, type LabDeps, type QueryFn } from "../src/core/runner.ts";
 import { openStore, type Item, type Phase, type Status, type Store, type Ticket } from "../src/core/store.ts";
 import { artifacts } from "../src/features/artifacts/index.ts";
-import { checks } from "../src/features/checks/index.ts";
+import { checks, type CheckSettings } from "../src/features/checks/index.ts";
 import type { CheckResult, RunCheck } from "../src/features/checks/sandbox.ts";
 import { debug } from "../src/features/debug/index.ts";
 import { gates } from "../src/features/gates/index.ts";
@@ -37,6 +37,7 @@ export interface TestLab {
   start?: (body: Record<string, unknown>) => Promise<Ticket>;
   /** The checks feature's agent sandbox. */
   agentSandbox?: { allowedDomains: string[]; env: NodeJS.ProcessEnv; home: string; checkHome?: string };
+  mergeBase?: CheckSettings["mergeBase"];
 }
 
 const noQuery: QueryFn = () => (async function* () {})();
@@ -53,7 +54,7 @@ export function makeLab(t: TestLab) {
     maxParallel: t.maxParallel,
     features: [
       gates({ start: t.start }),
-      checks({ runCheck: t.runCheck ?? (async () => ({ exitCode: 0, output: "", timedOut: false, durationMs: 1 })), maxFixRounds: t.maxFixRounds ?? 3, lastRoundModel: "plan", agentSandbox: t.agentSandbox }),
+      checks({ runCheck: t.runCheck ?? (async () => ({ exitCode: 0, output: "", timedOut: false, durationMs: 1 })), maxFixRounds: t.maxFixRounds ?? 3, lastRoundModel: "plan", agentSandbox: t.agentSandbox, mergeBase: t.mergeBase }),
       tasks(),
       ...(t.review ? [review(t.review)] : []),
       ...(t.security ? [securityFeature(t.security)] : []),
@@ -94,7 +95,7 @@ export function setup(
     checkCommand = null as string | null, checks = [] as CheckResult[], runCheck = undefined as RunCheck | undefined, maxFixRounds = 3,
     review = undefined as ReviewSettings | undefined, security = undefined as SecuritySettings | undefined, worktree = "/tmp/wt-t-1",
     maxBuildBudgetUsd = undefined as number | undefined, maxTicketUsd = undefined as number | undefined, costUsd = 0,
-    autoApprove = false, start = undefined as TestLab["start"], more = [] as FeatureFactory[],
+    autoApprove = false, start = undefined as TestLab["start"], more = [] as FeatureFactory[], mergeBase = undefined as TestLab["mergeBase"],
   } = {},
 ) {
   const store = openStore(":memory:");
@@ -114,7 +115,7 @@ export function setup(
   };
   const recorded: string[] = [];
   const record = (_s: unknown, _id: string, milestone: string) => void recorded.push(milestone);
-  const runner = makeLab({ store, events, query, runCheck: runCheck ?? fakeCheck, maxFixRounds, record, review, security, maxBuildBudgetUsd, maxTicketUsd, start, more });
+  const runner = makeLab({ store, events, query, runCheck: runCheck ?? fakeCheck, maxFixRounds, record, review, security, maxBuildBudgetUsd, maxTicketUsd, start, more, mergeBase });
   const ticket: TestTicket = { statusSince: 0,
     id: "t-1", repo: "/tmp/repo", baseBranch: "main", prUrl: null, title: "t", prompt: "p", models: MODELS, status: "queued", phase, branch: "agent/t-1",
     worktree, sessionId: null, checkCommand, costUsd, priorCostUsd: 0, createdAt: 0, autoApprove,

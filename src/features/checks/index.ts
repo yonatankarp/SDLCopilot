@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { agentSandbox, blockedHosts, buildToolEnv, cantStart, commitPaths, type RunCheck } from "./sandbox.ts";
+import { agentSandbox, blockedHosts, buildToolEnv, cantStart, commitPaths, gradleShared, ticketHome, type RunCheck } from "./sandbox.ts";
 import { changesTest, TEST_PATTERNS } from "./tests.ts";
 
 export interface CheckSettings {
@@ -26,6 +26,11 @@ export interface CheckSettings {
   /** The OS the checks run on (default: this one). */
   platform?: NodeJS.Platform;
   agentSandbox?: { allowedDomains: string[]; env: NodeJS.ProcessEnv; home: string; checkHome?: string };
+  /**
+   * Merges the base branch's newer commits into the ticket's branch: "merged", "current" (nothing new) or
+   * "conflict" (undone). For a failure no fix can reach because its fix landed on the base (2096 and d57d).
+   */
+  mergeBase?: (t: Ticket) => Promise<"merged" | "current" | "conflict">;
 }
 
 /**
@@ -64,7 +69,7 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
       return void setStatus(ticket.id, "checks_failed");
     }
     // The command couldn't start (a34c: "kotlin does not contain a Gradle build"): the check command or the machine, so a fix run on the code is a guess.
-    const start = cantStart(r.output);
+    const start = cantStart(r.output, r.exitCode);
     if (start) {
       addItem(ticket.id, { kind: "error", text: `The check command couldn't start, so no test ran and no fix run started: "${start}". This is usually the check command or the machine, not the code. Fix that and retry the checks, or reply to send it to the agent if the change caused it.`, meta: { cantStart: start } });
       return void setStatus(ticket.id, "checks_failed");
@@ -73,7 +78,15 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
     // The same files failed before, in this chain of fix rounds: another would run the same code (#26 ran 12). Not
     // after your message (round 0) or retry: you may have fixed the environment, and the agent should see the new output.
     if (fixRound > 0 && !retried && tree && last && !last.meta.passed && last.meta.tree === tree) {
-      addItem(ticket.id, { kind: "error", text: "No file changed since the last failing check, so another fix round would fail the same way. The cause is likely outside the code: dependencies, the environment or the check command. Fix that, then send a message to try again.", meta: {} });
+      // The fix may be on the base branch already (a test fixed there): merge it in and check once more, once per chain.
+      const merged = s.mergeBase && !job.counters.baseMerged ? await s.mergeBase(ticket).catch(() => "conflict" as const) : "current";
+      if (signal.aborted) return void setStatus(ticket.id, "cancelled");
+      if (merged === "merged") {
+        addItem(ticket.id, { kind: "auto", text: "No file changed since the last failing check. The base branch has newer commits, so the lab merged them into the branch and runs the checks again.", meta: { baseMerged: true } });
+        return verify({ ticket, job: { ...job, counters: { ...job.counters, baseMerged: 1 } }, signal, next }, retried);
+      }
+      const why = merged === "conflict" ? " Merging the base branch's newer commits conflicted, so the lab undid it." : "";
+      addItem(ticket.id, { kind: "error", text: `No file changed since the last failing check, so another fix round would fail the same way.${why} The cause is likely outside the code: dependencies, the environment or the check command. Fix that, then send a message to try again.`, meta: {} });
       return void setStatus(ticket.id, "checks_failed");
     }
     const round = fixRound + 1;
@@ -128,13 +141,14 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
     },
     afterBuild: (ctx) => verify(ctx),
     // Bash in the sandbox the checks use, for phases that have it (the build and its fixes; plan and review don't).
-    session: ({ ticket, job, phase }) => box && phase.tools.includes("Bash") ? ((git) => ({
-      ...(box.checkHome && { env: buildToolEnv(box.checkHome, box.env) }),
+    session: ({ ticket, job, phase }) => box && phase.tools.includes("Bash") ? ((git, own) => ({
+      ...(box.checkHome && own && { env: buildToolEnv(box.checkHome, box.env, own) }),
       sandbox: agentSandbox({
         ...box,
         allowedDomains: box.allowedDomains, // read now, for this run
         // Gradle's caches and wrapper (see buildToolEnv), and what a commit on the ticket's branch writes.
-        writable: [...(box.checkHome ? [box.checkHome] : []), ...git.writable],
+        // The ticket's own home only: another ticket's checks read theirs (ticketHome).
+        writable: [...(box.checkHome && own ? [own, ...gradleShared(box.checkHome).writable] : []), ...git.writable],
         cwd: ticket.worktree,
         readable: [path.join(fs.realpathSync(ticket.repo), ".git")], // a worktree's git data lives in the repo's: git status works
         readOnly: [
@@ -142,12 +156,13 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
           // commit, ship): pointed at a config of the agent's making, that would run anything (core.fsmonitor).
           path.join(ticket.worktree, ".git"),
           ...git.readOnly,
+          ...(box.checkHome ? gradleShared(box.checkHome).readOnly : []),
           // A fix can't weaken a test from Bash either: the tests are read-only (leaving the sandbox asks you).
           ...(job.fix ? testFiles(ticket.worktree, testPatterns()) : []),
         ],
         unsandboxed: true,
       }),
-    }))(commitPaths(ticket.worktree, ticket.branch)) : undefined,
+    }))(commitPaths(ticket.worktree, ticket.branch), box.checkHome && madeHome(ticketHome(box.checkHome, ticket.worktree))) : undefined,
     // A fix can't make a check pass by weakening it: changing a test asks you.
     decide: ({ tool, input, ticket, job }) =>
       job.fix && changesTest(tool, input, ticket.worktree, testPatterns()) ? { ask: "A fix run wants to change a test", how: "asked you (test change)" } : undefined,
@@ -159,6 +174,14 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
  * The worktree's files as one git tree id: everything but ignored files, staged into a throwaway index (the real
  * one is the agent's). Same id, same files. Undefined when git can't say (not a repo).
  */
+/** The ticket's home with its temp folder (java.io.tmpdir): the agent may run Gradle before any check made it. */
+const madeHome = (home: string) => {
+  try {
+    fs.mkdirSync(path.join(home, "tmp"), { recursive: true });
+  } catch {} // no check-home (no sandbox here): the runner makes it when it starts
+  return home;
+};
+
 export function treeOf(worktree: string): string | undefined {
   const index = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "lab-tree-")), "index");
   try {

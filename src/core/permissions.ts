@@ -31,6 +31,11 @@ export function decide(tool: string, input: Record<string, unknown>, worktree: s
   const field = PATH_FIELD[tool];
   if (!field) return "ask";
   const p = input[field];
+  // An absolute Glob pattern searches where it names, not the default cwd: judge it by its fixed leading folders.
+  if (p === undefined && tool === "Glob" && typeof input.pattern === "string" && path.isAbsolute(input.pattern)) {
+    const fixed = input.pattern.split(/[*?[{]/)[0];
+    return decide(tool, { path: fixed.endsWith(path.sep) ? fixed : path.dirname(fixed) }, worktree, branch, repo);
+  }
   if (p === undefined && (tool === "Glob" || tool === "Grep")) return "allow"; // defaults to cwd, the worktree
   if (typeof p !== "string") return "ask";
   if (repo && readsRepo(tool, p, repo)) return "allow";
@@ -47,7 +52,8 @@ function readsRepo(tool: string, p: string, repo: string): boolean {
   if (rel === null) return false;
   if (tool === "Glob") return true;
   const parts = rel.split(path.sep).map((x) => x.toLowerCase());
-  return parts[0] === ".git" && !parts.some((x) => x.startsWith("config"));
+  // Below .git only: a Grep or Read of .git itself searches everything in it, config included.
+  return parts[0] === ".git" && parts.length > 1 && !parts.some((x) => x.startsWith("config"));
 }
 
 /**

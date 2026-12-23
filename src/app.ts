@@ -44,7 +44,7 @@ import { repoPicker } from "./features/tickets/repo-routes.ts";
 import { baseRef, listRepos, repoRoots, resolveRepo, ticketBaseRef, type RepoSettings } from "./features/tickets/repos.ts";
 import { hasApiToken, isAllowedRequest, loadOrCreateTokenHash, openInBrowser, tokenLink } from "./core/web/guard.ts";
 import { type Gh, labGit } from "./core/git.ts";
-import { assertGitRepo, baseCommit, changedFiles, reviewDiff } from "./core/worktree.ts";
+import { assertGitRepo, baseCommit, changedFiles, mergeBaseInto, reviewDiff } from "./core/worktree.ts";
 import { isInside } from "./core/permissions.ts";
 import { parseRiskyPaths } from "./features/ship/risky.ts";
 import { MERGE_METHODS, type MergeMethod } from "./features/ship/ship.ts";
@@ -136,6 +136,9 @@ export function checkSettings(env: NodeJS.ProcessEnv, phases: { name: string; mo
  */
 export async function startServer({ env: given, query, gh, runCheck, flags: argv }: AppDeps) {
   const dataDir = given.DATA_DIR ?? defaultDataDir();
+  // Yours alone: transcripts, tool inputs and every ticket's worktree live here, wherever DATA_DIR puts it.
+  fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+  if (process.platform !== "win32") fs.chmodSync(dataDir, 0o700); // a folder made before this, with the default umask
   const file = overridesFile(dataDir);
   // Priority: saved in the app > flags (npm start -- --name=value) > environment > default (DATA_DIR: the environment's only).
   const flags = parseFlags(argv ?? [], (n) => SETTINGS.some((x) => x.name === n) || /^TIER_[A-Z0-9_]+$/.test(n));
@@ -227,6 +230,7 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
         }),
         get maxFixRounds() { return Number(env.MAX_FIX_ROUNDS ?? 3); },
         lastRoundModel: "plan", // the last fix round runs on the model that wrote the plan
+        mergeBase: (t) => mergeBaseInto(t.repo, t.worktree, baseOf(t)),
         get testPatterns() { return testPatternsOf(env); },
         // checkHome: the checks' build-tool caches (createCheckRunner makes it), so Gradle runs in the agent's sandbox too.
         agentSandbox: { get allowedDomains() { return allowedDomains(); }, env, home: os.homedir(), checkHome: path.join(fs.realpathSync.native(dataDir), "check-home") },

@@ -1,6 +1,10 @@
 /** Risky paths: changes to these files wait for you instead of merging on their own. Pure functions. */
 
-export const RISKY_DEFAULTS = ["src/core/permissions.ts", "src/features/checks/sandbox.ts", "src/core/runner.ts"];
+/** What decides what the lab's agents may do: CI and its secrets, the list itself, and this repo's own guards. */
+export const RISKY_DEFAULTS = [
+  ".github/**", "src/features/ship/risky.ts",
+  "src/core/permissions.ts", "src/features/checks/sandbox.ts", "src/core/runner.ts", "src/core/web/guard.ts", "src/core/git.ts",
+];
 
 /** The RISKY_PATHS setting: unset gives the defaults; set (even empty) replaces them. */
 export function parseRiskyPaths(env: string | undefined): string[] {

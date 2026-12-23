@@ -28,7 +28,7 @@ export const SETTINGS: { name: string; meaning: string }[] = [
   { name: "MAX_PR_RUNS", meaning: "Agent runs for one open PR since your last message (default 3)" },
   { name: "AUTO_START", meaning: "on or off: start open issues labelled \"agent: ready\" by owners, members and collaborators, in the GitHub repos you can pick (default off)" },
   { name: "ISSUE_POLL_MIN", meaning: "Minutes between looks for issues labelled \"agent: ready\" (default 5)" },
-  { name: "MAIN_CI_WATCH_MIN", meaning: "Minutes to watch CI on a merge commit (default 120)" },
+  { name: "MAIN_CI_WATCH_MIN", meaning: "Minutes to wait for CI to start on a merge commit (default 120); running checks are watched up to 24 hours" },
   { name: "RETRO", meaning: "on or off: the retro after a merge (default on)" },
   { name: "MODEL_STRONG", meaning: "Model of the strong tier (default opus)" },
   { name: "MODEL_BALANCED", meaning: "Model of the balanced tier (default sonnet)" },

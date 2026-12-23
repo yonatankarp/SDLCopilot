@@ -122,6 +122,7 @@ test("the driver's result is returned with absolute file paths", async () => {
   const wrap = createCaptureRunner({ dataDir: r.dataDir, allowedDomains: [], timeoutMs: 60_000 }, {
     platform: "linux", which: all, codeDir: "/lab/visual", git: () => {},
     run: async () => {
+      fs.writeFileSync(path.join(outDir, "main-light.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
       fs.writeFileSync(path.join(outDir, "result.json"), JSON.stringify({ shots: [{ view: "Main", scheme: "light", file: "main-light.png" }], log: "app log", notes: ["a note"] }));
       return ok();
     },
@@ -131,6 +132,31 @@ test("the driver's result is returned with absolute file paths", async () => {
   assert.equal(out.error, undefined);
   assert.equal(out.shots[0].file, path.join(outDir, "main-light.png"));
   assert.deepEqual(out.notes, ["a note"]);
+});
+
+test("proof: shot files from result.json outside outDir, or symlinks, are not passed on to be read", async () => {
+  const r = rig(() => ok(), "linux");
+  const req = r.req(surface("web"));
+  fs.mkdirSync(req.outDir, { recursive: true });
+  const outDir = fs.realpathSync.native(req.outDir);
+  const secret = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "proof-secret-")), "id_rsa");
+  fs.writeFileSync(secret, "PROOF-SECRET-123");
+  fs.symlinkSync(secret, path.join(outDir, "link.png"));
+  const wrap = createCaptureRunner({ dataDir: r.dataDir, allowedDomains: [], timeoutMs: 60_000 }, {
+    platform: "linux", which: all, codeDir: "/lab/visual", git: () => {},
+    // The driver runs the app's code in the sandbox and writes result.json there: its contents are the app's to choose.
+    run: async () => {
+      fs.writeFileSync(path.join(outDir, "result.json"), JSON.stringify({ shots: [
+        { view: "Abs", scheme: "light", file: secret },
+        { view: "Up", scheme: "light", file: path.relative(outDir, secret) },
+        { view: "Link", scheme: "light", file: "link.png" },
+      ] }));
+      return ok();
+    },
+  });
+  const out = await wrap(ticket, req, "head", signal());
+  const leaked = out.shots.filter((s) => s.file && !s.error && fs.readFileSync(s.file, "utf8") === "PROOF-SECRET-123").map((s) => s.view);
+  assert.deepEqual(leaked, [], "these shots hand the secret to the reviewer's image blocks and the base copy");
 });
 
 test("two darwin desktop captures run one after the other (AC6)", async () => {

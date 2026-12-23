@@ -29,3 +29,9 @@ form#new > input[name="title"] { font-size: var(--text-lg); padding: 8px 12px; }
 /* A broken form in the repo: a quiet note by the picker; the details on hover or focus. */
 .form-note { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; color: var(--label-2); font-size: var(--text-sm); cursor: help; border-radius: var(--r-sm); }
 .form-note::before { content: "⚠"; color: var(--tone-attention); }
+/* The setup offer for a repo new to the lab: its own block, above the kinds of ticket. */
+#repo-setup { display: grid; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-radius: var(--r-md); background: var(--surface-2); border-left: 3px solid var(--accent); }
+#repo-setup[hidden] { display: none; }
+#repo-setup h3 { margin: 0; font-size: var(--text-md); }
+#repo-setup p { margin: 0; }
+#repo-setup button { justify-self: start; }

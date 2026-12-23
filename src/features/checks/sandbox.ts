@@ -1,5 +1,6 @@
 import { PRODUCT_NAME } from "../../core/product.ts";
 import { execFileSync, spawn } from "node:child_process";
+import { createRequire } from "node:module";
 import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -21,14 +22,18 @@ export type RunCheck = (command: string, worktree: string, repo: string, signal:
 export interface SandboxPaths {
   denied: string[]; // unreadable: your home, and the lab's data folder wherever it lives
   worktree: string; // read + write
-  checkHome: string; // read + write, used as HOME so build tools cache here, not in your real home
+  checkHome: string; // read + write, used as HOME so build tools cache here, not in your real home (the ticket's own: ticketHome)
   gitDir: string; // read only: the worktree's .git file points here
   readable: string[]; // read only: toolchains that live in your home (~/.sdkman, ~/.nvm...)
   tmp: string[]; // read + write: temp folders
-  writable?: string[]; // read + write: extra folders a capture needs (its output folder, the Android AVDs)
+  writable?: string[]; // read + write: extra folders (Gradle's shared home, a capture's output folder, the Android AVDs)
+  readOnly?: string[]; // never written, even inside a writable folder (the Gradle scripts every ticket's build runs)
 }
 
 const MAX_OUTPUT = 64_000;
+// The runtime's own helpers (Linux runs vendor/seccomp/*/apply-seccomp inside the sandbox): readable even when the lab
+// is installed in your home, which the sandbox denies. Before, a PATH entry in node_modules/.bin opened it by chance.
+const RUNTIME_DIR = path.dirname(fs.realpathSync(createRequire(import.meta.url).resolve("@anthropic-ai/sandbox-runtime/package.json")));
 // Only these reach the check. Everything else (API keys, tokens in your shell env) stays out.
 // SDKMAN_*: where toolchains live (Gradle finds a project's JDK there). ANDROID_*: the Android SDK, for Android
 // Gradle builds. The last lines: what Windows programs need.
@@ -53,9 +58,9 @@ export function sandboxPolicy(p: SandboxPaths): Partial<SandboxRuntimeConfig> {
   return {
     filesystem: {
       denyRead: p.denied,
-      allowRead: [p.worktree, p.checkHome, p.gitDir, ...p.readable, ...(p.writable ?? []), ...tmpInDenied],
+      allowRead: [p.worktree, p.checkHome, p.gitDir, RUNTIME_DIR, ...p.readable, ...(p.writable ?? []), ...tmpInDenied],
       allowWrite: [p.worktree, p.checkHome, ...(p.writable ?? []), ...p.tmp],
-      denyWrite: [p.gitDir], // even if the repo sits in a temp folder: whoever writes .git chooses what git runs
+      denyWrite: [p.gitDir, ...(p.readOnly ?? [])], // even if the repo sits in a temp folder: whoever writes .git chooses what git runs
     },
   };
 }
@@ -283,28 +288,53 @@ export function commitPaths(worktree: string, branch: string, platform: NodeJS.P
  * you, because ~/.gradle is denied): Gradle's caches, wrapper and proxy login are the ones the checks keep warm.
  * The agent can already change the code the checks run, so sharing their caches gives it nothing new.
  */
-export function buildToolEnv(checkHome: string, env: NodeJS.ProcessEnv): Record<string, string> {
+export function buildToolEnv(checkHome: string, env: NodeJS.ProcessEnv, home = checkHome): Record<string, string> {
   return {
     GRADLE_USER_HOME: path.join(checkHome, ".gradle"),
     // Java takes user.home from the user database, not $HOME, and on macOS its temp folder from the OS, not $TMPDIR:
-    // both in checkHome (the Kotlin compiler writes its .alive files to the temp folder).
+    // both in the ticket's home (the Kotlin compiler writes its .alive files to the temp folder).
     // Headless too: a desktop UI test would otherwise open its windows on your screen while the lab works.
-    JDK_JAVA_OPTIONS: `${env.JDK_JAVA_OPTIONS ?? ""} -Duser.home=${checkHome} -Djava.io.tmpdir=${path.join(checkHome, "tmp")} -Djava.awt.headless=true`.trim(),
+    JDK_JAVA_OPTIONS: `${env.JDK_JAVA_OPTIONS ?? ""} -Duser.home=${home} -Djava.io.tmpdir=${path.join(home, "tmp")} -Djava.awt.headless=true`.trim(),
     // No shared Gradle or Kotlin daemon: one started in a ticket's sandbox can read only that ticket's worktree, so
     // another ticket's build in it fails ("does not contain a Gradle build"). Each run gets its own, in its sandbox.
     GRADLE_OPTS: `${env.GRADLE_OPTS ?? ""} -Dorg.gradle.daemon=false -Dorg.gradle.project.kotlin.compiler.execution.strategy=in-process`.trim(),
   };
 }
 
-/** The top folder in your home of each PATH entry (and JAVA_HOME): ~/.sdkman/candidates/java/current/bin → ~/.sdkman. */
+/**
+ * A ticket's own HOME, in the shared check-home: its checks and its agent's Bash write their dotfiles there. One
+ * ticket's .npmrc, ~/.m2/settings.xml or shell rc file would otherwise run in every other ticket's checks.
+ */
+export function ticketHome(checkHome: string, worktree: string): string {
+  return path.join(checkHome, "homes", path.basename(worktree)); // a worktree's folder is its ticket's id
+}
+
+/**
+ * Gradle's home stays shared, so its caches stay warm: writable, but not the files Gradle runs in every build there.
+ * shortcut: a ticket can still write Gradle's shared caches (a cached jar); give each ticket its own Gradle home if that matters.
+ */
+export function gradleShared(checkHome: string): { writable: string[]; readOnly: string[] } {
+  const g = path.join(checkHome, ".gradle");
+  return { writable: [g], readOnly: ["init.d", "init.gradle", "init.gradle.kts", "gradle.properties"].map((f) => path.join(g, f)) };
+}
+
+/**
+ * The tool folders in your home of each PATH entry (and JAVA_HOME): a `bin` folder's install folder
+ * (~/.nvm/versions/node/v26/bin → ~/.nvm/versions/node/v26, for its lib), any other entry itself. Never a folder
+ * right in home: ~/Library/pnpm or ~/.local/bin must not open all of ~/Library or ~/.local (app data, keyrings).
+ */
 export function toolchainDirs(env: NodeJS.ProcessEnv, home: string): string[] {
   const dirs = new Set<string>();
+  const depth = (p: string) => {
+    const rel = path.relative(home, p);
+    return !rel || rel.startsWith("..") || path.isAbsolute(rel) ? 0 : rel.split(path.sep).length;
+  };
   for (const entry of [...(env.PATH ?? "").split(path.delimiter), env.JAVA_HOME ?? ""]) {
     if (!path.isAbsolute(entry)) continue;
     for (const p of [entry, realpathOr(entry)]) {
-      const rel = path.relative(home, p);
-      const top = rel.split(path.sep)[0];
-      if (rel && top !== ".." && !path.isAbsolute(rel)) dirs.add(path.join(home, top)); // never all of home
+      if (!depth(p)) continue; // outside home (readable anyway), or home itself
+      const parent = path.dirname(p);
+      dirs.add(path.basename(p) === "bin" && depth(parent) > 1 ? parent : p);
     }
   }
   return [...dirs];
@@ -340,8 +370,14 @@ export async function createCheckRunner(opts: { dataDir: string; allowedDomains:
   // On Windows the check starts from the sandbox account's own env: only PATH and the proxy settings come
   // across, not this env. So ours go into the command itself (cmd.exe). HOME stays the account's own profile.
   const ours = process.platform === "win32" ? (["CI", "GRADLE_USER_HOME", "JDK_JAVA_OPTIONS", "GRADLE_OPTS"] as const).map((k) => `set "${k}=${env[k]}" && `).join("") : "";
-  return (command, worktree, repo, signal) =>
-    runInSandbox({ ...paths, worktree, gitDir: path.join(repo, ".git") }, opts.allowedDomains, ours + command, env, opts.timeoutMs, signal);
+  const gradle = gradleShared(checkHome);
+  return (command, worktree, repo, signal) => {
+    // shortcut: on Windows the sandbox's grants are fixed when it starts, so tickets there share one HOME, as before.
+    const own = process.platform === "win32" ? checkHome : ticketHome(checkHome, worktree);
+    fs.mkdirSync(path.join(own, "tmp"), { recursive: true }); // java.io.tmpdir (buildToolEnv)
+    const ticketEnv = { ...env, HOME: own, USERPROFILE: own, ...buildToolEnv(checkHome, {}, own) };
+    return runInSandbox({ ...paths, checkHome: own, ...gradle, worktree, gitDir: path.join(repo, ".git") }, opts.allowedDomains, ours + command, ticketEnv, opts.timeoutMs, signal);
+  };
 }
 
 /** Runs one command under the policy. startSandbox must have run. */
@@ -421,10 +457,17 @@ export function blockedHosts(output: string): string[] | null {
 /** Lines that say the check command couldn't start at all, before any test ran. */
 const CANT_START = [/does not contain a Gradle build/, /command not found/, /npm (?:ERR!|error) Missing script/, /cd: .*no such file or directory/i, /Unable to locate a Java Runtime|JAVA_HOME is not set/];
 
-/** The line saying the check command couldn't start (a missing build, script or program), or null: it ran and failed. */
-export function cantStart(output: string): string | null {
+/**
+ * The line saying the check command couldn't start (a missing build, script or program), or null: it ran and failed.
+ * Exit 126 (not executable) and 127 (not found) are the shell's own, for any language; the patterns are known tools' words.
+ */
+export function cantStart(output: string, exitCode: number | null = null): string | null {
   const lines = output.replace(/<sandbox_violations>[\s\S]*?<\/sandbox_violations>/g, "").split("\n");
-  return lines.find((l) => CANT_START.some((re) => re.test(l)))?.trim() ?? null;
+  const known = lines.find((l) => CANT_START.some((re) => re.test(l)))?.trim();
+  if (known) return known;
+  if (exitCode !== 126 && exitCode !== 127) return null;
+  const last = lines.map((l) => l.trim()).filter(Boolean).at(-1);
+  return last ?? `exit code ${exitCode}: ${exitCode === 127 ? "a program wasn't found" : "a program can't be run"}`;
 }
 
 /**

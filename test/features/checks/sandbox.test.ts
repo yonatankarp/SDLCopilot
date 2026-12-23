@@ -187,9 +187,9 @@ test("checks get a private HOME and none of your other env vars", sbx, async () 
     const r = await runCheck(js(worktree, `console.log([process.env.HOME, process.env.LAB_TEST_SECRET ?? "unset", process.env.CI].join("|"))`), worktree, worktree, new AbortController().signal);
     const [home, secret, ci] = r.output.trim().split("|");
     assert.deepEqual([secret, ci], ["unset", "true"]);
-    // Windows gives the check the sandbox account's own HOME and profile folders; elsewhere it's our check home.
+    // Windows gives the check the sandbox account's own HOME and profile folders; elsewhere the ticket's own, in check-home.
     if (win) assert.notEqual(home, os.homedir());
-    else assert.equal(home, path.join(dataDir, "check-home"));
+    else assert.equal(home, path.join(dataDir, "check-home", "homes", "t-1"));
   } finally {
     delete process.env.LAB_TEST_SECRET;
   }
@@ -230,11 +230,31 @@ test("the lab's data folder stays unreadable even outside home: lab.db, other ti
   assert.doesNotMatch((await run(READ("../t-2/other.txt"))).output, /other ticket/);
 });
 
-test("toolchainDirs: the top folder in home of each PATH entry, never home itself", () => {
+test("toolchainDirs: each PATH entry's tool folder in home (a bin's install folder), never home or a folder right in it", () => {
   const home = path.resolve("/Users/me"); // D:\Users\me on Windows
   const java = path.join(home, ".sdkman/candidates/java/current");
   const PATH = [path.join(java, "bin"), path.resolve("/opt/homebrew/bin"), home, "relative/bin", path.join(home, ".nvm/versions/node/v26/bin")].join(path.delimiter);
-  assert.deepEqual(toolchainDirs({ PATH, JAVA_HOME: java }, home).sort(), [path.join(home, ".nvm"), path.join(home, ".sdkman")]);
+  assert.deepEqual(toolchainDirs({ PATH, JAVA_HOME: java }, home).sort(), [path.join(home, ".nvm/versions/node/v26"), java]);
+});
+
+test("proof: toolchainDirs grants the PATH entry, never a shared top folder like ~/Library", () => {
+  const home = path.resolve("/Users/me");
+  const pnpm = path.join(home, "Library", "pnpm"); // pnpm's default PATH entry on macOS
+  const dirs = toolchainDirs({ PATH: pnpm }, home);
+  assert.ok(!dirs.includes(path.join(home, "Library")), `all of ~/Library becomes readable: ${JSON.stringify(dirs)}`);
+  assert.deepEqual(toolchainDirs({ PATH: path.join(home, ".local", "bin") }, home), [path.join(home, ".local", "bin")], "not all of ~/.local");
+});
+
+test("proof: one ticket's check can't plant files in another ticket's check HOME", sbx, async () => {
+  const dataDir = privateDir("lab-data-");
+  const [t1, t2] = ["worktrees/t-1", "worktrees/t-2"].map((d) => path.join(dataDir, d));
+  for (const d of [t1, t2]) fs.mkdirSync(path.join(d, ".git"), { recursive: true });
+  const runCheck = await createCheckRunner({ dataDir, allowedDomains: [], timeoutMs: 20_000 });
+  // Ticket 1 plants an .npmrc in its HOME; ticket 2's check then reads its own HOME.
+  const plant = await runCheck(js(t1, `require("fs").writeFileSync(require("path").join(process.env.HOME, ".npmrc"), "PROOF-PLANTED")`), t1, t1, new AbortController().signal);
+  assert.equal(plant.exitCode, 0, plant.output);
+  const read = await runCheck(js(t2, `try { process.stdout.write(require("fs").readFileSync(require("path").join(process.env.HOME, ".npmrc"), "utf8")) } catch { process.stdout.write("none") }`), t2, t2, new AbortController().signal);
+  assert.doesNotMatch(read.output, /PROOF-PLANTED/, "ticket 1's .npmrc runs in ticket 2's npm");
 });
 
 test("Ctrl+C and kill still stop a process that started the sandbox", { skip: sbx.skip || (process.platform === "win32" && "no POSIX signals on Windows") }, async () => {

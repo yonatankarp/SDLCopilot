@@ -606,6 +606,15 @@ test("all green: the lab merges that very commit, then removes the worktree and 
   assert.equal(git(s.repo, "branch", "--list", s.branch), "");
 });
 
+test("proof: a reviewer's CHANGES_REQUESTED stops the auto-merge, even with CI green, and waits for you", async () => {
+  const s = await opened();
+  s.pr.statusCheckRollup = [PASSED];
+  Object.assign(s.pr, { reviewDecision: "CHANGES_REQUESTED" }); // a review with no text: nothing for the agent to address
+  await s.shipper.poll();
+  assert.equal(merges(s).length, 0, "the lab merged a PR a reviewer asked changes on");
+  assert.equal(s.store.getTicket("t-1")!.status, "pr_needs_you");
+});
+
 test("a merge GitHub refuses (a required review) waits for you; once you merge it on GitHub, it's cleaned up", async () => {
   const s = await opened();
   s.pr.statusCheckRollup = [PASSED];
@@ -1057,12 +1066,17 @@ test("no CI on the merge commit gives up after the default 120 minutes", async (
   assert.equal(s.opened.length, 0);
 });
 
-test("a custom watch limit gives up on pending checks with a note", async () => {
+test("checks still running keep the watch past the limit, up to 24 hours", async () => {
   const s = await labMerged({ ciWatchMin: 30 });
   s.commits.m1.runs = [run("test (linux)", null)];
   s.tick(31 * 60_000);
   await s.shipper.poll();
-  assert.match(noteOf(s, "gave_up")[0].text, /CI on main didn't finish within 30 minutes/);
+  assert.equal(watchRows(s)[0].state, "watching", "a queued or running job is still alive");
+  assert.equal(noteOf(s, "gave_up").length, 0);
+  s.tick(24 * 60 * 60_000);
+  await s.shipper.poll();
+  assert.equal(watchRows(s)[0].state, "gave_up");
+  assert.match(noteOf(s, "gave_up")[0].text, /CI on main didn't finish within 1440 minutes/);
   assert.equal(s.opened.length, 0);
 });
 
