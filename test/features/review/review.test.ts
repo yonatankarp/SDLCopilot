@@ -6,7 +6,7 @@ import path from "node:path";
 import { REVIEW_TOOLS } from "../../../src/features/review/index.ts";
 import { followUp, judge, renderReview, REVIEW_SCHEMA, reviewFixPrompt, reviewPrompt, rowFindings, stuck, type Finding } from "../../../src/features/review/prompts.ts";
 import { fixPrompt } from "../../../src/features/checks/prompts.ts";
-import type { CheckResult } from "../../../src/features/checks/sandbox.ts";
+import type { CheckResult } from "../../../src/core/sandbox.ts";
 import { securityFixPrompt, type SecurityFinding } from "../../../src/features/security/prompts.ts";
 import { PASS, setup, msg, result, isReview, isSecurity, verdict, verdictFlag, secVerdict, BLOCKING, SUGGESTION } from "../../lab.ts";
 import { SECURITY_PATTERNS } from "../../../src/features/security/patterns.ts";

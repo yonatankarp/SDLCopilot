@@ -11,7 +11,8 @@ import { gitAsync } from "../../core/git.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { agentSandbox, blockedHosts, buildToolEnv, cantStart, commitPaths, gradleShared, ticketHome, type RunCheck } from "./sandbox.ts";
+import { blockedHosts, buildToolEnv, cantStart, gradleShared, ticketHome, type RunCheck } from "./sandbox.ts";
+import { agentSandbox, commitPaths } from "../../core/sandbox.ts";
 import { changesTest, TEST_PATTERNS, testPatternsOf } from "./tests.ts";
 
 export interface CheckSettings {

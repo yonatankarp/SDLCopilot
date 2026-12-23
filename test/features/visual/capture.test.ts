@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { createCaptureRunner, playwrightCoreDir, prerequisites, type CaptureRequest } from "../../../src/features/visual/capture.ts";
 import type { Surface } from "../../../src/features/visual/config.ts";
 import type { Ticket } from "../../../src/core/store.ts";
-import type { CheckResult } from "../../../src/features/visual/capture.ts";
+import type { CheckResult } from "../../../src/core/sandbox.ts";
 
 const all = () => true;
 const none = () => false;

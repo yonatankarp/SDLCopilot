@@ -5,7 +5,7 @@ import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import type { QueryFn } from "../../src/core/runner.ts";
 import { openStore, type Ticket } from "../../src/core/store.ts";
 import { createTicket, envPath, makeLab, msg, result, until } from "../lab.ts";
-import { commitPaths } from "../../src/features/checks/sandbox.ts";
+import { commitPaths } from "../../src/core/sandbox.ts";
 
 /** A lab whose runs each wait until the test lets them finish (or ask you something). */
 function pool(maxParallel: number, n: number) {
