@@ -12,7 +12,7 @@ import { issues } from "../../../src/features/issues/index.ts";
 import { shipping } from "../../../src/features/ship/index.ts";
 import { deleteImageBranch, publishImages, replaceSection, section } from "../../../src/features/visual/publish.ts";
 import { parseRiskyPaths } from "../../../src/features/ship/risky.ts";
-import { decisions, fileStats } from "../../../src/features/ship/ship.ts";
+import { decidedSection, decisions, fileStats } from "../../../src/features/ship/ship.ts";
 import { type Gh, githubOrigin } from "../../../src/core/git.ts";
 import { branchOf } from "../../../src/features/tickets/repos.ts";
 import { createTicket, makeLab, MODELS, result, type TestTicket } from "../../lab.ts";
@@ -313,6 +313,36 @@ test("decisions: the agent's latest 'Decided without you' sections, none left ou
   ];
   assert.equal(decisions(items), "- Used a Set.\n- Kept the old flag name.\n- Kept the log format.");
   assert.equal(decisions([{ kind: "assistant", text: "No section." }]), "");
+});
+
+test("decidedSection: the approved plan's decisions and the build's, in two groups", () => {
+  const items = [
+    { kind: "plan", text: "## Goal\nx\n\n## Decided without you\n\n- Kept the old route as an alias", meta: { state: "approved" } },
+    { kind: "assistant", text: "Done.\n\n## Decided without you\n\n- Used a 30 s timeout" },
+  ];
+  assert.equal(decidedSection(items), "### Plan\n\n- Kept the old route as an alias\n\n### Build\n\n- Used a 30 s timeout");
+});
+
+test("decidedSection: empty groups are left out, and earlier plans and planning runs don't count", () => {
+  const plan = (text: string, state = "approved") => ({ kind: "plan", text, meta: { state } });
+  const build = { kind: "assistant", text: "Done.\n\n## Decided without you\n\n- Used a 30 s timeout" };
+  assert.equal(decidedSection([plan("## Goal\nx\n\n## Decided without you\n\nnone"), build]), "### Build\n\n- Used a 30 s timeout");
+  assert.equal(decidedSection([plan("## Goal\nx\n\n## Decided without you\n\nnone"), { kind: "assistant", text: "Done." }]), "");
+  const old = "## Decided without you\n\n- Old choice";
+  const out = decidedSection([{ kind: "assistant", text: old }, plan(old, "changes_requested"), plan("## Goal\ny"), build]);
+  assert.ok(!out.includes("Old choice"), out);
+  assert.equal(out, "### Build\n\n- Used a 30 s timeout");
+});
+
+test("the PR body groups the plan's and the build's decisions", async () => {
+  const s = setup();
+  s.lab.addItem("t-1", { kind: "plan", text: "## Goal\nFix add.\n\n## Decided without you\n\n- Kept the old route as an alias", meta: { state: "approved" } });
+  s.lab.addItem("t-1", { kind: "assistant", text: "Done.\n\n## Decided without you\n\n- Used a 30 s timeout", meta: {} });
+  write(s.worktree, "math.js", "export const add = (a, b) => a + b;\n");
+  s.shipper.afterDone("t-1");
+  await s.settled();
+  const create = s.calls.find((c) => c[0] === "pr" && c[1] === "create")!;
+  assert.ok(create[create.indexOf("--body") + 1].includes("## Decided without you\n\n### Plan\n\n- Kept the old route as an alias\n\n### Build\n\n- Used a 30 s timeout"));
 });
 
 // Step 09c: the lab looks after the open PR.

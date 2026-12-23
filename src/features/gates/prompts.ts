@@ -141,7 +141,7 @@ export function planSchema(extra: { key: string; schema: Record<string, unknown>
 /** What the check sandbox runs commands with on this OS. */
 const CHECK_SHELL = process.platform === "win32" ? "cmd.exe" : "bash";
 
-export function planPrompt(task: string, extra: { instructions: string }[] = []): string {
+export function planPrompt(task: string, extra: { instructions: string }[] = [], decides = false): string {
   return `You are in the PLANNING phase. You can read the code but not change it, and a human reviews your plan before any code is written.
 
 Investigate what the task needs, then return four things as structured output: \`plan\`, \`checkCommand\`, \`blocker\` and \`tasks\`.
@@ -161,14 +161,14 @@ How we will know it works: tests to add or run, commands, what to look at. If th
 
 ## Risks and open questions
 Anything the reviewer should decide or watch out for. Write "None" if there are none.
-
+${decides ? `\n## Decided without you\nEach choice you made without asking, in one line. Write "none" if there are none.\n` : ""}
 \`checkCommand\` is one ${CHECK_SHELL} command, run from the repository root, that proves the work: this repo's own tests, lint or build, including tests your plan adds. Find it in the build files, README or CI config; the repo may use any language or build tool. After the build, the server runs it automatically, in a sandbox that reaches only the internet hosts the user allowed (often none), with an empty private HOME: assume it can't install or download anything that isn't already there. Use an empty string if there is nothing meaningful to run, and say so in the plan. Don't write one-off inline scripts as the check.
 
 \`tasks\` is the ordered task list: small items, each buildable in one run, each with its own \`checkCommand\` (one command, run the same way as the full check, that passes once that item is done). Each item has a number, a short title, what it changes (pointing at the plan's Changes) and the acceptance criteria it helps prove (\`criteria\`: AC1, AC2, ...; empty when there is no spec). Every acceptance criterion must be listed by some item. A small change gets one or two items.
 
 \`blocker\` is an empty string, unless the work can't be built from this branch as it is: the code the task changes isn't here (it lives on another branch), or it needs access or a decision only the person has. Then say why in one or two sentences, and name the branch to start from if you know it. The person can't approve a blocked plan: they move the ticket to another branch, or answer, and you plan again. Don't ask to be moved to another branch, and don't plan around a blocker with a "blocked" task.
 
-If the task is ambiguous, ask with AskUserQuestion before planning. Be concrete (names, not ideas) and short where the code makes the change obvious.
+${decides ? `Nobody will answer questions while you plan. Where the task is unclear or has real options, take the choice most consistent with the request, the spec and the code, and list it under "Decided without you". Decide how to build it, not what to build.` : "If the task is ambiguous, ask with AskUserQuestion before planning."} Be concrete (names, not ideas) and short where the code makes the change obvious.
 ${extra.map((e) => `\n${e.instructions}\n`).join("")}
 Task:
 ${task}`;
@@ -189,9 +189,9 @@ You are still in the ${phase} phase (read-only). Return the full revised ${what}
 }
 
 /** After the spec is approved, the same session plans its implementation. */
-export function planFromSpecPrompt(note: string, extra: { instructions: string }[] = []): string {
+export function planFromSpecPrompt(note: string, extra: { instructions: string }[] = [], decides = false): string {
   const task = "Plan the implementation of the approved spec above. The requirements are settled; the plan says how. Cover every acceptance criterion.";
-  return planPrompt(note ? `${task}\n\nNote from the reviewer:\n${note}` : task, extra);
+  return planPrompt(note ? `${task}\n\nNote from the reviewer:\n${note}` : task, extra, decides);
 }
 
 /** What the build starts from: it runs in a new session, so these are all it knows. No spec: the request instead. */
@@ -316,6 +316,8 @@ export function planCheckPrompt(spec: string, note: string, plan: string, checkC
 Go through every acceptance criterion in the spec (AC1, AC2, ...). A criterion is covered when the plan changes what it needs (files, functions) and names a test or check that would fail without the change. Read the code the plan names where you need to: a file, function or test it relies on that doesn't exist, or works differently than the plan assumes, is a problem.
 
 Also report as problems: the plan contradicts the spec or does something it rules out (non-goals), leaves out a requirement, drops or weakens an existing test, or its check command wouldn't run the repository's tests (the build is judged by it). Report as a problem, naming the step, every step that acts outside the worktree: pushing a branch, opening a pull request, dispatching or re-running CI, posting on or closing an issue (the pull request's "Closes" line closes it on merge). The build can't do those without the person and stops there, so the person approves them now or the plan drops them. Don't report style, or choices the spec leaves open: those are the plan's to make.
+
+The plan may end with a "Decided without you" section: choices the planner made without asking anyone. Judge each one. Report as a problem, quoting the decision, every one that contradicts the spec, contradicts the note the human approved the spec with, or settles what to build (behaviour, scope, a requirement) that the spec should have settled, rather than how to build it. A choice about how to build something the spec leaves open is the plan's to make: don't report it.
 
 <spec>
 ${spec}

@@ -48,7 +48,7 @@ export interface GateSettings {
 }
 
 /** The spec and plan phases can look but not touch: nothing here writes or runs commands. */
-export const PLAN_TOOLS = ["Read", "Glob", "Grep", "AskUserQuestion"];
+export const PLAN_TOOLS = ["Read", "Glob", "Grep", "AskUserQuestion"]; // the plan phase drops AskUserQuestion when the planner decides (session)
 /** The plan check reads and reports: no questions (it decides for you, or hands the plan to you). */
 const CHECK_TOOLS = ["Read", "Glob", "Grep"];
 const strong = { tier: "strong", effort: "high" }; // a strong model decides what and how; a cheaper one builds
@@ -57,6 +57,9 @@ export const AUTO_PLAN_REVISIONS = 2;
 /** What the spec and plan phases of an auto-approved ticket are told: no one answers, so they decide. */
 export const EXPLAIN_NOTE = `A person approves your file edits and commands. Before each Edit, Write or Bash call, write one or two sentences saying why it is needed (what it fixes or adds, and for which part of the request): they see them next to the change.`;
 export const AUTO_NOTE = `Nobody will answer questions on this ticket: it runs on auto-approve, and your document is approved without a person reading it. Where something is unclear or has real options, take the choice most consistent with the request and the code, and end the document with a "Decided without you" section listing each such choice in one line (or "none").`;
+
+/** What the plan phase is told when "Planner decides" is on: no one answers, so it decides and lists its choices. */
+export const PLANNER_NOTE = `Nobody will answer questions while you plan this ticket: the person chose to let the planner decide. Where something is unclear or has real options, take the choice most consistent with the request, the spec and the code, and end the plan with a "Decided without you" section listing each such choice in one line (or "none"). The spec settles what to build: decide only how to build it. A decision about behaviour or scope that the spec should have made is reported by the plan check as a problem.`;
 
 /**
  * Steps 02 and 03c: a ticket starts with a spec (what and why) or a plan (how), read-only, and each waits for you.
@@ -187,7 +190,7 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
       store.updateTicket(ticketId, { phase: "plan" });
       addItem(ticketId, note);
       milestone(ticketId, "spec approved");
-      enqueue(ticketId, planFromSpecPrompt(feedback, core.planOutputs()), { resume: true, byYou: !by });
+      enqueue(ticketId, planFromSpecPrompt(feedback, core.planOutputs(), !t!.plannerAsks), { resume: true, byYou: !by });
     } else {
       const proposed = store.listItems(ticketId).findLast((i) => i.kind === "plan")?.meta.checkCommand;
       const checkCommand = edited ?? (typeof proposed === "string" ? proposed : "");
@@ -233,7 +236,7 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
         if (issue) made.push({ i, title: part.title, ...issue });
         else {
           if (!start) throw new Error("This server can't start tickets for the other parts");
-          const other = await start({ repo: t.repo, title: part.title, prompt: `${part.body}\n\n(Split from ticket ${t.id}: ${t.title}.)`, autoApprove: t.autoApprove });
+          const other = await start({ repo: t.repo, title: part.title, prompt: `${part.body}\n\n(Split from ticket ${t.id}: ${t.title}.)`, autoApprove: t.autoApprove, plannerDecides: !t.plannerAsks });
           made.push({ i, title: part.title, ref: other.id });
         }
         save();
@@ -290,9 +293,13 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
     ],
     // Auto-approve: the spec and plan decide what they'd have asked (the tool is gone: the runner drops it).
     // Otherwise you approve its calls: it says why first, and the request card shows that next to the diff.
-    session: (r) => (r.ticket.autoApprove ? (r.phase.name === "spec" || r.phase.name === "plan" ? { instructions: AUTO_NOTE } : undefined) : { instructions: EXPLAIN_NOTE }),
+    session: (r) => {
+      if (r.ticket.autoApprove) return r.phase.name === "spec" || r.phase.name === "plan" ? { instructions: AUTO_NOTE } : undefined;
+      if (r.phase.name === "plan" && !r.ticket.plannerAsks) return { instructions: `${EXPLAIN_NOTE}\n\n${PLANNER_NOTE}`, withoutTools: ["AskUserQuestion"] };
+      return { instructions: EXPLAIN_NOTE };
+    },
     // Requirements first unless you untick it (small fixes): then the plan.
-    begin: (_ticket, { prompt, body }) => (body.specFirst !== false ? { phase: "spec", prompt: specPrompt(prompt) } : { phase: "plan", prompt: planPrompt(prompt, core.planOutputs()) }),
+    begin: (ticket, { prompt, body }) => (body.specFirst !== false ? { phase: "spec", prompt: specPrompt(prompt) } : { phase: "plan", prompt: planPrompt(prompt, core.planOutputs(), !ticket.plannerAsks) }),
     routes: approvalRoutes(core, decide, blockerOf, decideSplit),
     on: {
       cancelling: (ticketId, s) => {

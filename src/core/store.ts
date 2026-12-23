@@ -30,6 +30,8 @@ export interface Ticket {
   statusSince: number;
   /** You chose, when you made it, to let it run without you: no gates, no questions, a tool ask is denied. */
   autoApprove?: boolean;
+  /** Made with "Planner decides" off: the plan phase may ask you questions. Off (the default): the planner decides. */
+  plannerAsks?: boolean;
 }
 
 export interface Item {
@@ -96,6 +98,8 @@ const MIGRATIONS = [
    CREATE INDEX cost_log_ts ON cost_log (ts);`,
   // 9. Tickets that run without you (auto-approve), chosen per ticket when it's made. Older ones: no.
   `ALTER TABLE tickets ADD COLUMN auto_approve INTEGER NOT NULL DEFAULT 0;`,
+  // 10. The plan phase may ask (Planner decides off), chosen per ticket when it's made. Older ones: it decides.
+  `ALTER TABLE tickets ADD COLUMN planner_asks INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 function migrate(db: DatabaseSync): void {
@@ -151,6 +155,7 @@ export function openStore(file: string) {
     createdAt: r.created_at,
     statusSince: r.status_since ?? r.created_at,
     autoApprove: !!r.auto_approve,
+    plannerAsks: !!r.planner_asks,
   });
   const SELECT = `SELECT *, (SELECT MAX(ts) FROM status_log s WHERE s.ticket_id = tickets.id) AS status_since FROM tickets`;
   const toItem = (r: any): Item => ({
@@ -189,11 +194,11 @@ export function openStore(file: string) {
 
     createTicket(t: Omit<Ticket, "statusSince">): void {
       db.prepare(
-        `INSERT INTO tickets (id, repo, title, prompt, model, models, status, phase, branch, worktree, session_id, cost_usd, prior_cost_usd, created_at, auto_approve)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO tickets (id, repo, title, prompt, model, models, status, phase, branch, worktree, session_id, cost_usd, prior_cost_usd, created_at, auto_approve, planner_asks)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         t.id, t.repo, t.title, t.prompt, (t.models.build ?? Object.values(t.models)[0])?.model ?? "", JSON.stringify(t.models), t.status, t.phase, t.branch, t.worktree, t.sessionId,
-        t.costUsd, t.priorCostUsd, t.createdAt, t.autoApprove ? 1 : 0,
+        t.costUsd, t.priorCostUsd, t.createdAt, t.autoApprove ? 1 : 0, t.plannerAsks ? 1 : 0,
       ); // model: still filled, for the NOT NULL column from step 01
       db.prepare(`INSERT INTO status_log VALUES (?, ?, ?)`).run(t.id, t.status, t.createdAt);
     },

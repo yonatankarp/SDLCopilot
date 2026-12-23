@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { ciPlanOutput, renderCiOnly } from "../../../src/features/checks/ci.ts";
-import { planCheckPrompt, specPrompt } from "../../../src/features/gates/prompts.ts";
-import { EXPLAIN_NOTE, PLAN_TOOLS, renderDoc } from "../../../src/features/gates/index.ts";
+import { planCheckPrompt, planPrompt, specPrompt } from "../../../src/features/gates/prompts.ts";
+import fs from "node:fs";
+import { EXPLAIN_NOTE, PLAN_TOOLS, PLANNER_NOTE, renderDoc } from "../../../src/features/gates/index.ts";
 import { openStore, type Item, type Ticket } from "../../../src/core/store.ts";
 import { createTicket, makeLab, MODELS, PASS, setup, msg, result, PLAN, planCheck, planResult, SPEC, specResult, SPLIT, verdict } from "../../lab.ts";
 import { KEEP_AS_ONE } from "../../../src/features/gates/prompts.ts";
@@ -18,7 +19,8 @@ test("plan phase: read-only tools, and the final message becomes a plan waiting 
   runner.enqueue("t-1", "plan it");
   await review;
 
-  assert.deepEqual(calls[0].tools, ["Read", "Glob", "Grep", "AskUserQuestion"], "no Edit, Write or Bash while planning");
+  assert.deepEqual(calls[0].tools, ["Read", "Glob", "Grep"], "no Edit, Write or Bash while planning, and the planner decides: no questions");
+  assert.ok(String(calls[0].systemPrompt).includes(PLANNER_NOTE));
   const items = store.listItems("t-1");
   const plan = items.find((i) => i.kind === "plan")!;
   assert.equal(plan.text, PLAN);
@@ -84,7 +86,7 @@ test("requesting changes re-runs planning with the feedback, still read-only", a
   await wait;
 
   assert.match(seen[1], /Also add a test\./);
-  assert.deepEqual(calls[1].tools, ["Read", "Glob", "Grep", "AskUserQuestion"]);
+  assert.deepEqual(calls[1].tools, ["Read", "Glob", "Grep"], "a revision after you send the plan back can't ask either");
   assert.equal(store.getTicket("t-1")!.phase, "plan");
   const plans = store.listItems("t-1").filter((i) => i.kind === "plan");
   assert.deepEqual(plans.map((p) => p.meta.state), ["changes_requested", "pending"], "the old plan keeps its verdict, the new one waits");
@@ -194,6 +196,10 @@ test("spec first: spec → changes → approved spec → plan (same session) →
   assert.match(prompts[2], /PLANNING phase[\s\S]*approved spec[\s\S]*Keep it small\./);
   assert.deepEqual(Object.keys((calls[2].outputFormat as any).schema.properties), ["plan", "checkCommand", "blocker", "tasks", "ciOnly"]);
   assert.equal(calls[2].resume, "s-1", "the planner sees the spec conversation");
+  assert.match(prompts[2], /## Decided without you/);
+  assert.match(prompts[2], /Nobody will answer questions while you plan/);
+  assert.doesNotMatch(prompts[2], /AskUserQuestion/);
+  assert.ok(!(calls[2].tools as string[]).includes("AskUserQuestion"), "the planner decides: no questions");
   // The plan check: a fresh, read-only reader of the approved spec and the plan.
   assert.deepEqual(calls[3].tools, ["Read", "Glob", "Grep"]);
   assert.equal(calls[3].resume, undefined);
@@ -299,6 +305,7 @@ test("Split with no GitHub issue: the other parts start as lab tickets, the tick
   await review;
   assert.equal(runs, 1, "no new spec run: the spec was written for the kept part");
   assert.deepEqual(started.map((b) => [b.repo, b.title, b.autoApprove]), [["/tmp/repo", "Bot --avoid-endings flag", false], ["/tmp/repo", "Store packing", false]]);
+  assert.deepEqual(started.map((b) => b.plannerDecides), [true, true]);
   assert.match(String(started[0].prompt), /^The flag\.\n\nAC1: the bot avoids endings\.\n\n\(Split from ticket t-1: t\.\)$/);
   const t = store.getTicket("t-1")!;
   assert.equal(t.title, "Narration tool");
@@ -311,6 +318,28 @@ test("Split with no GitHub issue: the other parts start as lab tickets, the tick
   assert.ok(runner.reviewSpec("t-1", true, ""), "the ticket goes on");
   await review;
   assert.match(prompts[1], /PLANNING phase/);
+});
+
+test("a split part keeps its parent's Planner decides off", async () => {
+  let runs = 0;
+  const started: Record<string, unknown>[] = [];
+  const start = async (body: Record<string, unknown>) => {
+    started.push(body);
+    return { id: `t-new-${started.length}` } as Ticket;
+  };
+  const { runner, statusIs } = setup(async function* () {
+    runs++;
+    if (runs === 1) yield specResult(SPEC, SPLIT);
+    else yield planResult("npm test");
+  }, "spec", { start, plannerAsks: true });
+  let review: Promise<unknown> = statusIs("split_review");
+  runner.enqueue("t-1", "spec it");
+  await review;
+  review = statusIs("spec_review");
+  assert.equal(await runner.reviewSplit("t-1", true), true);
+  await review;
+  assert.equal(started.length, 2);
+  assert.ok(started.every((b) => b.plannerDecides === false));
 });
 
 test("Keep as one: the spec is written again for the whole request, and a split it proposes again is not asked twice", async () => {
@@ -555,4 +584,83 @@ test("ticket 1a22, a34c: the spec never makes closing the issue a criterion, a r
   assert.match(spec, /lists several things \("A, B and C"\) usually bundles several deliverables: propose a split/);
   assert.doesNotMatch(spec, /When in doubt, keep it as one/);
   assert.match(planCheckPrompt("spec", "", "plan", "full", []), /posting on or closing an issue/);
+});
+
+test("who may ask: the spec always, the plan only with Planner decides off", async () => {
+  for (const plannerAsks of [false, true]) {
+    let runs = 0;
+    const { runner, calls, statusIs } = setup(async function* () {
+      runs++;
+      if (runs === 1) yield specResult(SPEC);
+      else if (runs === 2) yield planResult("node --test");
+      else if (runs === 3) yield planCheck(true);
+      else yield result(0.02);
+    }, "spec", { plannerAsks });
+    let review = statusIs("spec_review");
+    runner.enqueue("t-1", "spec it");
+    await review;
+    const done = statusIs("done");
+    runner.reviewSpec("t-1", true, "");
+    await done;
+    assert.ok((calls[0].tools as string[]).includes("AskUserQuestion"), "the spec asks whatever the setting says");
+    assert.equal((calls[1].tools as string[]).includes("AskUserQuestion"), plannerAsks);
+    assert.equal(String(calls[1].systemPrompt).includes(PLANNER_NOTE), !plannerAsks);
+  }
+});
+
+test("the first plan without a spec decides unless Planner decides is off", () => {
+  for (const plannerAsks of [false, true]) {
+    const { store, runner } = setup(async function* () {}, "plan");
+    const first = runner.begin({ ...store.getTicket("t-1")!, plannerAsks }, { prompt: "p", body: { specFirst: false } })!;
+    assert.equal(first.phase, "plan");
+    if (!plannerAsks) {
+      assert.match(first.prompt, /Nobody will answer questions while you plan/);
+      assert.match(first.prompt, /## Decided without you/);
+      assert.doesNotMatch(first.prompt, /AskUserQuestion/);
+    } else {
+      assert.match(first.prompt, /ask with AskUserQuestion before planning/);
+      assert.doesNotMatch(first.prompt, /## Decided without you/);
+    }
+  }
+  assert.match(planPrompt("task"), /ask with AskUserQuestion before planning/);
+});
+
+test("a plan decision the check reports hands the plan to you, or back to the planner on auto-approve", async () => {
+  for (const autoApprove of [false, true]) {
+    let runs = 0;
+    const { store, runner, prompts, statusIs } = setup(async function* (options) {
+      runs++;
+      const check = (options.outputFormat as any)?.schema?.properties?.criteria;
+      if (runs === 1) yield specResult(SPEC);
+      else if (check) yield planCheck(true, ["'add() returns a string' contradicts AC1"]);
+      else if ((options.outputFormat as any)?.schema?.properties?.plan) yield planResult("node --test", [], "", `${PLAN}\n\n## Decided without you\n\n- add() returns a string.`);
+      else yield result(0.02);
+    }, "spec", { autoApprove });
+    const specReview = statusIs("spec_review");
+    const review = statusIs(autoApprove ? "done" : "plan_review");
+    runner.enqueue("t-1", "spec it");
+    if (!autoApprove) {
+      await specReview;
+      runner.reviewSpec("t-1", true, "");
+    }
+    await review;
+    const items = store.listItems("t-1");
+    const checkPrompt = prompts.find((p) => /You are checking an implementation plan/.test(p))!;
+    assert.match(checkPrompt, /<plan>[\s\S]*- add\(\) returns a string\.[\s\S]*<\/plan>/);
+    assert.match(checkPrompt, /Decided without you[\s\S]*contradicts the spec[\s\S]*note the human approved[\s\S]*should have settled/);
+    if (autoApprove) assert.equal(items.find((i) => i.kind === "plancheck")!.meta.next, "revise");
+    else {
+      assert.equal(store.getTicket("t-1")!.status, "plan_review");
+      assert.equal(items.findLast((i) => i.kind === "plan")!.meta.state, "pending");
+      assert.ok(renderDoc(store.getTicket("t-1")!, items, "plan")!.includes("## Decided without you\n\n- add() returns a string."));
+    }
+  }
+});
+
+test("the step 09 note describes Planner decides", () => {
+  const note = fs.readFileSync(new URL("../../../docs/design-notes/steps/09-autonomy.md", import.meta.url), "utf8");
+  assert.doesNotMatch(note, /plan phase still has AskUserQuestion/);
+  assert.match(note, /Planner decides/);
+  assert.match(note, /on by default/);
+  assert.match(note, /How this ticket runs/);
 });

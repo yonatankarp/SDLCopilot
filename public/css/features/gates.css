@@ -24,3 +24,14 @@
 .split-part h4 { display: inline; margin: 0 var(--space-2) 0 0; }
 .split-part.kept { box-shadow: var(--shadow), inset 3px 0 0 var(--tone-success); }
 .split-spec { margin-top: var(--space-3); }
+
+/* The new-ticket dialog's run settings: one section, each setting a block (name, meaning, switch). */
+.run-settings { display: flex; flex-direction: column; padding-top: var(--space-3); border-top: .5px solid var(--separator); }
+.run-settings h3 { margin: 0; }
+.run-settings > p.muted { margin: 2px 0 var(--space-2); font-size: var(--text-sm); }
+.run-setting { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2) var(--space-4); align-items: center; padding: var(--space-2) 0; }
+.run-setting + .run-setting { border-top: .5px solid var(--separator); }
+.run-setting label { font-weight: 600; }
+.run-setting p { margin: 2px 0 0; font-size: var(--text-sm); }
+.run-setting-lock { color: var(--label-2); }
+.run-setting .switch:disabled { opacity: .55; cursor: not-allowed; }
