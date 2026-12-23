@@ -644,6 +644,9 @@ export function createShipper(deps: ShipDeps) {
     } catch {}
   }
 
+  /** Tickets whose held PR the lab is merging now (Merge clicked twice). */
+  const mergingHeld = new Set<string>();
+
   /** The branch stays: it holds the work and its audit trail. */
   function removeWorktree(t: ShipTicket): void {
     if (fs.existsSync(t.worktree)) labGit(t.repo)("worktree", "remove", "--force", t.worktree);
@@ -707,26 +710,33 @@ export function createShipper(deps: ShipDeps) {
     async mergeHeld(id: string): Promise<void> {
       const t = ticket(id);
       if (!t || t.status !== "pr_held" || !t.prUrl) throw new HttpError(409, "The pull request isn't waiting for you to merge");
-      const gh = (args: string[]) => deps.gh(args, t.repo);
-      let view: PrView;
+      // Busy before the first await: a second Merge click while this one talks to GitHub doesn't merge again.
+      if (mergingHeld.has(id)) throw new HttpError(409, "The lab is already merging this pull request");
+      mergingHeld.add(id);
       try {
-        view = JSON.parse(await gh(["pr", "view", t.prUrl, "--json", PR_FIELDS])) as PrView;
-      } catch (e) {
-        throw new HttpError(502, message(e));
+        const gh = (args: string[]) => deps.gh(args, t.repo);
+        let view: PrView;
+        try {
+          view = JSON.parse(await gh(["pr", "view", t.prUrl, "--json", PR_FIELDS])) as PrView;
+        } catch (e) {
+          throw new HttpError(502, message(e));
+        }
+        // Merged or closed on GitHub before the poll saw it: the ticket goes on as the poll would take it, no error.
+        if (view.state !== "OPEN") return closed(t, view.state === "MERGED");
+        if (view.isDraft) throw new HttpError(409, "The pull request is a draft: release the hold first");
+        if (view.headRefOid !== prState(core, id)?.heldSha) throw new HttpError(409, "The pull request changed since it was held: the lab checks it again");
+        if (checksOf(view.statusCheckRollup).state !== "passed") throw new HttpError(409, "CI is not passing on the pull request");
+        try {
+          await gh(["pr", "merge", t.prUrl, `--${deps.mergeMethod ?? "merge"}`, "--match-head-commit", view.headRefOid]);
+        } catch (e) {
+          throw new HttpError(502, message(e));
+        }
+        note(t, "You approved the merge: the lab merged the pull request.", { watch: "merged", sha: view.headRefOid, by: "you" });
+        await recordMerge(t, view.baseRefName, gh);
+        await closed(t, true);
+      } finally {
+        mergingHeld.delete(id);
       }
-      // Merged or closed on GitHub before the poll saw it: the ticket goes on as the poll would take it, no error.
-      if (view.state !== "OPEN") return closed(t, view.state === "MERGED");
-      if (view.isDraft) throw new HttpError(409, "The pull request is a draft: release the hold first");
-      if (view.headRefOid !== prState(core, id)?.heldSha) throw new HttpError(409, "The pull request changed since it was held: the lab checks it again");
-      if (checksOf(view.statusCheckRollup).state !== "passed") throw new HttpError(409, "CI is not passing on the pull request");
-      try {
-        await gh(["pr", "merge", t.prUrl, `--${deps.mergeMethod ?? "merge"}`, "--match-head-commit", view.headRefOid]);
-      } catch (e) {
-        throw new HttpError(502, message(e));
-      }
-      note(t, "You approved the merge: the lab merged the pull request.", { watch: "merged", sha: view.headRefOid, by: "you" });
-      await recordMerge(t, view.baseRefName, gh);
-      await closed(t, true);
     },
 
     /** What a held ticket waits on, or null when it isn't held. */

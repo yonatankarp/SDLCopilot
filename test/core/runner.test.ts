@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openStore, type Ticket } from "../../src/core/store.ts";
 import { status } from "../../src/core/statuses.ts";
-import { createTicket, FAIL, makeLab, MODELS, setup, msg, result } from "../lab.ts";
+import { createTicket, FAIL, makeLab, MODELS, setup, msg, result, SPEC, specResult } from "../lab.ts";
 import { agentEnv, leftForYou } from "../../src/core/runner.ts";
 import { ticketModels } from "../../src/core/models.ts";
 
@@ -338,6 +338,18 @@ test("continueHeld runs it once with the full budget", async () => {
   assert.equal(s.runner.continueHeld("t-1"), false, "once");
 });
 
+test("after a restart, Continue runs the held run the cap card saved", async () => {
+  const s = setup(async function* () { yield result(0.01); }, "build", { costUsd: 10.2, maxTicketUsd: 10 });
+  s.runner.enqueue("t-1", "the held prompt", { label: "review, round 1" });
+  await rest();
+  const prompts: string[] = [];
+  const restarted = makeLab({ store: s.store, maxTicketUsd: 10, query: ({ prompt }) => (prompts.push(prompt), (async function* () { yield result(0.01); })()) });
+  assert.equal(restarted.view(s.store.getTicket("t-1")!).held, "review, round 1", "the Continue button is back");
+  assert.equal(restarted.continueHeld("t-1"), true);
+  await rest();
+  assert.deepEqual(prompts, ["the held prompt"]);
+});
+
 test("a reply drops the held run", async () => {
   const s = setup(async function* () { yield result(0.01); }, "build", { costUsd: 10.2, maxTicketUsd: 10, maxBuildBudgetUsd: 3 });
   s.runner.enqueue("t-1", "p", { label: "review, round 1" });
@@ -549,4 +561,68 @@ test("agentEnv: secrets out, Claude Code's own sign-in and the cloud it names in
   const env = { PATH: "/bin", GH_TOKEN: "x", GITHUB_TOKEN: "x", NPM_TOKEN: "x", AWS_SECRET_ACCESS_KEY: "x", STRIPE_API_KEY: "x", DB_PASSWORD: "x", ANTHROPIC_API_KEY: "k", CLAUDE_CODE_OAUTH_TOKEN: "t", HTTPS_PROXY: "p" };
   assert.deepEqual(Object.keys(agentEnv(env)).sort(), ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "HTTPS_PROXY", "PATH"]);
   assert.ok(agentEnv({ ...env, CLAUDE_CODE_USE_BEDROCK: "1" }).AWS_SECRET_ACCESS_KEY, "Bedrock signs in with AWS's keys");
+});
+
+test("proof: a cancel that lands while the run is closing cancels it, instead of the spec going on to review", async () => {
+  let closing = false;
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const { store, runner } = setup(async function* () {
+    try {
+      yield specResult(SPEC);
+    } finally {
+      closing = true;
+      await gate; // the CLI takes a moment to exit
+    }
+  }, "spec");
+  runner.enqueue("t-1", "p", { phase: "spec" });
+  for (let i = 0; i < 100 && !closing; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.ok(closing);
+  assert.equal(runner.cancel("t-1"), true, "the run is still active: cancel is accepted");
+  release();
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(store.getTicket("t-1")!.status, "cancelled");
+});
+
+test("proof: a cancelled run's spend still counts toward the ticket's cost", async () => {
+  // A query as the SDK gives it: interrupt() makes it end with a result that carries the cost so far.
+  let interrupted = false;
+  const query = (options: { abortController?: AbortController }) => {
+    const gen = (async function* () {
+      yield msg({ type: "system", subtype: "init", session_id: "s-1" });
+      await new Promise<void>((r) => {
+        const tick = setInterval(() => (interrupted || options.abortController!.signal.aborted) && (clearInterval(tick), r()), 5);
+      });
+      if (!interrupted) throw new Error("aborted");
+      yield msg({ type: "result", subtype: "error_during_execution", errors: ["interrupted"], total_cost_usd: 0.02, num_turns: 1, session_id: "s-1" });
+    })();
+    return Object.assign(gen, { interrupt: async () => void (interrupted = true) });
+  };
+  const { store, runner, statusIs } = setup(query as never);
+  const running = statusIs("running");
+  runner.enqueue("t-1", "p");
+  await running;
+  const cancelled = statusIs("cancelled");
+  runner.cancel("t-1");
+  await Promise.race([cancelled, new Promise((r) => setTimeout(r, 500))]);
+  assert.equal(store.getTicket("t-1")!.costUsd, 0.02, "the run spent $0.02 before the cancel");
+});
+
+test("proof: a resumed run whose result reports $0 doesn't lower the ticket's cost", async () => {
+  let n = 0;
+  const { store, runner, statusIs } = setup(async function* () {
+    n++;
+    yield msg({ type: "system", subtype: "init", session_id: "s-1" });
+    yield n === 1
+      ? msg({ type: "result", subtype: "success", result: "ok", total_cost_usd: 0.05, num_turns: 1, session_id: "s-1" })
+      : msg({ type: "result", subtype: "error_during_execution", errors: ["resume failed"], total_cost_usd: 0, num_turns: 0, session_id: "s-1" });
+  });
+  let done = statusIs("done");
+  runner.enqueue("t-1", "p");
+  await done;
+  assert.equal(store.getTicket("t-1")!.costUsd, 0.05);
+  done = statusIs("failed");
+  runner.enqueue("t-1", "more", { resume: true });
+  await done;
+  assert.ok(store.getTicket("t-1")!.costUsd >= 0.05, `cost went back to $${store.getTicket("t-1")!.costUsd}`);
 });
