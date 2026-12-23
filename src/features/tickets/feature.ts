@@ -7,3 +7,7 @@ export const ticketForms = (repos: RepoSettings): FeatureFactory => () => ({
   name: "tickets",
   api: { forms: (repo: string): IntentForm[] => loadForms(resolveRepo(repo, repos)).forms },
 });
+
+declare module "../../core/feature.ts" {
+  interface FeatureApis { tickets: { forms: (repo: string) => IntentForm[] } }
+}

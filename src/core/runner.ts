@@ -224,17 +224,47 @@ export function createLab(deps: LabDeps) {
     sections: () => features.flatMap((f) => (f.artifacts ? [f.artifacts] : [])),
     planOutputs: () => features.flatMap((f) => (f.planOutput ? [f.planOutput] : [])),
     feature: (name) => features.find((f) => f.name === name)?.api as never,
+    counters: (job) => (job.counters[""] ?? {}) as never,
+    withCounters: (job, mine) => ({ ...job.counters, "": mine }),
     callOptions: () => ({ env: agentEnv(process.env), settingSources: [], strictMcpConfig: true, mcpServers: {}, maxBudgetUsd: deps.maxBudgetUsd }),
   };
 
+  // Who registered each status first (a feature adding to the core's, like ship's done, doesn't own it).
+  const owner = new Map<string, string>();
+  /** The core as one feature sees it: it sets only its own statuses and the core's, and keeps its own counters. */
+  function coreFor(name: () => string): Core {
+    const mine: Core = Object.create(core);
+    mine.setStatus = (id, s) => {
+      const by = owner.get(s);
+      if (by && by !== name()) throw new Error(`Feature ${name()} set the status "${s}", which is ${by}'s: ask ${by} through its api`);
+      setStatus(id, s);
+    };
+    mine.counters = (job) => (job.counters[name()] ?? {}) as never;
+    mine.withCounters = (job, counts) => {
+      const steps = features.filter((f) => f.afterBuild).map((f) => f.name);
+      const at = steps.indexOf(name());
+      return { ...Object.fromEntries(Object.entries(job.counters).filter(([k]) => !steps.slice(0, Math.max(at, 0)).includes(k))), [name()]: counts };
+    };
+    return mine;
+  }
+
   // Install the features: each sees the core; the core collects what they bring, in their order.
   for (const make of deps.features ?? []) {
-    const f = make(core) as Feature;
+    let self = "";
+    const f = make(coreFor(() => self)) as Feature;
+    self = f.name;
     features.push(f);
     // A new status, or more about one that exists (ship: done is where shipping starts).
-    for (const [name, info] of Object.entries(f.statuses ?? {})) statuses[name] = { ...statuses[name], ...info } as StatusInfo;
+    for (const [name, info] of Object.entries(f.statuses ?? {})) {
+      if (!statuses[name]) owner.set(name, f.name);
+      statuses[name] = { ...statuses[name], ...info } as StatusInfo;
+    }
     for (const p of f.phases ?? []) phases.set(p.name, p);
     if (f.migrations) store.migrateFeature(f.name, f.migrations);
+  }
+  for (const f of features) {
+    const missing = (f.requires ?? []).filter((r) => !features.some((g) => g.name === r));
+    if (missing.length) throw new Error(`Feature ${f.name} needs ${missing.join(", ")}, which isn't installed`);
   }
   const ordered = [...phases.values()].sort((a, b) => a.order - b.order);
   store.knowPhases(ordered);
@@ -541,7 +571,7 @@ export function createLab(deps: LabDeps) {
     const i = queue.findIndex((j) => j.ticketId === ticketId);
     if (i < 0) {
       // Nothing queued or running: a feature may still have work of its own going (the checks' retry).
-      if (status !== "checking") return false;
+      if (!status || !statuses[status]?.background) return false;
       hook("cancelling", ticketId, status);
       setStatus(ticketId, "cancelled");
       milestone(ticketId, "cancelled");

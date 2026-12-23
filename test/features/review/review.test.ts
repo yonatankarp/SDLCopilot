@@ -110,14 +110,16 @@ test("a new cycle (a follow-up after the review) follows up on the last review a
 
 test("on an open PR, a run that changed no code since the last passing review isn't reviewed or pushed: it goes back to watching (fbd2)", async () => {
   let since = "+fixed";
+  let prUrl: string | null = null;
+  // Ship as the review sees it: the PR's url as a field, and its api to go back to watching the PR.
   const { store, runner, prompts, statusIs } = setup(async function* (o) {
     yield isReview(o) ? verdict([SUGGESTION]) : result(0.01);
   }, "build", { checkCommand: "npm test", checks: [PASS], review: { maxRounds: 2, diff: () => "+whole", head: () => "c1", diffSince: () => since },
-    more: [() => ({ name: "ship", statuses: { pr_open: status("In review", "PR open", "success") }, api: {} })] });
+    more: [(core) => ({ name: "ship", statuses: { pr_open: status("In review", "PR open", "success") }, fields: () => ({ prUrl }), api: { watchAgain: (id: string) => core.setStatus(id, "pr_open") } })] });
   let done = statusIs("done");
   runner.enqueue("t-1", "build");
   await done;
-  store.db.prepare("UPDATE tickets SET pr_url = 'https://github.com/o/r/pull/1' WHERE id = 't-1'").run();
+  prUrl = "https://github.com/o/r/pull/1";
   const reviews = () => store.listItems("t-1").filter((i) => i.kind === "review").length;
   done = statusIs("done");
   runner.enqueue("t-1", "fix CI", { resume: true });

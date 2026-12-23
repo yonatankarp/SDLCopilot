@@ -12,13 +12,12 @@ import { fingerprint, type Link as Suggestion, SUGGEST_SCHEMA, type SuggestIssue
 
 /** The step a status shows on the issue, as a label; null: none (merged, the issue is closed). */
 export function labelFor(status: string, info: StatusInfo | undefined, phase: string): string | null {
-  if (status === "merged" || info?.step === "finished") return null;
+  if (info?.step === "finished") return null;
   if (status === "done") return "agent: shipping";
   if (status === "failed" || status === "interrupted") return "agent: stopped"; // your turn here, but the agent stopped
   if (info?.column === "Needs you") return "agent: needs you";
   if (info?.column === "Stopped") return "agent: stopped";
-  if (status === "pr_open") return "agent: pr open";
-  if (status === "checking") return "agent: checks";
+  if (info?.activity) return `agent: ${info.activity}`; // pr open, checks
   const step = info?.step ?? phase;
   return `agent: ${{ spec: "spec", plan: "plan", review: "review", ship: "shipping" }[step] ?? "building"}`;
 }
@@ -226,7 +225,7 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
     // An issue filed through a form comes back as the matching intent form's answers (the tickets feature's forms),
     // with the comments after them (appendix). Otherwise the whole issue is the request, in Blank.
     const sections = formSections(issue.body);
-    const forms = sections ? core.feature<{ forms: (repo: string) => PrefillForm[] }>("tickets")?.forms(cwd) ?? [] : [];
+    const forms = sections ? core.feature("tickets")?.forms(cwd) ?? [] : [];
     const prefill = prefillFrom(forms, sections);
     return {
       number: issue.number, title: issue.title, url: issue.url, request: renderIssue(name, issue),
@@ -349,6 +348,19 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
         const l = linkOf(ticketId);
         return l ? issueNow(gh, l.repo, l.number, store.getTicket(ticketId)!.repo) : "";
       },
-    },
+    } satisfies IssuesApi,
   };
 };
+
+export interface IssuesApi {
+  prNote: (t: Ticket) => string | undefined;
+  prOpened: (t: Ticket, url: string) => void;
+  pollReady: () => Promise<{ started: string[] }>;
+  splitOff: (t: Ticket, part: { title: string; body: string }) => Promise<{ ref: string; url: string } | null>;
+  splitDone: (t: Ticket, kept: string, made: { title: string; ref: string }[]) => Promise<void>;
+  issueNow: (ticketId: string) => Promise<string>;
+}
+
+declare module "../../core/feature.ts" {
+  interface FeatureApis { issues: IssuesApi }
+}

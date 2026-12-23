@@ -27,7 +27,7 @@ export const artifacts = ({ record = recordArtifacts as (store: Store, ticketId:
     name: "artifacts",
     decide: ({ tool, input, ticket }) => (writesAudit(tool, input, ticket.worktree) ? { ask: "", how: "asked you" } : undefined),
     /** Where a ticket's trail is, for others to point at (ship's PR text), and when its commits are done. */
-    api: { dir: (t: Ticket) => artifactDir(t), idle },
+    api: { dir: (t: Ticket) => artifactDir(t), idle } satisfies ArtifactsApi,
     // An agent run starts after the trail is committed: the agent's own commits would collide with the lab's.
     session: async ({ ticket }) => void (await idle(ticket.id)),
     on: {
@@ -42,3 +42,14 @@ export const artifacts = ({ record = recordArtifacts as (store: Store, ticketId:
     },
   };
 };
+
+export interface ArtifactsApi {
+  /** The ticket's audit-trail folder in its worktree. */
+  dir: (t: Ticket) => string;
+  /** Resolves once the ticket's audit commits in flight have landed. */
+  idle: (id: string) => Promise<void>;
+}
+
+declare module "../../core/feature.ts" {
+  interface FeatureApis { artifacts: ArtifactsApi }
+}

@@ -3,11 +3,6 @@ import { PRODUCT_SLUG } from "../../core/product.ts";
 import type { Ticket } from "../../core/store.ts";
 import { commitItem, MIN_ITEMS, noteOf, renderProgress, type Row } from "./tasks.ts";
 
-/** Statuses from the end of the work on: the card no longer shows item progress. */
-const AFTER_WORK = new Set(["done", "shipping", "ship_failed", "pr_open", "pr_needs_you", "pr_held", "merged", "pr_closed"]);
-/** Where an item-by-item ticket stops and waits for you. */
-const STOPPED = new Set(["failed", "checks_failed", "cancelled", "needs_decision", "interrupted"]);
-
 /**
  * Item-by-item build: a plan with three or more task-list items is built one item per fresh session. After each
  * item its own check runs (checks), then the server commits it and records progress (tasks.md). After the last
@@ -15,7 +10,10 @@ const STOPPED = new Set(["failed", "checks_failed", "cancelled", "needs_decision
  */
 export const tasks = (): FeatureFactory => (core) => {
   const { store, enqueue, addItem, setStatus, milestone } = core;
-  const gates = () => core.feature<{ handoff: (id: string) => { tasks: { n: number; title: string; checkCommand: string }[] }; itemPrompt: (id: string, n: number, progress: string, opts: { continuing: boolean; note: string }) => string }>("gates")!;
+  const gates = () => core.feature("gates")!; // requires: gates
+  // From the end of the work on (workDone), the card no longer shows item progress; where it stops, it waits for you (stopped).
+  const workDone = (status: string) => !!core.statuses[status]?.workDone;
+  const stopped = (status: string) => !!core.statuses[status]?.stopped;
   const handoff = (id: string) => gates().handoff(id);
   const limitHit = new Map<string, boolean>();
 
@@ -53,6 +51,7 @@ export const tasks = (): FeatureFactory => (core) => {
 
   return {
     name: "tasks",
+    requires: ["gates"], // its items and their prompts come from the approved plan
     migrations: [
       "CREATE TABLE ticket_tasks (ticket_id TEXT NOT NULL, n INTEGER NOT NULL, title TEXT NOT NULL, state TEXT NOT NULL, commit_sha TEXT, check_result TEXT, note TEXT NOT NULL DEFAULT '', continued INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (ticket_id, n))",
     ],
@@ -74,7 +73,7 @@ export const tasks = (): FeatureFactory => (core) => {
         const full = core.view(ticket).checkCommand;
         return { command: typeof full === "string" ? full : "", label: "full check" };
       },
-    },
+    } satisfies TasksApi,
     // After the checks passed (or there were none), before the review.
     async afterBuild({ ticket, job, signal, next }) {
       const cur = current(ticket.id);
@@ -83,7 +82,7 @@ export const tasks = (): FeatureFactory => (core) => {
       const total = rows(id).length;
       const check = checkOf(id, `item ${cur.n}`);
       // The audit commits run async: one in flight would take the item's commit's index (and its staged trail) with it.
-      const recorded = () => core.feature<{ idle: (id: string) => Promise<void> }>("artifacts")?.idle(id);
+      const recorded = () => core.feature("artifacts")?.idle(id);
       await recorded();
       let sha: string | null;
       try {
@@ -98,7 +97,7 @@ export const tasks = (): FeatureFactory => (core) => {
       await recorded(); // the item's audit commit lands before the next item or the full check
       const after = current(id);
       if (after) return startItem(id, after.n, { continuing: false, note: "" });
-      await core.continueAt("checks", { ticket: store.getTicket(id)!, job: { ...job, counters: {} }, signal });
+      await core.continueAt("checks", { ticket: store.getTicket(id)!, job: { ...job, counters: core.withCounters(job, {}) }, signal }); // the full check starts its rounds over
     },
     on: {
       // A message that runs while the current item has no session of its own (its queued run was lost in a restart)
@@ -127,7 +126,7 @@ export const tasks = (): FeatureFactory => (core) => {
           update(id, cur.n, { continued: true });
           return startItem(id, cur.n, { continuing: true, note: "" });
         }
-        if (!STOPPED.has(status)) return;
+        if (!stopped(status)) return;
         update(id, cur.n, { state: "failed", check: checkOf(id, `item ${cur.n}`) === "none" ? cur.check : checkOf(id, `item ${cur.n}`) });
         milestone(id, `stopped at item ${cur.n} of ${total}`);
       },
@@ -140,10 +139,19 @@ export const tasks = (): FeatureFactory => (core) => {
     },
     fields: (t: Ticket) => {
       const all = rows(t.id);
-      if (!all.length || AFTER_WORK.has(t.status)) return { taskProgress: null };
+      if (!all.length || workDone(t.status)) return { taskProgress: null };
       const cur = all.find((r) => r.state !== "done");
-      return { taskProgress: { n: cur ? cur.n : all.length, total: all.length, title: cur ? cur.title : "full check and review", stopped: STOPPED.has(t.status) } };
+      return { taskProgress: { n: cur ? cur.n : all.length, total: all.length, title: cur ? cur.title : "full check and review", stopped: stopped(t.status) } };
     },
     artifacts: (t: Ticket) => ({ "tasks.md": renderProgress(t, rows(t.id), rows(t.id).length) }),
   };
 };
+
+export interface TasksApi {
+  start: (ticketId: string, note: string, byYou?: boolean) => boolean;
+  checkFor: (ticket: Ticket) => { command: string; label: string } | null;
+}
+
+declare module "../../core/feature.ts" {
+  interface FeatureApis { tasks: TasksApi }
+}
