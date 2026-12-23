@@ -10,6 +10,7 @@ import { startServer } from "../../../src/app.ts";
 import type { QueryFn } from "../../../src/core/runner.ts";
 import { openStore } from "../../../src/core/store.ts";
 import { createWorktree } from "../../../src/core/worktree.ts";
+import { SETUP_PROMPT, SETUP_TITLE } from "../../../src/features/tickets/setup.ts";
 
 test("a renamed folder: the ticket list names it, and moving puts its tickets and worktrees under the new name", async () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "sdlcopilot-moved-")));
@@ -174,6 +175,28 @@ test("a new ticket on a checkout left on an old branch starts from origin's defa
     assert.equal(git(repo, "branch", "--show-current"), "creation-look", "your checkout is left as it was");
     const setup = detail.items.filter((i: { kind: string }) => i.kind === "setup").map((i: { text: string }) => i.text);
     assert.match(setup[0] ?? "", /Started from origin\/main, fetched just now: your checkout is on creation-look/);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});
+
+test("a setup ticket for a repo new to the lab: the lab's own request and title, nothing typed", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "sdlcopilot-setup-")));
+  const repo = path.join(dir, "repos", "rusty");
+  fs.mkdirSync(repo, { recursive: true });
+  execFileSync("git", ["init", "-q"], { cwd: repo });
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "first"], { cwd: repo });
+  const env = { DATA_DIR: path.join(dir, "data"), REPO_ROOTS: path.join(dir, "repos"), PORT: "", PR_POLL_MIN: "60" };
+  fs.mkdirSync(env.DATA_DIR);
+  const { server, call } = await serve(env);
+  try {
+    const res = await call("POST", "/api/tickets", { repo, setup: true });
+    assert.equal(res.status, 201);
+    const t = await res.json();
+    assert.equal(t.title, SETUP_TITLE);
+    assert.equal(t.prompt, SETUP_PROMPT);
+    assert.match(SETUP_PROMPT, /check command[\s\S]*It must pass there[\s\S]*Checks for the lab[\s\S]*Needs you/);
   } finally {
     server.close();
     server.closeAllConnections();

@@ -9,6 +9,7 @@ import { addWorktree, baseCommit, moveBranch } from "../../core/worktree.ts";
 import { installCommand, installDeps } from "./deps.ts";
 import { loadForms, renderAnswers } from "./intent.ts";
 import { fetchClone, resolveRepo, startRef, ticketBaseRef, type RepoSettings } from "./repos.ts";
+import { SETUP_PROMPT, SETUP_TITLE } from "./setup.ts";
 
 export interface TicketDeps {
   lab: Lab;
@@ -76,9 +77,11 @@ export async function startTicket({ lab, repos, worktreeRoot }: TicketDeps, body
     const appendix = text(body.appendix, "appendix", 20_000, false);
     if (appendix) prompt += `\n\n${appendix}`;
     titlePrefix = form.title;
+  } else if (body.setup === true) {
+    prompt = SETUP_PROMPT;
   } else prompt = text(body.prompt, "prompt", 20_000);
   const firstLine = prompt.split("\n").find((l) => l.trim() && !/^(#{1,6} |`{3,})/.test(l)) ?? prompt;
-  const title = text(body.title, "title", 200, false) || (titlePrefix + firstLine.trim()).slice(0, 80);
+  const title = text(body.title, "title", 200, false) || (body.setup === true ? SETUP_TITLE : (titlePrefix + firstLine.trim()).slice(0, 80));
   const models = await or(400, () => ticketModels(body.models, lab.core.models));
   const { ticket: opened, first } = await openTicket({ lab, repos, worktreeRoot }, { repo, title, prompt, body, models });
   const { id, worktree } = opened;

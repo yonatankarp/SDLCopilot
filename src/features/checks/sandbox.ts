@@ -421,10 +421,17 @@ export function blockedHosts(output: string): string[] | null {
 /** Lines that say the check command couldn't start at all, before any test ran. */
 const CANT_START = [/does not contain a Gradle build/, /command not found/, /npm (?:ERR!|error) Missing script/, /cd: .*no such file or directory/i, /Unable to locate a Java Runtime|JAVA_HOME is not set/];
 
-/** The line saying the check command couldn't start (a missing build, script or program), or null: it ran and failed. */
-export function cantStart(output: string): string | null {
+/**
+ * The line saying the check command couldn't start (a missing build, script or program), or null: it ran and failed.
+ * Exit 126 (not executable) and 127 (not found) are the shell's own, for any language; the patterns are known tools' words.
+ */
+export function cantStart(output: string, exitCode: number | null = null): string | null {
   const lines = output.replace(/<sandbox_violations>[\s\S]*?<\/sandbox_violations>/g, "").split("\n");
-  return lines.find((l) => CANT_START.some((re) => re.test(l)))?.trim() ?? null;
+  const known = lines.find((l) => CANT_START.some((re) => re.test(l)))?.trim();
+  if (known) return known;
+  if (exitCode !== 126 && exitCode !== 127) return null;
+  const last = lines.map((l) => l.trim()).filter(Boolean).at(-1);
+  return last ?? `exit code ${exitCode}: ${exitCode === 127 ? "a program wasn't found" : "a program can't be run"}`;
 }
 
 /**

@@ -100,8 +100,27 @@ export function noForms() {
 // A feature that prefills waits for this after changing the repo (issues: Start), loaded or not.
 const formsLoaded = () => $("new").dispatchEvent(new Event("forms"));
 
+/** A repo with no ticket yet gets the setup ticket offered first. */
+function renderSetup(repo) {
+  $("repo-setup").hidden = !repo || [...state.tickets.values()].some((t) => t.repo === repo);
+}
+
+$("setup-create").onclick = async () => {
+  const f = $("new");
+  try {
+    const t = await api("POST", "/api/tickets", { repo: f.repo.value, setup: true, models: chosenModels(f), ...options(f) });
+    state.tickets.set(t.id, t);
+    renderSetup(f.repo.value);
+    dialog.close();
+    await select(t.id);
+  } catch (err) {
+    report(err);
+  }
+};
+
 export async function loadForms() {
   const repo = $("new").repo.value;
+  renderSetup(repo);
   if (!repo) return noForms();
   $("pick").replaceChildren(loading("Loading forms…"));
   let list, errors;
