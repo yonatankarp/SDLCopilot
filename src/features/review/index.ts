@@ -138,7 +138,7 @@ export const review = (s: ReviewSettings): FeatureFactory => (core) => {
       : t.status === "review_failed" ? { line: "the review found problems", action: "See what failed" }
       : undefined,
     phases: [{
-      name: "review", order: 40, tools: REVIEW_TOOLS, model: { tier: "strong", effort: "high" }, modelFallback: "plan", // tickets from 03e: the plan's, the other strong-model reader
+      name: "review", order: 40, tools: REVIEW_TOOLS, maxTurns: 40, model: { tier: "strong", effort: "high" }, modelFallback: "plan", // tickets from 03e: the plan's, the other strong-model reader
       schema: REVIEW_SCHEMA, ownSession: true, running: "reviewing", failed: "review_failed", onSuccess: reviewed,
     }],
     afterBuild: start,

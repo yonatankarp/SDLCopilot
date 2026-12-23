@@ -23,10 +23,10 @@ An invalid value is refused: on the Settings screen the setting's message shows 
 | `DATA_DIR` | `~/.sdlcopilot` | SQLite database, worktrees, the API token's hash |
 | `PORT` | `3457` | Bound to 127.0.0.1 only |
 | `OPEN_BROWSER` | (off) | `1`: on the first start, open the token link in your default browser |
-| `MAX_TURNS` | `80` | Per run (planning, each revision and the build are separate runs) |
-| `MAX_BUDGET_USD` | `1` | Per run of every phase except the build (spec, plan, plan check, review); the SDK stops the agent past this. Must be a positive number, or the server doesn't start |
+| `MAX_TURNS` | `80` | Per run (planning, each revision and the build are separate runs). The review stops at 40 turns, the plan check at 25 and the retro at 5, whatever this says |
+| `MAX_BUDGET_USD` | `5` | Per run of every phase except the build (spec, plan, plan check, review); the SDK stops the agent past this. $5 lets an Opus review finish. Must be a positive number, or the server doesn't start |
 | `MAX_BUILD_BUDGET_USD` | `MAX_BUDGET_USD`'s value | Per run in the build's session: the build, fixes after checks or review, pull-request runs and your follow-ups. Must be a positive number, or the server doesn't start |
-| `MAX_TICKET_USD` | (none: no cap) | What one ticket may spend in total, across all phases and runs. When it reaches the cap the lab starts no run on its own, cuts the last run's budget to what's left, and the ticket waits in "Needs you" (Cost cap reached). **Continue** runs the held run once (after a restart too), a reply sends your message instead, **Cancel** ends it. Runs you start (replies, approvals, Continue) always run. The card shows cost / cap. Must be a positive number, or the server doesn't start |
+| `MAX_TICKET_USD` | `20` | What one ticket may spend in total, across all phases and runs. Real tickets have cost $0.54 to $11.95. When it reaches the cap the lab starts no run on its own, cuts the last run's budget to what's left, and the ticket waits in "Needs you" (Cost cap reached). **Continue** runs the held run once (after a restart too), a reply sends your message instead, **Cancel** ends it. Runs you start (replies, approvals, Continue) always run. The card shows cost / cap. Must be a positive number, or the server doesn't start |
 | `MAX_PARALLEL` | `3` | Tickets whose agent runs at once; a ticket waiting for you doesn't count |
 | `VERIFY_ALLOWED_DOMAINS` | (none) | Comma-separated hosts checks, and the agent's sandboxed Bash, may reach (e.g. `registry.npmjs.org,repo.maven.apache.org`); none means no network. See [Checks](checks.md) for Gradle's list |
 | `CHECK_TIMEOUT_MIN` | `15` | Per check run |
@@ -43,7 +43,7 @@ An invalid value is refused: on the Settings screen the setting's message shows 
 | `MAX_REVIEW_ROUNDS` | `2` | Fix runs after a review with blocking findings, before the ticket waits for you |
 | `MAX_SECURITY_ROUNDS` | `2` | Fix runs after a security review with blocking findings, before the ticket waits for you ([Review](review.md#security-review)) |
 | `TEST_PATTERNS` | (built in) | Comma-separated regular expressions for test files, matched against the path in the repo; a fix run that changes one asks you (its sandboxed Bash can't write them) |
-| `SECURITY_PATTERNS` | (built in) | Comma-separated regular expressions matched against a change's diff. A match starts the security review. The built-in ones cover permissions and tool access, shell and processes, file paths, auth and secrets, and network calls. Setting it replaces them |
+| `SECURITY_PATTERNS` | (built in) | Comma-separated regular expressions matched against a change's diff. A match starts the security review. The built-in ones cover permissions and tool access, shell and processes, path traversal (`../` outside imports and links), auth and secrets (tokens, keys, passwords; not `author` or token counts), and network calls. Setting it replaces them |
 | `MODEL_STRONG`, `MODEL_BALANCED`, `MODEL_FAST` | `opus`, `sonnet`, `haiku` | The model each tier runs on: an alias or a full model id |
 | `LAB_DISPLAY` | (random) | Linux only: the virtual display number for the [visual check](visual-check.md), added to 90 (`LAB_DISPLAY=5` uses `:95`). Set it when the random one clashes with a display you use. Environment only |
 

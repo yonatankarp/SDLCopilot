@@ -288,7 +288,7 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
       { name: "plan", order: 20, tools: PLAN_TOOLS, model: strong, schema: () => planSchema(core.planOutputs()), onSuccess: documentReady("plan") },
       // A reader of its own, like the review: the planner's session would share the plan's blind spots.
       {
-        name: "plancheck", order: 25, tools: CHECK_TOOLS, model: strong, modelFallback: "plan", schema: PLAN_CHECK_SCHEMA, ownSession: true,
+        name: "plancheck", order: 25, tools: CHECK_TOOLS, maxTurns: 25, model: strong, modelFallback: "plan", schema: PLAN_CHECK_SCHEMA, ownSession: true,
         running: "plan_checking", failed: "plan_review", onSuccess: planChecked,
       },
     ],

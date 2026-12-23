@@ -12,13 +12,13 @@ After the checks pass. A build that changed no code isn't reviewed: there is not
 
 The review starts with a checklist: one row for every acceptance criterion in the spec and every test the plan names, each met (✓), missing (✗) or changed (≠), with where the reviewer found it. A row that isn't met blocks, and so does a criterion the reviewer left out, whatever its summary says. A test may change how it runs (paths, line endings) but not what it checks.
 
-It writes `review.md`. Blocking findings go back to the build, up to `MAX_REVIEW_ROUNDS` times; then the ticket waits for you. A fix run that changes an existing file matching `TEST_PATTERNS` asks you first. Creating a new test file doesn't, so a fix can add the test a review says is missing.
+It writes `review.md`. Blocking findings go back to the build, up to `MAX_REVIEW_ROUNDS` times; then the ticket waits for you. A fix run (after checks, a review, a security review, or on the pull request: CI, comments, conflicts) that changes an existing file matching `TEST_PATTERNS` asks you first. Adding a test doesn't: a new test file, or new tests at the end of an existing one with every old line kept, so a fix can add the test a review says is missing where it belongs. Each finding has an id (F1, F2, ...) that later rounds keep, so a finding reworded in the next round is still the same one, and a fix that fixed none of them stops for you. The diff the reviewers read leaves out lockfiles and minified files.
 
 A fix run can't ask you questions. When it hits something only you can settle (a decision the spec contradicts, access, a secret), it ends its summary with a "Needs you" section. The ticket then stops at "Decision needed" instead of going round the checks and review again. Reply to send it back to work.
 
 ## Security review
 
-After the review passes, a change can get a second, security-only review. It runs when the diff matches one of `SECURITY_PATTERNS` (permissions and tool access, shell and processes, file paths, auth and secrets, network calls), or when the reviewer says the change is security-relevant. Otherwise the drawer says it was skipped, and why.
+After the review passes, a change can get a second, security-only review. It runs when the diff matches one of `SECURITY_PATTERNS` (permissions and tool access, shell and processes, path traversal, auth and secrets, network calls; ordinary `path.join`, relative imports and token counts don't count), or when the reviewer says the change is security-relevant. Otherwise the drawer says it was skipped, and why.
 
 The security reviewer starts a session of its own. It can read the code (Read, Glob, Grep) but not run commands or edit. It writes `security.md`. A finding blocks only if it names a file that exists in the worktree. Blocking findings go back to the build, up to `MAX_SECURITY_ROUNDS` times; then the ticket waits for you at **Security review failed**. If the reviewer returns no findings list, the ticket stops there too: nothing ships without a verdict.
 

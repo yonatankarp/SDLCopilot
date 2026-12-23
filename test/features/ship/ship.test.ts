@@ -103,7 +103,7 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
       return risk.files.map((f) => `${f.filename}\t${f.previous_filename ?? ""}`).join("\n");
     }
     if (args[0] === "api") return JSON.stringify(lines);
-    if (args[0] === "run") return "Run npm test\n  not ok 1 - add\n  Error: expected 5, got -1\n";
+    if (args[0] === "run") return runLog;
     if (args[0] === "pr" && args[1] === "merge") {
       if (mergeFails) throw Object.assign(new Error("gh failed"), { stderr: mergeFails });
       pr.state = "MERGED";
@@ -127,6 +127,7 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
   if (opts.issue) lab.created(store.getTicket("t-1")!, { baseBranch: ticket.baseBranch!, body: { issue: opts.issue } });
   type Shipper = { hold: (id: string, on: boolean) => Promise<void>; ciOf: (id: string) => { checks: unknown[]; readAt: number; draft: boolean } | null; afterDone: (id: string) => void; ship: (id: string) => Promise<void>; poll: () => Promise<void>; mergeHeld: (id: string) => Promise<void>; heldOf: (id: string) => { sha: string | null; files: string[]; pausedBy: string | null } | null };
   const shipper = lab.feature<Shipper>("ship")!;
+  let runLog = "Run npm test\n  not ok 1 - add\n  Error: expected 5, got -1\n";
   const settled = async () => {
     for (let i = 0; i < 100 && store.getTicket("t-1")!.status === "shipping"; i++) await new Promise((r) => setTimeout(r, 20));
   };
@@ -145,6 +146,7 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
   return {
     root, bare, repo, worktree, branch, marker, store, lab, items, calls, shipper, settled, rested, pr, lines, mainMoves, commits, heads, opened, risk,
     tick: (ms: number) => (clock += ms),
+    setRunLog: (log: string) => (runLog = log),
     setPrState: (s: string) => (pr.state = s), failMerge: (why: string) => (mergeFails = why), failReady: (why: string) => (readyFails = why),
   };
 }
@@ -1517,4 +1519,17 @@ test("proof: a CI-fix run that leaves a '## Needs you' section stops for you, as
   s.pr.statusCheckRollup = [PASSED, FAILED];
   await s.shipper.poll();
   assert.equal(await s.rested(), "needs_decision", "the decision it left waits for you; today the lab pushes it and carries on");
+});
+
+test("a CI-fix run gets at most 30k characters of the failed jobs' logs in all, each job's end", async () => {
+  const a = agent();
+  const s = await opened({ query: a.query });
+  s.setRunLog(`${"noise\n".repeat(5_000)}Error: expected 5, got -1\n`);
+  s.pr.statusCheckRollup = [22, 23, 24, 25, 26].map((n) => ({ ...FAILED, name: `job-${n}`, detailsUrl: `https://github.com/octo/repo/actions/runs/1/job/${n}` }));
+  await s.shipper.poll();
+  await s.rested();
+  const jobs = [...a.prompts[0].matchAll(/<job name="[^"]*">\n([\s\S]*?)\n<\/job>/g)].map((m) => m[1]);
+  assert.equal(jobs.length, 5);
+  assert.ok(jobs.join("").length <= 30_000, `${jobs.join("").length} characters of logs`);
+  assert.ok(jobs.every((j) => j.endsWith("Error: expected 5, got -1")), "each job keeps its end, where the failure is");
 });
