@@ -208,7 +208,7 @@ test("the user guide covers every topic", () => {
 
 // Variables of other tools that the lab reads or passes through; they are not the lab's settings.
 const OTHER_TOOLS_ENV = new Set(["ANDROID_AVD_HOME", "ANDROID_HOME", "ANDROID_SDK_ROOT", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CONFIG_DIR",
-  "DISPLAY", "GRADLE_OPTS", "GRADLE_USER_HOME", "HTTPS_PROXY", "HTTP_PROXY", "JAVA_HOME", "JDK_JAVA_OPTIONS", "PATH", "PLAYWRIGHT_BROWSERS_PATH"]);
+  "DISPLAY", "GIT_HTTP_LOW_SPEED_LIMIT", "GIT_HTTP_LOW_SPEED_TIME", "GIT_SSH_COMMAND", "GRADLE_OPTS", "GRADLE_USER_HOME", "HTTPS_PROXY", "HTTP_PROXY", "JAVA_HOME", "JDK_JAVA_OPTIONS", "PATH", "PLAYWRIGHT_BROWSERS_PATH"]);
 
 test("the configuration guide has a table row for every setting the code reads", async () => {
   const { SETTINGS } = await import("../../src/core/overrides.ts");
