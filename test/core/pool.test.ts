@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import type { QueryFn } from "../../src/core/runner.ts";
 import { openStore, type Ticket } from "../../src/core/store.ts";
-import { createTicket, makeLab, MODELS, msg, result } from "../lab.ts";
+import { createTicket, envPath, makeLab, MODELS, msg, result } from "../lab.ts";
 import { commitPaths } from "../../src/features/checks/sandbox.ts";
 
 /** A lab whose runs each wait until the test lets them finish (or ask you something). */
@@ -138,8 +138,7 @@ test("the agent's Bash: sandboxed in the build, test files read-only in a fix ru
   assert.equal(calls[0].env?.GRADLE_USER_HOME, path.join(checkHome, ".gradle"));
   assert.equal(calls[0].env?.JDK_JAVA_OPTIONS, `-Duser.home=${own} -Djava.io.tmpdir=${path.join(own, "tmp")} -Djava.awt.headless=true`, "headless: no test windows on your screen");
   assert.match(calls[0].env?.GRADLE_OPTS ?? "", /-Dorg\.gradle\.daemon=false .*kotlin\.compiler\.execution\.strategy=in-process/, "no daemon shared across tickets' sandboxes");
-  const pathOf = (env: object) => Object.entries(env).find(([k]) => k.toUpperCase() === "PATH")?.[1]; // Windows spells it Path
-  assert.equal(pathOf(calls[0].env!), process.env.PATH, "the rest of the lab's environment stays");
+  assert.equal(envPath(calls[0].env!), process.env.PATH, "the rest of the lab's environment stays");
 
   s = settled();
   lab.enqueue("t-1", "fix", { resume: true, fix: true });

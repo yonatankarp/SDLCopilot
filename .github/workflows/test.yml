@@ -11,9 +11,7 @@ on:
     branches: [main]
   pull_request:
   schedule:
-    # Off the hour: GitHub delays scheduled runs most at :00, and a macOS job that waits too long for an arm64
-    # runner is cancelled before any step runs ("not acquired by Runner", December 2026).
-    - cron: "17 3 * * *"
+    - cron: "17 3 * * *" # off the hour, where GitHub delays scheduled runs most
   workflow_dispatch:
 
 permissions:
@@ -29,7 +27,9 @@ jobs:
       matrix:
         # ubuntu-24.04, not -latest: on the 26.04 image bubblewrap's nested user namespace gets no
         # capabilities even with the sysctl below. 24.04 is what the sandbox runtime's own CI uses.
-        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-24.04","macos-latest","windows-latest"]' || '["ubuntu-24.04"]') }}
+        # macos-15-intel, not -latest: in December 2026 GitHub's arm64 macOS runners were short, and the job was
+        # cancelled before any step ran ("not acquired by Runner"). Move back once arm64 jobs start again.
+        os: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '["ubuntu-24.04","macos-15-intel","windows-latest"]' || '["ubuntu-24.04"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
