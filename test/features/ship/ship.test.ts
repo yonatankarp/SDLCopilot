@@ -901,19 +901,23 @@ test("a push to an open PR updates only the Screenshots section", async () => {
   assert.equal(outside(s.pr.body), outside(before), "the rest of the description is unchanged");
 });
 
-test("a merged PR deletes the ticket's image branch, here and on GitHub", async () => {
-  const v = shotsFeature();
-  const s = setup({ more: [v.factory] });
-  write(s.worktree, "math.js", "fixed\n");
-  s.shipper.afterDone("t-1");
-  await s.settled();
-  assert.ok(git(s.repo, "branch", "--list", v.branch));
-  s.setPrState("CLOSED");
-  await s.shipper.poll();
-  assert.deepEqual(v.deleted, ["t-1"]);
-  assert.equal(git(s.repo, "branch", "--list", v.branch), "");
-  assert.equal(git(s.bare, "branch", "--list", v.branch), "");
-});
+// The images serve only the PR's description: they go whether it was merged or closed.
+for (const [state, word] of [["MERGED", "merged"], ["CLOSED", "closed"]] as const) {
+  test(`a ${word} PR deletes the ticket's image branch, here and on GitHub`, async () => {
+    const v = shotsFeature();
+    const s = setup({ more: [v.factory] });
+    write(s.worktree, "math.js", "fixed\n");
+    s.shipper.afterDone("t-1");
+    await s.settled();
+    assert.ok(git(s.repo, "branch", "--list", v.branch));
+    s.setPrState(state);
+    await s.shipper.poll();
+    assert.equal(s.store.getTicket("t-1")!.status, state === "MERGED" ? "merged" : "pr_closed");
+    assert.deepEqual(v.deleted, ["t-1"]);
+    assert.equal(git(s.repo, "branch", "--list", v.branch), "");
+    assert.equal(git(s.bare, "branch", "--list", v.branch), "");
+  });
+}
 
 test("images that can't be pushed: the PR opens without them, with a note, not ship_failed", async () => {
   const v = shotsFeature();
@@ -1346,6 +1350,16 @@ test("risky: Merge merges the held head with a human note, watches base CI, ends
   assert.equal(watchRows(s).length, 1);
   assert.equal(status(s), "merged");
   assert.ok(!fs.existsSync(s.worktree));
+});
+
+test("risky: Merge clicked twice at once merges once; the second click is refused", async () => {
+  const s = await heldPr(undefined, ["src/core/permissions.ts"]);
+  await s.shipper.poll();
+  const [a, b] = await Promise.allSettled([s.shipper.mergeHeld("t-1"), s.shipper.mergeHeld("t-1")]);
+  assert.equal(a.status, "fulfilled");
+  assert.ok(b.status === "rejected" && (b.reason as any).status === 409, "the second click is refused");
+  assert.equal(merges(s).length, 1);
+  assert.equal(status(s), "merged");
 });
 
 test("risky: Merge refuses when the head moved since the hold", async () => {

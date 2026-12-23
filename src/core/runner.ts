@@ -39,6 +39,18 @@ export interface LabDeps {
   features?: FeatureFactory[];
 }
 
+/** A run in progress. interrupt: the SDK query's, while its messages are read; cancelled: cancel() was accepted. */
+interface Slot {
+  abort: AbortController;
+  running: string;
+  interrupt?: () => Promise<void>;
+  cancelled?: boolean;
+  grace?: ReturnType<typeof setTimeout>;
+}
+
+/** How long a cancelled query has to end on its interrupt (with its cost so far) before it is aborted. */
+const INTERRUPT_GRACE_MS = 5_000;
+
 interface Pending {
   ticketId: string;
   tool: string;
@@ -69,10 +81,10 @@ export function createLab(deps: LabDeps) {
   // Read where used, not copied: the caller may pass getters, so a changed setting applies to the next run.
   const maxParallelNow = () => deps.maxParallel ?? 1;
   const queue: Job[] = [];
-  // The run the cost cap held back, per ticket (not kept across a restart).
+  // The run the cost cap held back, per ticket. After a restart Continue reads it from the cap card (heldJob).
   const held = new Map<string, Job>();
   const pending = new Map<string, Pending>();
-  const active = new Map<string, { abort: AbortController; running: string }>();
+  const active = new Map<string, Slot>();
   // shortcut: in memory, from the last run's rate_limit_event; after a restart it's unknown until a run starts. Persist it if that bothers.
   let weekly: Weekly | null = null;
 
@@ -103,7 +115,7 @@ export function createLab(deps: LabDeps) {
   const view = (t: Ticket) =>
     Object.assign({ ...t }, ...features.map((f) => f.fields?.(t) ?? {}), {
       capUsd: deps.maxTicketUsd ?? null,
-      held: held.has(t.id) ? labelOf(held.get(t.id)!, t) : null,
+      held: ((j) => (j ? labelOf(j, t) : null))(heldJob(t.id)),
       summary: summaryOf(t),
     });
   const capReached = (id: string) => deps.maxTicketUsd != null && store.getTicket(id)!.costUsd >= deps.maxTicketUsd;
@@ -131,7 +143,7 @@ export function createLab(deps: LabDeps) {
     addItem(id, {
       kind: "cap",
       text: `The ticket has spent ${dollars(ticket.costUsd)} of its ${dollars(deps.maxTicketUsd!)} cost cap, so the lab didn't start the ${label} run. Continue to run it once anyway, reply with what to do instead, or cancel.`,
-      meta: { costUsd: ticket.costUsd, capUsd: deps.maxTicketUsd, held: label },
+      meta: { costUsd: ticket.costUsd, capUsd: deps.maxTicketUsd, held: label, job }, // job: Continue finds it after a restart
     });
     setStatus(id, "cost_cap");
     // No run is ending here, so its finally won't record the stop.
@@ -166,11 +178,25 @@ export function createLab(deps: LabDeps) {
 
   /** Continue: run the held run once, over the cap, with its full budget. False: nothing is held. */
   function continueHeld(id: string): boolean {
-    const job = held.get(id);
-    if (!job || store.getTicket(id)?.status !== "cost_cap") return false;
+    const job = heldJob(id);
+    if (!job) return false;
     addItem(id, { kind: "user", text: `Continue: ${labelOf(job, store.getTicket(id)!)}`, meta: {} });
     enqueue(id, job.prompt, { ...job, byYou: true });
     return true;
+  }
+
+  /**
+   * What Continue runs on a ticket at its cap; undefined: nothing is held (the run used what was left: reply instead).
+   * After a restart: the job on the last cap card, else (a card from before it carried one) the ticket's phase, resumed.
+   */
+  function heldJob(id: string): Job | undefined {
+    const t = store.getTicket(id);
+    if (t?.status !== "cost_cap") return undefined;
+    if (held.has(id)) return held.get(id);
+    const card = store.listItems(id).findLast((i) => i.kind === "cap");
+    if (card?.meta.job) return card.meta.job as Job;
+    if (card && !card.meta.held) return undefined;
+    return { ticketId: id, prompt: "Go on with the work you were doing when the ticket reached its cost cap.", phase: t.phase, resume: true, counters: {} };
   }
 
   /** The after-build steps, from index `i`: each passes on with next(); after the last, the ticket is done. */
@@ -198,6 +224,7 @@ export function createLab(deps: LabDeps) {
     sections: () => features.flatMap((f) => (f.artifacts ? [f.artifacts] : [])),
     planOutputs: () => features.flatMap((f) => (f.planOutput ? [f.planOutput] : [])),
     feature: (name) => features.find((f) => f.name === name)?.api as never,
+    callOptions: () => ({ env: agentEnv(process.env), settingSources: [], strictMcpConfig: true, mcpServers: {}, maxBudgetUsd: deps.maxBudgetUsd }),
   };
 
   // Install the features: each sees the core; the core collects what they bring, in their order.
@@ -225,7 +252,7 @@ export function createLab(deps: LabDeps) {
   async function run(job: Job): Promise<void> {
     const ticket = store.getTicket(job.ticketId)!;
     const abort = new AbortController();
-    const slot = { abort, running: "running" };
+    const slot: Slot = { abort, running: "running" };
     active.set(ticket.id, slot);
     let gotResult = false;
     let success: SDKResultSuccess | null = null;
@@ -323,6 +350,8 @@ export function createLab(deps: LabDeps) {
           abortController: abort,
         },
       });
+      const interrupt = (messages as { interrupt?: () => Promise<void> }).interrupt;
+      if (interrupt) slot.interrupt = () => interrupt.call(messages);
 
       for await (const msg of messages) {
         if (!side && "session_id" in msg && msg.session_id && msg.session_id !== sessionId) {
@@ -345,8 +374,10 @@ export function createLab(deps: LabDeps) {
           gotResult = true;
           // total_cost_usd already includes earlier turns of a resumed session, so assign rather than add.
           // A side session's cost also counts as "earlier" for the next run in the build's session.
-          const before = store.getTicket(ticket.id)!.priorCostUsd;
-          store.updateTicket(ticket.id, { costUsd: priorCost + msg.total_cost_usd, ...(side && { priorCostUsd: before + msg.total_cost_usd }) });
+          // Never lower: a result that reports less (a failed resume's $0) would let the ticket slip past its cap.
+          const now = store.getTicket(ticket.id)!;
+          store.updateTicket(ticket.id, { costUsd: Math.max(now.costUsd, priorCost + msg.total_cost_usd), ...(side && { priorCostUsd: now.priorCostUsd + msg.total_cost_usd }) });
+          if (slot.cancelled) break; // the cancel's interrupt ended it: the finally records the cancel
           if (msg.subtype === "success") success = msg;
           else if (msg.subtype === "error_max_budget_usd" && capped) {
             // It used what was left under the cap: the ticket waits for you, it didn't fail. Nothing is held (the SDK throws next).
@@ -363,7 +394,10 @@ export function createLab(deps: LabDeps) {
           break;
         }
       }
-      if (!gotResult) failure = "Agent stopped without a result.";
+      slot.interrupt = undefined;
+      if (!gotResult && !slot.cancelled) failure = "Agent stopped without a result.";
+      // A cancel that landed while the run closed: no onSuccess, no next phase.
+      if (slot.cancelled) success = null;
       // Inside the run's slot: Cancel still reaches what a phase or a step does next (checks run here).
       if (success && phase.onSuccess) await phase.onSuccess(r, success);
       else if (success && job.fix && leftForYou(success.result) && ticket.autoApprove) {
@@ -377,13 +411,14 @@ export function createLab(deps: LabDeps) {
       } else if (success) await stepsFrom(0, { ticket: store.getTicket(ticket.id)!, job, signal: abort.signal });
     } catch (err) {
       // After an error result the SDK also throws; the result item already says what went wrong.
-      if (!gotResult) failure = err instanceof Error ? err.message : String(err);
+      if (!gotResult && !slot.cancelled) failure = err instanceof Error ? err.message : String(err);
     } finally {
+      clearTimeout(slot.grace);
       active.delete(ticket.id);
       for (const p of pending.values()) {
         if (p.ticketId === ticket.id) p.settle({ behavior: "deny", message: "The run ended." }, "expired");
       }
-      if (abort.signal.aborted && !gotResult) {
+      if ((slot.cancelled && !success) || (abort.signal.aborted && !gotResult)) {
         setStatus(ticket.id, "cancelled");
       } else if (failure) {
         addItem(ticket.id, { kind: "error", text: failure, meta: {} });
@@ -431,7 +466,7 @@ export function createLab(deps: LabDeps) {
         addItem(ticketId, { kind: "request", text: request.text, meta: { ...request.meta, ...extra, state } }, id);
         const stillWaiting = [...pending.values()].some((p) => p.ticketId === ticketId);
         const slot = active.get(ticketId);
-        if (slot && !signal.aborted && !stillWaiting) setStatus(ticketId, slot.running);
+        if (slot && !signal.aborted && !slot.cancelled && !stillWaiting) setStatus(ticketId, slot.running);
         resolve(result);
       }
       const explain = (r: string) => { if (!request.meta.reason) request = addItem(ticketId, { kind: "request", text: request.text, meta: { ...request.meta, reason: r } }, id); };
@@ -479,8 +514,18 @@ export function createLab(deps: LabDeps) {
     const status = store.getTicket(ticketId)?.status;
     // Resting states: nothing runs, so there's nothing to abort.
     if (closeResting(ticketId, "cancelled")) return true;
-    if (active.has(ticketId)) {
-      active.get(ticketId)!.abort.abort();
+    const slot = active.get(ticketId);
+    if (slot) {
+      if (slot.cancelled) return true;
+      slot.cancelled = true;
+      // Interrupt first: the query then ends with a result that carries what it spent. Abort if it doesn't end soon,
+      // and at once when there is nothing to interrupt (the run's own steps, the checks, run on the abort signal).
+      if (!slot.interrupt) slot.abort.abort();
+      else {
+        for (const p of pending.values()) if (p.ticketId === ticketId) p.settle({ behavior: "deny", message: "The run was cancelled." }, "expired");
+        slot.grace = setTimeout(() => slot.abort.abort(), INTERRUPT_GRACE_MS);
+        slot.interrupt().catch(() => slot.abort.abort());
+      }
       return true;
     }
     const i = queue.findIndex((j) => j.ticketId === ticketId);

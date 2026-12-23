@@ -2,6 +2,10 @@
   "name": "sdlcopilot",
   "version": "0.1.0",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yonatankarp/SDLCopilot.git"
+  },
   "private": true,
   "description": "A local kanban board that takes a ticket from intent to pull request with Claude agents, with your approval at each gate",
   "type": "module",

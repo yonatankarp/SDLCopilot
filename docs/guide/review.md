@@ -16,9 +16,15 @@ It writes `review.md`. Blocking findings go back to the build, up to `MAX_REVIEW
 
 A fix run can't ask you questions. When it hits something only you can settle (a decision the spec contradicts, access, a secret), it ends its summary with a "Needs you" section. The ticket then stops at "Decision needed" instead of going round the checks and review again. Reply to send it back to work.
 
+## Security review
+
+After the review passes, a change can get a second, security-only review. It runs when the diff matches one of `SECURITY_PATTERNS` (permissions and tool access, shell and processes, file paths, auth and secrets, network calls), or when the reviewer says the change is security-relevant. Otherwise the drawer says it was skipped, and why.
+
+The security reviewer starts a session of its own. It can read the code (Read, Glob, Grep) but not run commands or edit. It writes `security.md`. A finding blocks only if it names a file that exists in the worktree. Blocking findings go back to the build, up to `MAX_SECURITY_ROUNDS` times; then the ticket waits for you at **Security review failed**. If the reviewer returns no findings list, the ticket stops there too: nothing ships without a verdict.
+
 ## Settings
 
-`MAX_REVIEW_ROUNDS`, `TEST_PATTERNS`, `TIER_REVIEW`.
+`MAX_REVIEW_ROUNDS`, `TEST_PATTERNS`, `TIER_REVIEW`, `MAX_SECURITY_ROUNDS`, `SECURITY_PATTERNS`, `TIER_SECURITY`.
 
 ## From round to round
 

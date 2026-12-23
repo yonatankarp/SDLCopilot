@@ -103,7 +103,11 @@ export function claudeSessions(dir: string) {
     return r.tasks;
   }
 
-  return async (): Promise<{ sessions: Session[]; hidden: number }> => {
+  // One read at a time: two at once would both add what they read to a transcript's offset and skip lines after it.
+  let inFlight: Promise<{ sessions: Session[]; hidden: number }> | undefined;
+  return (): Promise<{ sessions: Session[]; hidden: number }> => (inFlight ??= read().finally(() => (inFlight = undefined)));
+
+  async function read(): Promise<{ sessions: Session[]; hidden: number }> {
     let files: string[] = [];
     try { files = fs.readdirSync(path.join(dir, "sessions")).filter((f) => f.endsWith(".json")); } catch { return { sessions: [], hidden: 0 }; }
     const sessions: Session[] = [];
@@ -122,7 +126,7 @@ export function claudeSessions(dir: string) {
     }
     sessions.sort((a, b) => b.since - a.since);
     return { sessions, hidden };
-  };
+  }
 }
 
 /** GET /api/claude-code: the Claude Code sessions running here, for the board's Claude Code section. */

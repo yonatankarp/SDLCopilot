@@ -1,0 +1,4 @@
+# The lab writes the per-ticket audit trails; the README and a repo's intent forms are written by people.
+docs/agentic/** linguist-generated=true
+docs/agentic/README.md -linguist-generated
+docs/agentic/templates/** -linguist-generated

@@ -21,7 +21,10 @@ export function installCommand(dir: string): string[] | null {
 export function installDeps(dir: string, cmd: string[], timeoutMs = 10 * 60_000): Promise<void> {
   return new Promise((resolve, reject) => {
     // Windows runs it through cmd (npm is npm.cmd there): a missing command is cmd's exit code 9009, not ENOENT.
-    execFile(cmd[0], cmd.slice(1), { cwd: dir, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, shell: process.platform === "win32" }, (err, _out, stderr) => {
+    // The timeout sends SIGTERM; an install that ignores it gets SIGKILL a little later.
+    const hard = setTimeout(() => child.kill("SIGKILL"), timeoutMs + 5_000);
+    const child = execFile(cmd[0], cmd.slice(1), { cwd: dir, timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024, shell: process.platform === "win32" }, (err, _out, stderr) => {
+      clearTimeout(hard);
       if (!err) return resolve();
       const code = (err as NodeJS.ErrnoException).code as unknown;
       const missing = code === "ENOENT" || code === 9009 || /is not recognized as an internal or external command/.test(stderr);

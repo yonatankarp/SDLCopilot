@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { openStore, type Item } from "../../../src/core/store.ts";
 import type { Gh } from "../../../src/core/git.ts";
+import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import type { QueryFn } from "../../../src/core/runner.ts";
 import { retro, validate } from "../../../src/features/retro/index.ts";
 import { readInstructions } from "../../../src/features/retro/instructions.ts";
@@ -47,8 +48,10 @@ function setup(o: { github?: boolean; claude?: string | null; enabled?: boolean;
   const store = openStore(":memory:");
   const prompts: string[] = [];
   let answer = o.answer ?? (() => ({ summary: "One rule.", changes: [change()] }));
-  const query: QueryFn = ({ prompt }) => (async function* () {
+  const options: Options[] = [];
+  const query: QueryFn = ({ prompt, options: opts }) => (async function* () {
     prompts.push(prompt);
+    options.push(opts);
     if (o.throws) throw new Error("model unavailable");
     yield msg({ type: "result", subtype: "success", result: "", total_cost_usd: 0.02, num_turns: 1, session_id: "s", structured_output: answer() });
   })();
@@ -89,7 +92,7 @@ function setup(o: { github?: boolean; claude?: string | null; enabled?: boolean;
     const route = lab.routes().find((r) => r.method === "POST" && (r.path as RegExp).test(`/api/tickets/${id}/proposal`))!;
     return route.handle({ req: (async function* () { yield Buffer.from(JSON.stringify(body)); })() as never, params: [id], url: new URL("http://x") } as never);
   };
-  return { root, bare, repo, store, lab, prompts, bodies, add, ci, merge, proposals, proposal, itemsOf, post, setAnswer: (f: () => unknown) => (answer = f), git };
+  return { root, bare, repo, store, lab, prompts, options, bodies, add, ci, merge, proposals, proposal, itemsOf, post, setAnswer: (f: () => unknown) => (answer = f), git };
 }
 
 const item = (kind: string, meta: Record<string, unknown> = {}, text = "t"): Item => ({ id: Math.random().toString(), ticketId: "x", kind, text, meta, ts: 0 });
@@ -121,9 +124,17 @@ test("frictionOf: review finding, failed check, ci/comments/conflict runs, answe
 test("merged with friction starts one retro (AC1)", async () => {
   const s = setup();
   s.add("review", "r", { round: 1, findings: [{ severity: "blocking", file: "a.js", title: "t", detail: "d" }] });
-  await s.merge();
+  process.env.LAB_TEST_TOKEN = "secret";
+  await s.merge().finally(() => delete process.env.LAB_TEST_TOKEN);
   assert.equal(s.prompts.length, 1);
   assert.equal(s.itemsOf("t-src").filter((i) => i.kind === "retro").length, 1);
+  // The run's guards: no secrets in its env, no MCP servers but ours, the per-run budget.
+  const o = s.options[0];
+  assert.equal(o.strictMcpConfig, true);
+  assert.deepEqual(o.mcpServers, {});
+  assert.equal(o.maxBudgetUsd, 0.1);
+  assert.ok(o.env && !("LAB_TEST_TOKEN" in o.env), "secrets stay out of its env");
+  assert.deepEqual(o.tools, []);
 });
 
 test("merged without friction: no query, no cost, no ticket (AC2)", async () => {
@@ -242,7 +253,8 @@ test("approve on GitHub repo → only instruction files changed, PR body contain
   await s.merge();
   const p = s.proposal();
   await s.post(p.id, { decision: "approve" });
-  for (let i = 0; i < 100 && s.store.getTicket(p.id)!.status === "shipping" || s.store.getTicket(p.id)!.status === "done"; i++) await sleep(20);
+  for (let i = 0; i < 100 && s.store.getTicket(p.id)!.status !== "pr_open"; i++) await sleep(20);
+  assert.equal(s.store.getTicket(p.id)!.status, "pr_open");
   const branch = s.store.getTicket(p.id)!.branch;
   assert.equal(git(s.bare, "diff", "--name-only", "main", branch), "CLAUDE.md");
   assert.match(s.bodies[0], /windows-latest: ENOENT/);
