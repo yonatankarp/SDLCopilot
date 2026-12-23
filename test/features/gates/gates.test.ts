@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { ciPlanOutput, renderCiOnly } from "../../../src/features/checks/ci.ts";
-import { planCheckPrompt, planPrompt, specPrompt } from "../../../src/features/gates/prompts.ts";
+import { buildPrompt, itemPrompt, planCheckPrompt, planPrompt, specPrompt, type Handoff } from "../../../src/features/gates/prompts.ts";
 import fs from "node:fs";
 import { EXPLAIN_NOTE, PLAN_TOOLS, PLANNER_NOTE, renderDoc } from "../../../src/features/gates/index.ts";
 import { openStore, type Item, type Ticket } from "../../../src/core/store.ts";
 import { createTicket, makeLab, MODELS, PASS, setup, msg, result, PLAN, planCheck, planResult, SPEC, specResult, SPLIT, verdict } from "../../lab.ts";
 import { KEEP_AS_ONE } from "../../../src/features/gates/prompts.ts";
+import { reviewPrompt } from "../../../src/features/review/prompts.ts";
 
 test("plan phase: read-only tools, and the final message becomes a plan waiting for review", async () => {
   const { store, runner, calls, statusIs } = setup(async function* () {
@@ -663,4 +664,11 @@ test("the step 09 note describes Planner decides", () => {
   assert.match(note, /Planner decides/);
   assert.match(note, /on by default/);
   assert.match(note, /How this ticket runs/);
+});
+
+test("proof: the build and item prompts carry your post-spec decisions, as the review prompt does", () => {
+  const h: Handoff = { spec: "AC1: add() adds.", request: "r", plan: "Change math.js.", tasks: [{ n: 1, title: "Fix add", does: "d", criteria: ["AC1"], checkCommand: "" }], decisions: ["Use BigInt, not Number."] };
+  assert.match(reviewPrompt(h, "+x", ""), /<decisions>[\s\S]*Use BigInt/, "the reviewer judges against it");
+  assert.match(buildPrompt("", "npm test", h, "b"), /Use BigInt, not Number\./, "the build is never told");
+  assert.match(itemPrompt(h, 1, "none", { continuing: false, note: "" }, "b"), /Use BigInt, not Number\./, "nor is an item run");
 });
