@@ -9,6 +9,7 @@ import { ciCheckInstructions, ciInstructions, ciPlanOutput, parseCiOnly, renderC
 import type { Item, Ticket } from "../../../src/core/store.ts";
 import { blockedHosts, cantStart, type RunCheck } from "../../../src/features/checks/sandbox.ts";
 import { openStore } from "../../../src/core/store.ts";
+import { mergeBaseInto } from "../../../src/core/worktree.ts";
 import { createTicket, makeLab, MODELS, PASS, FAIL, setup, result } from "../../lab.ts";
 
 test("no agreed command: the build finishes without checks", async () => {
@@ -217,6 +218,71 @@ test("a fix round that changes no files stops the rounds: it would fail the same
   assert.equal(checkCalls.length, 2, "the build's check, then the one after fix 1; no fix 2 or 3");
   assert.equal(calls.length, 2);
   assert.match(store.listItems("t-1").findLast((i) => i.kind === "error")!.text, /No file changed/);
+});
+
+test("a fix round that changes no files merges the base branch's newer commits and checks again (2096, d57d)", async () => {
+  const worktree = repo();
+  const merges: string[] = [];
+  const { store, checkCalls, calls, runner, statusIs } = setup(async function* () {
+    yield result(0.01);
+  }, "build", { checkCommand: "npm test", checks: [FAIL, FAIL, PASS], maxFixRounds: 3, worktree, mergeBase: async (t) => (merges.push(t.id), "merged") });
+  const passed = statusIs("done");
+  runner.enqueue("t-1", "build", { resume: true });
+  await passed;
+  assert.deepEqual(merges, ["t-1"]);
+  assert.equal(checkCalls.length, 3, "build's check, fix 1's, then the one after the merge");
+  assert.equal(calls.length, 2, "the merge started no agent run");
+  assert.match(store.listItems("t-1").find((i) => i.kind === "auto")!.text, /merged them into the branch/);
+});
+
+test("the base merge runs once per chain: still failing on the same files after it, the rounds stop", async () => {
+  const worktree = repo();
+  let merges = 0;
+  const { store, checkCalls, runner, statusIs } = setup(async function* () {
+    yield result(0.01);
+  }, "build", { checkCommand: "npm test", checks: [FAIL], maxFixRounds: 3, worktree, mergeBase: async () => (merges++, "merged") });
+  const waiting = statusIs("checks_failed");
+  runner.enqueue("t-1", "build", { resume: true });
+  await waiting;
+  assert.equal(merges, 1);
+  assert.equal(checkCalls.length, 3);
+  assert.match(store.listItems("t-1").findLast((i) => i.kind === "error")!.text, /No file changed/);
+});
+
+test("a base merge that conflicts stops the rounds and says the lab undid it", async () => {
+  const worktree = repo();
+  const { store, checkCalls, runner, statusIs } = setup(async function* () {
+    yield result(0.01);
+  }, "build", { checkCommand: "npm test", checks: [FAIL], maxFixRounds: 3, worktree, mergeBase: async () => "conflict" });
+  const waiting = statusIs("checks_failed");
+  runner.enqueue("t-1", "build", { resume: true });
+  await waiting;
+  assert.equal(checkCalls.length, 2, "no check after a merge that didn't happen");
+  assert.match(store.listItems("t-1").findLast((i) => i.kind === "error")!.text, /conflicted, so the lab undid it/);
+});
+
+test("mergeBaseInto: merges the base's newer commits, reports nothing new, and undoes a conflict", async () => {
+  const dir = repo();
+  const git = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd, encoding: "utf8" }).trim();
+  const base = git(dir, "symbolic-ref", "--short", "HEAD");
+  const wt = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "lab-wt-")), "wt");
+  git(dir, "worktree", "add", "-q", "-b", "agent/x", wt);
+  assert.equal(await mergeBaseInto(dir, wt, base), "current");
+
+  fs.writeFileSync(path.join(dir, "fixed.test.js"), "ok\n");
+  git(dir, "add", "-A"); git(dir, "commit", "-qm", "fix the test on the base");
+  assert.equal(await mergeBaseInto(dir, wt, base), "merged");
+  assert.ok(fs.existsSync(path.join(wt, "fixed.test.js")));
+  assert.equal(await mergeBaseInto(dir, wt, base), "current");
+
+  fs.writeFileSync(path.join(wt, "math.js"), "branch\n");
+  git(wt, "commit", "-qam", "branch edit");
+  fs.writeFileSync(path.join(dir, "math.js"), "base\n");
+  git(dir, "commit", "-qam", "base edit");
+  const head = git(wt, "rev-parse", "HEAD");
+  assert.equal(await mergeBaseInto(dir, wt, base), "conflict");
+  assert.equal(git(wt, "rev-parse", "HEAD"), head, "the branch is as it was");
+  assert.equal(git(wt, "status", "--porcelain"), "", "no merge left in progress");
 });
 
 test("a fix round that changes a file gets another round", async () => {

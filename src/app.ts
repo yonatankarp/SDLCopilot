@@ -44,7 +44,7 @@ import { repoPicker } from "./features/tickets/repo-routes.ts";
 import { baseRef, listRepos, repoRoots, resolveRepo, ticketBaseRef, type RepoSettings } from "./features/tickets/repos.ts";
 import { hasApiToken, isAllowedRequest, loadOrCreateTokenHash, openInBrowser, tokenLink } from "./core/web/guard.ts";
 import { type Gh, labGit } from "./core/git.ts";
-import { assertGitRepo, baseCommit, changedFiles, reviewDiff } from "./core/worktree.ts";
+import { assertGitRepo, baseCommit, changedFiles, mergeBaseInto, reviewDiff } from "./core/worktree.ts";
 import { isInside } from "./core/permissions.ts";
 import { parseRiskyPaths } from "./features/ship/risky.ts";
 import { MERGE_METHODS, type MergeMethod } from "./features/ship/ship.ts";
@@ -227,6 +227,7 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
         }),
         get maxFixRounds() { return Number(env.MAX_FIX_ROUNDS ?? 3); },
         lastRoundModel: "plan", // the last fix round runs on the model that wrote the plan
+        mergeBase: (t) => mergeBaseInto(t.repo, t.worktree, baseOf(t)),
         get testPatterns() { return testPatternsOf(env); },
         // checkHome: the checks' build-tool caches (createCheckRunner makes it), so Gradle runs in the agent's sandbox too.
         agentSandbox: { get allowedDomains() { return allowedDomains(); }, env, home: os.homedir(), checkHome: path.join(fs.realpathSync.native(dataDir), "check-home") },

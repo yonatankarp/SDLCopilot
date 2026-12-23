@@ -26,6 +26,11 @@ export interface CheckSettings {
   /** The OS the checks run on (default: this one). */
   platform?: NodeJS.Platform;
   agentSandbox?: { allowedDomains: string[]; env: NodeJS.ProcessEnv; home: string; checkHome?: string };
+  /**
+   * Merges the base branch's newer commits into the ticket's branch: "merged", "current" (nothing new) or
+   * "conflict" (undone). For a failure no fix can reach because its fix landed on the base (2096 and d57d).
+   */
+  mergeBase?: (t: Ticket) => Promise<"merged" | "current" | "conflict">;
 }
 
 /**
@@ -73,7 +78,15 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
     // The same files failed before, in this chain of fix rounds: another would run the same code (#26 ran 12). Not
     // after your message (round 0) or retry: you may have fixed the environment, and the agent should see the new output.
     if (fixRound > 0 && !retried && tree && last && !last.meta.passed && last.meta.tree === tree) {
-      addItem(ticket.id, { kind: "error", text: "No file changed since the last failing check, so another fix round would fail the same way. The cause is likely outside the code: dependencies, the environment or the check command. Fix that, then send a message to try again.", meta: {} });
+      // The fix may be on the base branch already (a test fixed there): merge it in and check once more, once per chain.
+      const merged = s.mergeBase && !job.counters.baseMerged ? await s.mergeBase(ticket).catch(() => "conflict" as const) : "current";
+      if (signal.aborted) return void setStatus(ticket.id, "cancelled");
+      if (merged === "merged") {
+        addItem(ticket.id, { kind: "auto", text: "No file changed since the last failing check. The base branch has newer commits, so the lab merged them into the branch and runs the checks again.", meta: { baseMerged: true } });
+        return verify({ ticket, job: { ...job, counters: { ...job.counters, baseMerged: 1 } }, signal, next }, retried);
+      }
+      const why = merged === "conflict" ? " Merging the base branch's newer commits conflicted, so the lab undid it." : "";
+      addItem(ticket.id, { kind: "error", text: `No file changed since the last failing check, so another fix round would fail the same way.${why} The cause is likely outside the code: dependencies, the environment or the check command. Fix that, then send a message to try again.`, meta: {} });
       return void setStatus(ticket.id, "checks_failed");
     }
     const round = fixRound + 1;

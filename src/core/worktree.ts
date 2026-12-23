@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { gitAsync } from "./git.ts";
+import { gitAsync, labGitAsync } from "./git.ts";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -100,4 +100,23 @@ export function reviewDiff(repo: string, worktree: string, baseRef = "HEAD", max
     diff += `diff --git a/${file} b/${file}\nnew file\n--- /dev/null\n+++ b/${file}\n${body}`;
   }
   return diff.length > max ? `${diff.slice(0, max)}\n\n[The diff is cut here: ${diff.length} characters in all. Read the files for the rest.]` : diff;
+}
+
+/**
+ * Merges `baseRef`'s newer commits into the worktree's branch (GitHub's copy fetched first): "current" when it has
+ * none, "conflict" when the merge failed (undone, so the branch is as it was).
+ */
+export async function mergeBaseInto(repo: string, worktree: string, baseRef: string): Promise<"merged" | "current" | "conflict"> {
+  const remote = baseRef.match(/^refs\/remotes\/origin\/(.+)$/)?.[1];
+  if (remote) await gitAsync(repo, ["fetch", "origin", remote]).catch(() => {}); // offline: merge what we have
+  const commit = (await gitAsync(repo, ["rev-parse", "--verify", `${baseRef}^{commit}`])).trim();
+  const git = await labGitAsync(worktree);
+  if (await git("merge-base", "--is-ancestor", commit, "HEAD").then(() => true, () => false)) return "current";
+  try {
+    await git("merge", "--no-edit", "-m", `Merge ${baseRef.replace(/^refs\/remotes\//, "")} into the branch`, commit);
+    return "merged";
+  } catch {
+    await git("merge", "--abort").catch(() => {});
+    return "conflict";
+  }
 }
