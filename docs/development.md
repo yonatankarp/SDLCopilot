@@ -3,13 +3,15 @@
 ## Layout
 
 ```
-src/server.ts       the composition root: settings, and the list of features in the order they run
+src/server.ts       starts the lab: the real agent, your gh login, settings from the environment and flags
+src/app.ts          the composition root: settings, every feature in the order they run, the routes
 src/core/           runs tickets and knows no feature: runner (queue, SDK session, cost, requests, cancel), the
                     feature contract, the core's statuses, store, models, permissions, web routes
 src/features/       one folder per feature, each with its phases, statuses, routes, columns and hooks:
-                    context (the repo's CLAUDE.md and skills), gates (spec, plan), checks (sandbox), review,
-                    artifacts (audit trail), ship, debug, tickets (create, repos, intent forms), issues
-src/app.ts          the composition root (every feature, the routes); src/server.ts starts it with the real agent
+                    context (the repo's CLAUDE.md and skills), gates (spec, plan, plan check), tasks (item-by-item
+                    builds), checks (sandbox), visual (before/after screenshots), review, security (the security
+                    review), artifacts (audit trail), ship, retro (instruction proposals after a merge), tickets
+                    (create, repos, intent forms), issues, debug, report, sessions (Claude Code sessions on this machine)
                     (the core names no feature; a feature names only the core and itself: test/core/architecture.test.ts)
 public/js/, css/    the board UI, split the same way into core/ and features/ (ES modules, no framework, no build;
                     marked and DOMPurify served from node_modules)
@@ -22,6 +24,19 @@ templates/intent/   the built-in intent forms (Feature, Bug)
 ## Architecture rule
 
 The core never names a feature: phases, statuses, permission rules, columns and hooks come from `src/features/*`. A feature names only the core and itself. `test/core/architecture.test.ts` enforces it.
+
+## Adding a phase
+
+A phase is an agent run with its own tools, model and output, added by a feature. The security review is a small example: [`src/features/security/`](../src/features/security/).
+
+1. **Write the feature.** Export a `FeatureFactory` from `src/features/<name>/index.ts`: it takes the feature's settings and returns `(core) => Feature`. It may import the core, never another feature; reach another one with `core.feature("<name>")`.
+2. **Declare the phase** in `phases`: a `name`, an `order` (where its model picker shows: spec 10, plan 20, build 30, review 40, security 45), its `tools`, a default `model`, and a `schema` if it ends in structured output. `ownSession: true` runs it in a session of its own, so fix runs still resume the build's. `onSuccess` reads the output and decides what comes next.
+3. **Add its statuses** in `statuses` (security adds `security_reviewing` and `security_failed`), and the home screen's wording in `summary`.
+4. **Hook it into the flow.** `afterBuild` runs after a build, in the order features are listed in `src/app.ts`. Start the run with `core.enqueue(...)`, or pass on with `next()`. When the run passes, `core.continueAfter("<name>", ...)` runs the next feature's step. To send findings back to the build, enqueue a fix run with `resume: true, fix: true`, and count rounds in `counters`.
+5. **Write what it leaves.** `artifacts` returns the files it adds to the audit trail (`security.md`).
+6. **Register it** in the `features` list in `src/app.ts`, with its settings read through getters so they apply live (`get maxRounds() { return Number(env.MAX_SECURITY_ROUNDS ?? 2); }`). Add a new setting to `SETTINGS` in `src/core/overrides.ts`, and give it a row in [the configuration guide](guide/configuration.md): `test/docs/docs.test.ts` fails without one. The phase's `TIER_<NAME>` setting comes with it.
+7. **Show it** in `public/js/features/<name>.js`, if it has items or controls of its own.
+8. **Test it** in `test/features/<name>/`, with the fake lab from `test/lab.ts`. If the phase has a new output schema, teach `test/e2e/fake-model.ts` to answer it, or the e2e run fails.
 
 ## Commands
 
@@ -58,6 +73,10 @@ It needs ffmpeg with ffprobe on your PATH (`brew install ffmpeg` or `sudo apt in
 It records six steps from the e2e server's fake agent and fake `gh`: a new ticket, the spec approved at the gate, the plan check passing and builds starting with no plan approval (two or more tickets building at once), checks and review with a pull request opening, a CI failure the agent fixes, and the merge. No API calls, no GitHub, and nothing of yours is read or changed. The recording also fails if a token link or your home-folder path shows on screen.
 
 Idle waits are sped up so the demo stays within 2:00 and the GIF under 10 MB. If a step doesn't show, or the result is too long or too big, the command fails and leaves `docs/images` unchanged. Retake it, and commit the GIF, after UI changes to any screen it shows. `npm run screenshots` does not retake it.
+
+## Contributing
+
+Open an issue first for anything bigger than a fix. Keep to the architecture rule, run `npm test` and `npm run check` before you open a pull request, and update the user guide when what the user sees changes. Security problems: see [SECURITY.md](../SECURITY.md).
 
 ## Design notes
 
