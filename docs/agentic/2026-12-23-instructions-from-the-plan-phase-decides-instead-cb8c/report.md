@@ -1,12 +1,12 @@
 # Report: Instructions from: The plan phase decides instead of asking
 
-As of 2026-12-23 16:03:52 UTC (in progress)
+As of 2026-12-23 22:46:13 UTC (in progress)
 
 ## Time in each status
 
 | Status | Time | Entries |
 |---|---|---|
-| Approve proposal | 0s | 1 |
+| Approve proposal | 6h 42m | 1 |
 
 ## Where the time went
 
@@ -14,9 +14,9 @@ As of 2026-12-23 16:03:52 UTC (in progress)
 |---|---|---|
 | Agent working | 0s | 0% |
 | Lab working | 0s | 0% |
-| Waiting for you | 0s | 100% |
+| Waiting for you | 6h 42m | 100% |
 | Waiting for CI | 0s | 0% |
-| Total | 0s | 100% |
+| Total | 6h 42m | 100% |
 
 ## Asks
 

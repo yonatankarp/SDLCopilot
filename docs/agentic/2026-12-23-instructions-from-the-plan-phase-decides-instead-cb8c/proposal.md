@@ -32,4 +32,4 @@ Evidence:
 
 From ticket `t-mxzvf3ad-2096`: The plan phase decides instead of asking
 
-State: pending
+State: approved
