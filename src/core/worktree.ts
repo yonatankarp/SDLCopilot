@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { gitAsync, labGitAsync } from "./git.ts";
+import { gitAsync, labGit, labGitAsync } from "./git.ts";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -50,11 +50,13 @@ export async function addWorktree(repo: string, root: string, ticketId: string, 
  * with git's message, the branch left as it was, when they don't apply there.
  */
 export function moveBranch(worktree: string, from: string, to: string): void {
+  // labGit: hooks off (a tracked hooks folder would be the agent's files) and the lab's own identity for the rebased commits.
+  const git = labGit(worktree);
   try {
-    execFileSync("git", ["rebase", "--onto", to, from], { cwd: worktree, stdio: "pipe" });
+    git("rebase", "--onto", to, from);
   } catch (e) {
     try {
-      execFileSync("git", ["rebase", "--abort"], { cwd: worktree, stdio: "pipe" });
+      git("rebase", "--abort");
     } catch {} // nothing to abort: the rebase never started
     throw new Error(String((e as { stderr?: Buffer }).stderr ?? (e as Error).message).trim());
   }
@@ -95,8 +97,11 @@ export function reviewDiff(repo: string, worktree: string, baseRef = "HEAD", max
   const skip = exclude.map((p) => `:(exclude)${p}`);
   let diff = git(worktree, "diff", base, "--", ".", ...skip);
   for (const file of git(worktree, "ls-files", "--others", "--exclude-standard", "-z", "--", ".", ...skip).split("\0").filter(Boolean)) {
-    const text = fs.readFileSync(path.join(worktree, file), "utf8");
-    const body = text.includes("\0") ? "Binary file\n" : text.split("\n").map((l) => `+${l}`).join("\n") + "\n";
+    // lstat, not stat: the agent can make a link to a file outside its worktree (a key in home) that its sandbox can't read.
+    const full = path.join(worktree, file);
+    const st = fs.lstatSync(full);
+    const text = st.isSymbolicLink() ? null : st.isFile() ? fs.readFileSync(full, "utf8") : "\0";
+    const body = text === null ? `+symlink -> ${fs.readlinkSync(full)}\n` : text.includes("\0") ? "Binary file\n" : text.split("\n").map((l) => `+${l}`).join("\n") + "\n";
     diff += `diff --git a/${file} b/${file}\nnew file\n--- /dev/null\n+++ b/${file}\n${body}`;
   }
   return diff.length > max ? `${diff.slice(0, max)}\n\n[The diff is cut here: ${diff.length} characters in all. Read the files for the rest.]` : diff;

@@ -24,7 +24,7 @@ Every `PR_POLL_MIN` minutes the lab looks at each open pull request and does the
 3. **Failed CI:** if every failed job was only cancelled or timed out (a job's time limit, no runner free), the lab reruns those jobs once itself, with no agent run, and notes it. If the rerun is cancelled too (or the job can't be rerun), the ticket waits for you at "PR needs you", still with no agent run: rerun it or merge the pull request on GitHub, and the lab sees the merge. Otherwise the agent gets the failed jobs' logs and fixes the cause. It may adapt a test to another OS (paths, line endings), never what the test checks; the reviewer blocks that. One fix per commit: if CI still fails on the same commit, the ticket waits for you.
 4. **Every check passed:** the lab merges the pull request (a merge commit, or a squash or rebase with `MERGE_METHOD`), exactly the commit whose checks passed.
 
-The lab never merges a **draft** (mark the PR as draft to keep it open), nor a pull request with **no CI at all** (checks that were all skipped don't count): merge those yourself. If GitHub refuses the merge (a required review), or the lab has started `MAX_PR_RUNS` runs since your last message, the ticket shows **PR needs you**; send a message to let it carry on, or merge or close it on GitHub yourself, and the lab cleans up.
+The lab never merges a **draft** (mark the PR as draft to keep it open), nor a pull request with **no CI at all** (checks that were all skipped don't count): merge those yourself. Nor one where a reviewer **requested changes** on GitHub, even with CI green: the ticket waits at **PR needs you** with a note, until the reviewer approves or you merge it yourself. If GitHub refuses the merge (a required review), or the lab has started `MAX_PR_RUNS` runs since your last message, the ticket shows **PR needs you**; send a message to let it carry on, or merge or close it on GitHub yourself, and the lab cleans up.
 
 ## After the lab merges
 
@@ -50,7 +50,7 @@ Held pull requests then merge on their next poll, if they still meet the usual m
 
 ## Risky changes wait for you
 
-When a pull request changes a file that matches `RISKY_PATHS` (by default the lab's own permission, sandbox and runner files), the lab doesn't merge it, even when CI and review pass. The ticket moves to **Needs you** as **Ready to merge**, lists the matched files, and gets one note naming them. Files that only arrive by merging the base branch don't count; a renamed file counts by its old and new path. The board says the pull request "waits for you when green" before it gets there.
+When a pull request changes a file that matches `RISKY_PATHS` (by default anything under `.github/` and the lab's own risky-path list, permission, sandbox, runner, web guard and git files), the lab doesn't merge it, even when CI and review pass. The ticket moves to **Needs you** as **Ready to merge**, lists the matched files, and gets one note naming them. Files that only arrive by merging the base branch don't count; a renamed file counts by its old and new path. The board says the pull request "waits for you when green" before it gets there.
 
 If the lab can't read the pull request's changed files, it doesn't merge: it adds one note and tries again on the next poll.
 

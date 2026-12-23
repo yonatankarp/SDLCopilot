@@ -122,6 +122,7 @@ test("the driver's result is returned with absolute file paths", async () => {
   const wrap = createCaptureRunner({ dataDir: r.dataDir, allowedDomains: [], timeoutMs: 60_000 }, {
     platform: "linux", which: all, codeDir: "/lab/visual", git: () => {},
     run: async () => {
+      fs.writeFileSync(path.join(outDir, "main-light.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
       fs.writeFileSync(path.join(outDir, "result.json"), JSON.stringify({ shots: [{ view: "Main", scheme: "light", file: "main-light.png" }], log: "app log", notes: ["a note"] }));
       return ok();
     },

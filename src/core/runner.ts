@@ -286,7 +286,7 @@ export function createLab(deps: LabDeps) {
           ...(sandbox && { sandbox }),
           // The SDK's env replaces the process's whole environment, so ours goes on top of it. No background tasks:
           // the session ends with the agent's turn, so a backgrounded check never reports back and the run is lost.
-          env: { ...process.env, ...addedEnv, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" },
+          env: { ...agentEnv(process.env), ...addedEnv, CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1" },
           permissionMode: "default",
           // No user/project settings: their allow-rules would be checked before canUseTool and skip our gate.
           settingSources: [],
@@ -540,6 +540,21 @@ export interface Weekly {
 }
 
 /** The 7-day window of a rate_limit_event. It sits in `unifiedWindows`, which the SDK's type doesn't list. */
+/**
+ * The server's environment without what looks like someone's secret (GH_TOKEN, cloud keys, passwords): the agent's
+ * Bash inherits the session's env, and a sandboxed command runs without asking. What Claude Code signs in with stays
+ * (ANTHROPIC_*, CLAUDE_*; AWS_* with Bedrock, Google's with Vertex), so the agent can still reach the model.
+ * shortcut: names only; a secret in a variable named like a setting (DATABASE_URL) still passes. Allowlist if that matters.
+ */
+export function agentEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const keep = (k: string) =>
+    /^(ANTHROPIC|CLAUDE)_/.test(k) ||
+    (!!env.CLAUDE_CODE_USE_BEDROCK && /^AWS_/.test(k)) ||
+    (!!env.CLAUDE_CODE_USE_VERTEX && /^(GOOGLE|GCLOUD|CLOUD_ML|VERTEX)_/.test(k));
+  const secret = /TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|PRIVATE|_KEY$|API_?KEY|^AWS_|^AZURE_|^GOOGLE_APPLICATION/i;
+  return Object.fromEntries(Object.entries(env).filter(([k]) => keep(k) || !secret.test(k)));
+}
+
 export function weeklyOf(msg: SDKMessage): Weekly | null {
   const w = (msg as { rate_limit_info?: { unifiedWindows?: { seven_day?: { utilization?: number; resetsAt?: number } } } }).rate_limit_info?.unifiedWindows?.seven_day;
   if (typeof w?.utilization !== "number") return null;

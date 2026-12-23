@@ -369,6 +369,12 @@ export function createShipper(deps: ShipDeps) {
     }
 
     if (view.isDraft || view.mergeable !== "MERGEABLE") return; // a draft is yours to hold
+    // A person asked for changes on GitHub: only they can lift that, so it waits for you even with CI green.
+    if (view.reviewDecision === "CHANGES_REQUESTED") {
+      if (!watched(t).some((i) => i.meta.watch === "changes-requested" && i.meta.sha === sha))
+        note(t, "A reviewer asked for changes on GitHub: the lab doesn't merge until they approve, or you merge it yourself.", { watch: "changes-requested", sha });
+      return void setStatus(t.id, "pr_needs_you");
+    }
     if (risk && "error" in risk) {
       if (!watched(t).some((i) => i.meta.watch === "risky-unknown" && i.meta.sha === sha))
         note(t, `Could not check the pull request's files for risky paths (${risk.error}): the lab doesn't merge until it can.`, { watch: "risky-unknown", sha });

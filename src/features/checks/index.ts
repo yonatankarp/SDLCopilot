@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { agentSandbox, blockedHosts, buildToolEnv, cantStart, commitPaths, type RunCheck } from "./sandbox.ts";
+import { agentSandbox, blockedHosts, buildToolEnv, cantStart, commitPaths, gradleShared, ticketHome, type RunCheck } from "./sandbox.ts";
 import { changesTest, TEST_PATTERNS } from "./tests.ts";
 
 export interface CheckSettings {
@@ -141,13 +141,14 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
     },
     afterBuild: (ctx) => verify(ctx),
     // Bash in the sandbox the checks use, for phases that have it (the build and its fixes; plan and review don't).
-    session: ({ ticket, job, phase }) => box && phase.tools.includes("Bash") ? ((git) => ({
-      ...(box.checkHome && { env: buildToolEnv(box.checkHome, box.env) }),
+    session: ({ ticket, job, phase }) => box && phase.tools.includes("Bash") ? ((git, own) => ({
+      ...(box.checkHome && own && { env: buildToolEnv(box.checkHome, box.env, own) }),
       sandbox: agentSandbox({
         ...box,
         allowedDomains: box.allowedDomains, // read now, for this run
         // Gradle's caches and wrapper (see buildToolEnv), and what a commit on the ticket's branch writes.
-        writable: [...(box.checkHome ? [box.checkHome] : []), ...git.writable],
+        // The ticket's own home only: another ticket's checks read theirs (ticketHome).
+        writable: [...(box.checkHome && own ? [own, ...gradleShared(box.checkHome).writable] : []), ...git.writable],
         cwd: ticket.worktree,
         readable: [path.join(fs.realpathSync(ticket.repo), ".git")], // a worktree's git data lives in the repo's: git status works
         readOnly: [
@@ -155,12 +156,13 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
           // commit, ship): pointed at a config of the agent's making, that would run anything (core.fsmonitor).
           path.join(ticket.worktree, ".git"),
           ...git.readOnly,
+          ...(box.checkHome ? gradleShared(box.checkHome).readOnly : []),
           // A fix can't weaken a test from Bash either: the tests are read-only (leaving the sandbox asks you).
           ...(job.fix ? testFiles(ticket.worktree, testPatterns()) : []),
         ],
         unsandboxed: true,
       }),
-    }))(commitPaths(ticket.worktree, ticket.branch)) : undefined,
+    }))(commitPaths(ticket.worktree, ticket.branch), box.checkHome && madeHome(ticketHome(box.checkHome, ticket.worktree))) : undefined,
     // A fix can't make a check pass by weakening it: changing a test asks you.
     decide: ({ tool, input, ticket, job }) =>
       job.fix && changesTest(tool, input, ticket.worktree, testPatterns()) ? { ask: "A fix run wants to change a test", how: "asked you (test change)" } : undefined,
@@ -172,6 +174,14 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
  * The worktree's files as one git tree id: everything but ignored files, staged into a throwaway index (the real
  * one is the agent's). Same id, same files. Undefined when git can't say (not a repo).
  */
+/** The ticket's home with its temp folder (java.io.tmpdir): the agent may run Gradle before any check made it. */
+const madeHome = (home: string) => {
+  try {
+    fs.mkdirSync(path.join(home, "tmp"), { recursive: true });
+  } catch {} // no check-home (no sandbox here): the runner makes it when it starts
+  return home;
+};
+
 export function treeOf(worktree: string): string | undefined {
   const index = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "lab-tree-")), "index");
   try {
