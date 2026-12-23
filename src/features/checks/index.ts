@@ -64,7 +64,7 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
       return void setStatus(ticket.id, "checks_failed");
     }
     // The command couldn't start (a34c: "kotlin does not contain a Gradle build"): the check command or the machine, so a fix run on the code is a guess.
-    const start = cantStart(r.output);
+    const start = cantStart(r.output, r.exitCode);
     if (start) {
       addItem(ticket.id, { kind: "error", text: `The check command couldn't start, so no test ran and no fix run started: "${start}". This is usually the check command or the machine, not the code. Fix that and retry the checks, or reply to send it to the agent if the change caused it.`, meta: { cantStart: start } });
       return void setStatus(ticket.id, "checks_failed");

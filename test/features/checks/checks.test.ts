@@ -411,6 +411,21 @@ test("a check command that couldn't start stops for you: no fix run, and the err
   for (const ok of ["sh: gradlew: command not found", "npm error Missing script: \"typecheck\"", "cd: kotlin: No such file or directory"]) assert.ok(cantStart(ok), ok);
   assert.equal(cantStart("FAIL tests/a.test.ts > adds\nexpected 5, got -1"), null, "a test that ran and failed is the code's");
   assert.equal(cantStart("<sandbox_violations>\nzsh: command not found\n</sandbox_violations>\nFAIL x"), null, "the sandbox's notes don't count");
+  // Any language: the shell's exit codes for a program not found (127) or not runnable (126), whatever the tool printed.
+  assert.equal(cantStart("error: no such command: `nextest`", 127), "error: no such command: `nextest`");
+  assert.equal(cantStart("", 126), "exit code 126: a program can't be run");
+  assert.equal(cantStart("error[E0308]: mismatched types", 101), null, "a compiler error is the code's");
+});
+
+test("a check that exits 127 (a program not found) stops for you in any language: no fix run", async () => {
+  const { store, runner, calls, statusIs } = setup(async function* () {
+    yield result(0.01);
+  }, "build", { checkCommand: "cargo nextest run", checks: [{ exitCode: 127, output: "error: no such command: `nextest`", timedOut: false, durationMs: 40 }], maxFixRounds: 3 });
+  const waiting = statusIs("checks_failed");
+  runner.enqueue("t-1", "build", { resume: true });
+  await waiting;
+  assert.equal(calls.length, 1, "the build only: no fix run");
+  assert.match(store.listItems("t-1").findLast((i) => i.kind === "error")!.text, /couldn't start[\s\S]*"error: no such command: `nextest`"/);
 });
 
 // ---- CI: what the planner and plan check are told, and what verification.md lists ----

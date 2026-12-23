@@ -29,3 +29,7 @@ The ticket's first setup line says where it started and why, for example "Starte
 ## Settings
 
 `REPO_ROOTS`, `TARGET_REPO`, `DATA_DIR`. See [Configuration](configuration.md).
+
+## A repo new to the lab
+
+When a repo has no ticket yet, the New ticket dialog offers **Create the setup ticket** first. Its request is the lab's own: find the fastest local command that runs what CI checks, plan it as the check command (the lab runs it after the build, so it must pass on the code as it is), and write a "Checks for the lab" section in the repo's CLAUDE.md or AGENTS.md: the command, how long it takes, what it needs (toolchains, caches, network hosts) and which generated files to regenerate. What the lab itself needs, such as a host for `VERIFY_ALLOWED_DOMAINS`, comes back under "Needs you". The next tickets' planners read that section, so they don't each find out on their first failing check.

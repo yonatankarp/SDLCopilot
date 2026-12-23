@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -588,6 +589,22 @@ test("a backlog with no dependencies still draws its issues as unconnected boxes
   await expect(graph.getByText("Start here")).toBeVisible();
   await backlog.getByRole("button", { name: "List" }).click();
   await expect(backlog.getByRole("link", { name: "#6 Docs: explain mul()" })).toBeVisible();
+});
+
+test("a repo with no ticket yet offers the setup ticket first; one with tickets doesn't", async ({ page }) => {
+  const fresh = path.join(dir, "repos", "fresh");
+  if (!fs.existsSync(fresh)) {
+    fs.mkdirSync(fresh, { recursive: true });
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: fresh });
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"], { cwd: fresh });
+  }
+  const dialog = await openDialog(page);
+  const setup = dialog.getByRole("region", { name: "New to the lab" });
+  await expect(setup).toBeHidden(); // demo has tickets
+  await Promise.all([page.waitForResponse((r) => r.url().includes("/api/intent-forms")), dialog.getByLabel("Repository", { exact: true }).selectOption({ label: "fresh" })]);
+  await expect(setup).toBeVisible();
+  await setup.getByRole("button", { name: "Create the setup ticket" }).click();
+  await expect(page.locator("#d-title")).toHaveText("Set up this repo for the lab");
 });
 
 test("Start from the backlog while the dialog is on another repo: the issue's text survives the forms loading late", async ({ page }) => {
