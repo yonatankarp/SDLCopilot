@@ -1,5 +1,6 @@
 import { api, el, report } from "./dom.js";
-import { registerItem, registerNow } from "./drawer.js";
+import { registerItem } from "./conversation.js";
+import { registerNow } from "./drawer.js";
 import { editDiff } from "./editdiff.js";
 import { state } from "./state.js";
 

@@ -1,8 +1,9 @@
 import { api, ask, el, loadFailed, loading, report, stylesheet, $ } from "../core/dom.js";
-import { activityNow, costLine, registerHead, registerItem, registerNow, select } from "../core/drawer.js";
-import { ago } from "../core/board.js";
+import { registerItem } from "../core/conversation.js";
+import { activityNow, costLine, registerHead, registerNow, select } from "../core/drawer.js";
+import { ago } from "../core/ui.js";
 import { md } from "../core/markdown.js";
-import { state, status } from "../core/state.js";
+import { setTicket, state, status } from "../core/state.js";
 
 // Ship: a PR when the repo's origin is on GitHub (the detail's `github`), otherwise a merge into its branch.
 // The PR screen, the list of changed files, and the full coloured diff (loaded when opened: a diff can be large).
@@ -111,7 +112,7 @@ registerNow(["done", "ship_failed"], (t) => {
   body.push(el("h3", {}, "Changes"), changesList(t));
   const ship = el("button", { className: "primary", type: "button" }, github ? (failed ? "Retry pull request" : "Open pull request") : `Merge into ${t.baseBranch ?? "its branch"}`);
   const send = async () => {
-    state.tickets.set(t.id, await api("POST", `/api/tickets/${t.id}/ship`));
+    setTicket(await api("POST", `/api/tickets/${t.id}/ship`));
     await select(t.id);
   };
   ship.onclick = () => (github ? send().catch(report) : ask(ship.parentElement, {

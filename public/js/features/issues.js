@@ -1,9 +1,8 @@
 import { $, api, el, loadFailed, loading, money, report, stylesheet } from "../core/dom.js";
-import { onRender, renderBoard } from "../core/board.js";
-import { registerScreen } from "../core/screens.js";
+import { current, registerScreen } from "../core/screens.js";
 import { registerHead } from "../core/drawer.js";
 import { openNewTicket, prefillTicket, registerTicketPart } from "../core/new-ticket.js";
-import { repoName, state } from "../core/state.js";
+import { onRedraw, redraw, repoName, shownRepo, state } from "../core/state.js";
 import { orderBacklog } from "./issues/deps.js";
 import { dependencyGraph } from "./issues/graph.js";
 
@@ -155,7 +154,7 @@ async function loadBacklog(force = false) {
   }
   // An issue a ticket came from still blocks what waits for it, so it's ordered with the rest and hidden after.
   backlog = { key, loading: false, issues: orderBacklog(found) };
-  renderBoard();
+  redraw("board");
 }
 
 // Suggested dependencies: the agent reads the backlog and proposes links it doesn't state; each waits for Accept or
@@ -169,13 +168,13 @@ async function loadSuggestions() {
   } catch (err) {
     console.error(err);
   }
-  renderBoard();
+  redraw("board");
 }
 
 /** Suggests links among the open issues of the tab on show: its repo, or ("") every repo. */
 async function suggest(only) {
   suggested = { ...suggested, busy: true, note: "" };
-  renderBoard();
+  redraw("board");
   try {
     const repos = only ? [only] : [...new Set(backlog.issues.map((i) => i.repo))];
     const { links, costUsd } = await api("POST", "/api/issues/suggestions", { repos });
@@ -185,7 +184,7 @@ async function suggest(only) {
     suggested = { ...suggested, note: `Couldn't suggest: ${err.message}` };
   }
   suggested.busy = false;
-  renderBoard();
+  redraw("board");
 }
 
 async function decide(link, accept) {
@@ -193,7 +192,7 @@ async function decide(link, accept) {
     const { links } = await api("POST", "/api/issues/suggestions/decide", { ...link, accept });
     suggested = { ...suggested, links, note: `${accept ? "Accepted" : "Dismissed"}: ${linkText(link)}` };
     if (accept) await loadBacklog(true); // it orders the backlog now
-    renderBoard();
+    redraw("board");
   } catch (err) {
     report(err);
   }
@@ -213,7 +212,7 @@ async function acceptAll(links) {
   }
   suggested.note = `Accepted ${done} suggestion${done === 1 ? "" : "s"}`;
   await loadBacklog(true);
-  renderBoard();
+  redraw("board");
 }
 
 function acceptAllBar(links) {
@@ -265,22 +264,32 @@ function backlogRow(i, anyBlocked) {
 
 // The Backlog screen: Suggest dependencies, the suggestions, then the issues as a list (each with Start) or a graph.
 // Its count: the open issues without a ticket, in one repo or ("") all of them.
-function openIssues(only) {
-  const taken = new Set([...state.tickets.values()].filter((t) => t.issue).map((t) => `${t.issue.repo}#${t.issue.number}`));
+const takenIssues = () => new Set([...state.tickets.values()].filter((t) => t.issue).map((t) => `${t.issue.repo}#${t.issue.number}`));
+function openIssues(only, taken = takenIssues()) {
   return backlog.issues.filter((i) => (!only || i.repo === only) && !taken.has(`${i.github}#${i.number}`));
 }
 let suggestionsAsked = false;
 registerScreen({
   id: "backlog", label: "Backlog", paths: ["M3.5 6.5h13v9.5h-13z", "M5.5 4h9", "M8 10h4"],
   count: (repo) => openIssues(repo).length,
-  onShow: () => void loadBacklog(true), // closed on GitHub since: gone when it answers
+  onShow: () => {
+    drawBacklog(); // what it had; issues closed on GitHub since are gone when it answers
+    void loadBacklog(true);
+  },
 });
 
-onRender(({ only }) => {
+// With the board: the issues are read again when the repos you have tickets in change (the menu counts them), and
+// the screen is drawn only while it is shown.
+onRedraw("board", () => {
   void loadBacklog();
   if (!suggestionsAsked) (suggestionsAsked = true), void loadSuggestions();
-  const taken = new Set([...state.tickets.values()].filter((t) => t.issue).map((t) => `${t.issue.repo}#${t.issue.number}`));
-  const open = openIssues(only);
+  if (current().id === "backlog") drawBacklog();
+});
+
+function drawBacklog() {
+  const only = shownRepo();
+  const taken = takenIssues();
+  const open = openIssues(only, taken);
   const root = $("backlog");
   if (backlog.key === null) return root.replaceChildren(loading("Loading issues…"));
   if (!open.length) return root.replaceChildren(el("p", { className: "calm" }, `No open issues without a ticket in ${only ? repoName(only) : "the repos you have tickets in"}.`));
@@ -291,10 +300,10 @@ onRender(({ only }) => {
   // The graph keeps an issue a ticket came from: what waits on it still waits.
   const multi = new Set(backlog.issues.map((i) => i.github)).size > 1;
   const label = (i) => (multi ? `${i.github.split("/")[1]}#${i.number}` : `#${i.number}`);
-  const graph = dependencyGraph(backlog.issues.filter((i) => !only || i.repo === only), { label, taken: (i) => taken.has(`${i.github}#${i.number}`), start: startFrom });
+  const graph = showGraph && dependencyGraph(backlog.issues.filter((i) => !only || i.repo === only), { label, taken: (i) => taken.has(`${i.github}#${i.number}`), start: startFrom });
   const view = (asGraph, text) => {
     const b = el("button", { type: "button", ariaPressed: String(showGraph === asGraph) }, text);
-    b.onclick = () => ((showGraph = asGraph), renderBoard());
+    b.onclick = () => ((showGraph = asGraph), redraw("board"));
     return b;
   };
   tools.push(el("div", { className: "segmented", role: "group", ariaLabel: "Show the backlog as" }, view(false, "List"), view(true, "Graph")));
@@ -307,5 +316,5 @@ onRender(({ only }) => {
   root.replaceChildren(
     el("div", { className: "suggest-bar" }, el("h2", {}, `${open.length} open issue${open.length === 1 ? "" : "s"}`), ...tools),
     ...(links.length ? [el("div", { role: "group", ariaLabel: "Suggested dependencies", className: "backlog-list" }, ...links.map(suggestionRow), acceptAllBar(links))] : []),
-    graph && showGraph ? graph : el("div", { className: "backlog-list" }, ...open.map((i) => backlogRow(i, open.some((o) => o.blockers.length)))));
-});
+    graph || el("div", { className: "backlog-list" }, ...open.map((i) => backlogRow(i, open.some((o) => o.blockers.length)))));
+}

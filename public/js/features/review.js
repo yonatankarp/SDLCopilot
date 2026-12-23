@@ -1,5 +1,6 @@
 import { el, stylesheet } from "../core/dom.js";
-import { activityNow, askCancel, registerItem, registerNow } from "../core/drawer.js";
+import { registerItem } from "../core/conversation.js";
+import { activityNow, askCancel, registerNow } from "../core/drawer.js";
 import { md } from "../core/markdown.js";
 import { reviewCard } from "../core/review-card.js";
 import { state } from "../core/state.js";

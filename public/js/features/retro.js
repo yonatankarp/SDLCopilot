@@ -1,5 +1,6 @@
 import { api, el, report, stylesheet } from "../core/dom.js";
-import { activityNow, registerItem, registerNow } from "../core/drawer.js";
+import { registerItem } from "../core/conversation.js";
+import { activityNow, registerNow } from "../core/drawer.js";
 import { md } from "../core/markdown.js";
 import { state } from "../core/state.js";
 

@@ -1,5 +1,6 @@
 import { $, api, el, stylesheet } from "../core/dom.js";
-import { ago, onRender, toneIcon } from "../core/board.js";
+import { onRedraw } from "../core/state.js";
+import { ago, toneIcon } from "../core/ui.js";
 
 stylesheet("/css/features/claude-code.css");
 
@@ -84,7 +85,7 @@ async function load() {
 
 // The board redraws by replacing its sections: put the section back each time, after what is live and before
 // what is finished (Done, Stopped), so a session waiting for you is not under the week's history.
-onRender(() => {
+onRedraw("board", () => {
   const finished = $("board").querySelector(':scope > [aria-label="Done this week"], :scope > [aria-label="Stopped this week"]');
   $("board").insertBefore(root, finished);
   draw();

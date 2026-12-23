@@ -1,5 +1,6 @@
 import { el } from "../core/dom.js";
-import { activityNow, registerItem, registerNow } from "../core/drawer.js";
+import { registerItem } from "../core/conversation.js";
+import { activityNow, registerNow } from "../core/drawer.js";
 import { reviewCard } from "../core/review-card.js";
 
 registerItem("security", reviewCard("Security review"));

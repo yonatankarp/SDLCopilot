@@ -2,7 +2,7 @@ import { $, api, el, loading, report, stylesheet } from "../../core/dom.js";
 import { select } from "../../core/drawer.js";
 import { chosenModels } from "../../core/models.js";
 import { ownTicketDialog, partValues, tellParts } from "../../core/new-ticket.js";
-import { repoName, state } from "../../core/state.js";
+import { repoName, setTicket, state } from "../../core/state.js";
 
 stylesheet("/css/features/tickets.css");
 
@@ -103,7 +103,7 @@ $("setup-create").onclick = async () => {
   const f = $("new");
   try {
     const t = await api("POST", "/api/tickets", { repo: f.repo.value, setup: true, models: chosenModels(f), ...partValues() });
-    state.tickets.set(t.id, t);
+    setTicket(t);
     renderSetup(f.repo.value);
     dialog.close();
     await select(t.id);
@@ -181,7 +181,7 @@ $("new").onsubmit = async (e) => {
     f.repo.value = localStorage.getItem("repo") ?? ""; // the next ticket likely goes to the same repo
     renderFields(); // back to the form's own defaults
     tellParts("onReset");
-    state.tickets.set(t.id, t);
+    setTicket(t);
     dialog.close();
     await select(t.id);
   } catch (err) {

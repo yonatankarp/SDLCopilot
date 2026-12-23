@@ -1,5 +1,6 @@
 import { $, api, duration, el, money, report, stylesheet } from "../core/dom.js";
-import { activityNow, registerHead, registerItem, registerNow } from "../core/drawer.js";
+import { registerItem } from "../core/conversation.js";
+import { activityNow, registerHead, registerNow } from "../core/drawer.js";
 import { blocks, sections } from "../core/doc.js";
 import { md } from "../core/markdown.js";
 import { registerTicketPart } from "../core/new-ticket.js";

@@ -1,9 +1,9 @@
-import { loadTickets, renderBoard } from "./core/board.js";
+import { loadTickets } from "./core/board.js";
 import { $, api, loadFailed, report } from "./core/dom.js";
 import { connect } from "./core/events.js";
 import { loadModels } from "./core/models.js";
 import { loadRepos } from "./features/tickets/repos.js";
-import { state } from "./core/state.js";
+import { redraw, state } from "./core/state.js";
 // Features that plug into the drawer (item cards, tabs, head actions). Add a feature: one line here.
 import "./core/statuses.js";
 import "./core/requests.js";
@@ -29,5 +29,5 @@ const statuses = api("GET", "/api/statuses").then(({ columns, statuses, steps })
 statuses
   .then(loadTickets) // a ticket's section comes from its status
   .catch((err) => $("board").querySelector(".no-key") || $("board").replaceChildren(loadFailed("the tickets", err)));
-statuses.then(loadModels).then(renderBoard); // the phases, by their labels: the steps on a card
+statuses.then(loadModels).then(() => redraw("board")); // the phases, by their labels: the steps on a card
 loadRepos();
