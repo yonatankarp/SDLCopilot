@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { TIERS, EFFORTS, type Effort, type Tier } from "../src/core/models.ts";
+import { TIERS, EFFORTS, type Effort, type ModelChoice, type Tier } from "../src/core/models.ts";
 import { decide } from "../src/core/permissions.ts";
 import { createLab, type QueryFn } from "../src/core/runner.ts";
 import { openStore, type Ticket } from "../src/core/store.ts";
@@ -182,4 +182,27 @@ export function summarize(results: RunResult[]): string {
     lines.push(`| ${name} | ${ran.filter((r) => r.passed).length}/${ran.length} | $${mean(ran.map((r) => r.costUsd)).toFixed(3)} | ${mean(ran.map((r) => r.turns)).toFixed(1)} | ${Math.round(mean(ran.map((r) => r.seconds)))}s | ${rs.length - ran.length} |`);
   }
   return lines.join("\n");
+}
+
+/** Comparison mode runs every task this many times. */
+export const BASELINE_REPEAT = 2;
+
+/**
+ * The build phase's default tier, effort and model as the code defines them. The lab gets no environment, so local
+ * TIER_* and MODEL_* settings don't count, and a PR that changes the default is measured with its new one.
+ */
+export function buildDefault(): ModelChoice {
+  const lab = createLab({
+    store: openStore(":memory:"), events: new EventEmitter(), query: (() => (async function* () {})()) as QueryFn,
+    maxTurns: 1, maxBudgetUsd: 0, env: {},
+  });
+  const { tier, effort } = lab.core.models.defaults.build;
+  return { tier, effort, model: lab.core.models.tiers[tier] };
+}
+
+/** The fixed comparison set: every task, twice, at the build default. */
+export async function baselineRun(s: Omit<EvalSettings, "choices" | "repeat" | "env">): Promise<{ choice: ModelChoice; results: RunResult[] }> {
+  const choice = buildDefault();
+  const results = await runEvals({ ...s, choices: [{ tier: choice.tier, effort: choice.effort }], repeat: BASELINE_REPEAT, env: {} });
+  return { choice, results };
 }

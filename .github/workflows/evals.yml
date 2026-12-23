@@ -1,0 +1,29 @@
+# A reminder only: when a PR changes the agent's prompts, output schemas or model defaults (or evals/), this sets the
+# `evals` commit status to pending. It uses no tokens and no secret, never fails, and does not block merging.
+# The evals run locally, with your own Claude Code login: npm run eval -- --pr <n>
+name: evals
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  statuses: write
+
+jobs:
+  reminder:
+    name: evals reminder
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node ci/eval-reminder.ts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          IS_FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
+          ACTOR: ${{ github.event.pull_request.user.login }}
