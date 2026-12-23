@@ -72,7 +72,7 @@ export function makeLab(t: TestLab) {
   // Getters pass through as getters: a test changes a setting between runs.
   if (t.over) Object.defineProperties(deps, Object.getOwnPropertyDescriptors(t.over));
   const lab = createLab(deps);
-  const g = lab.feature<{ reviewSpec: (id: string, approve: boolean, feedback: string) => boolean; reviewPlan: (id: string, approve: boolean, feedback: string, edited?: string) => boolean; reviewSplit: (id: string, split: boolean) => Promise<boolean> }>("gates")!;
+  const g = lab.feature("gates")!;
   return Object.assign(lab, { reviewSpec: g.reviewSpec, reviewPlan: g.reviewPlan, reviewSplit: g.reviewSplit });
 }
 

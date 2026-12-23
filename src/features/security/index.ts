@@ -23,6 +23,9 @@ export interface SecuritySettings {
  * After the general review passes: if the change is security-relevant (a pattern matched, or the reviewer flagged it),
  * a security-only reviewer in a session of its own reads it. Fails closed: no verdict, no ship.
  */
+/** The security review's counts on a job: its round in this cycle. */
+type SecurityCounts = { round: number };
+
 export const security = (s: SecuritySettings): FeatureFactory => (core) => {
   const { addItem, setStatus, enqueue, store } = core;
 
@@ -42,7 +45,7 @@ export const security = (s: SecuritySettings): FeatureFactory => (core) => {
   }
 
   async function start({ ticket, job, signal, next }: StepContext): Promise<void> {
-    const flagOf = core.feature<{ securityFlag?: (id: string) => { relevant: boolean; reason: string } | undefined }>("review")?.securityFlag;
+    const flagOf = core.feature("review")?.securityFlag;
     if (!flagOf) return next(); // no general review installed: nothing to follow
     let change: string;
     try {
@@ -52,7 +55,7 @@ export const security = (s: SecuritySettings): FeatureFactory => (core) => {
       return void setStatus(ticket.id, "security_failed");
     }
     if (!change.trim()) return next();
-    const round = job.counters.securityRound ?? 0;
+    const round = core.counters<SecurityCounts>(job).round ?? 0;
     const matches: PatternMatch[] = securityMatches(change, s.patterns);
     const flag = flagOf(ticket.id);
     if (!(round > 0 || matches.length || flag?.relevant)) {
@@ -70,19 +73,19 @@ export const security = (s: SecuritySettings): FeatureFactory => (core) => {
       ...(round > 0 ? ["it ran in an earlier round of this cycle"] : []),
     ];
     addItem(ticket.id, { kind: "securitytrigger", text: `Security review: ${why.join("; ")}`, meta: { ran: true, matches, flag: flagReason, round: round + 1 } });
-    const docs = core.feature<{ handoff: (id: string) => Handoff }>("gates")?.handoff(ticket.id) ?? { request: ticket.prompt, plan: "" };
+    const docs = core.feature("gates")?.handoff(ticket.id) ?? { request: ticket.prompt, plan: "" };
     // The linked issue as GitHub has it now, read here: the reviewer can't run gh.
-    const issue = (await core.feature<{ issueNow?: (id: string) => Promise<string> }>("issues")?.issueNow?.(ticket.id)) ?? "";
+    const issue = (await core.feature("issues")?.issueNow(ticket.id)) ?? "";
     if (signal.aborted) return void setStatus(ticket.id, "cancelled");
     const prev = previous(ticket.id, round);
     enqueue(ticket.id, securityPrompt({ ...docs, issue }, change, { matches, flag: flagReason }, prev && { findings: prev }), {
-      phase: "security", label: `security review, round ${round + 1}`, counters: { ...job.counters, securityRound: round },
+      phase: "security", label: `security review, round ${round + 1}`, counters: core.withCounters(job, { round }),
     });
   }
 
   function reviewed(run: Run, msg: SDKResultSuccess): void | Promise<void> {
     const { ticket, job } = run;
-    const round = job.counters.securityRound ?? 0;
+    const round = core.counters<SecurityCounts>(job).round ?? 0;
     const meta = { costUsd: msg.total_cost_usd, turns: msg.num_turns, ...run.model };
     const out = msg.structured_output as Partial<SecurityOutput> | undefined;
     if (typeof out?.summary !== "string" || !Array.isArray(out.findings)) {
@@ -96,8 +99,8 @@ export const security = (s: SecuritySettings): FeatureFactory => (core) => {
     addItem(ticket.id, { kind: "security", text: renderSecurity(result, trigger), meta: { ...meta, round: round + 1, findings: result.findings, previous: result.previous, blocking: blocking.length, trigger } });
     if (!blocking.length) return core.continueAfter("security", { ticket: store.getTicket(ticket.id)!, job, signal: run.signal });
     if (round >= s.maxRounds) return void setStatus(ticket.id, "security_failed");
-    // Only the security count carries over: checks and the general review start fresh after the fix.
-    enqueue(ticket.id, securityFixPrompt(blocking), { resume: true, fix: true, label: `fix after security review ${round + 1}`, counters: { securityRound: round + 1 } });
+    // Only the security count carries over (withCounters): checks and the general review, steps before it, start fresh after the fix.
+    enqueue(ticket.id, securityFixPrompt(blocking), { resume: true, fix: true, label: `fix after security review ${round + 1}`, counters: core.withCounters(job, { round: round + 1 }) });
   }
 
   return {

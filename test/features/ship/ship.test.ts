@@ -126,7 +126,7 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
   ] });
   if (opts.issue) lab.created(store.getTicket("t-1")!, { baseBranch: ticket.baseBranch!, body: { issue: opts.issue } });
   type Shipper = { hold: (id: string, on: boolean) => Promise<void>; ciOf: (id: string) => { checks: unknown[]; readAt: number; draft: boolean } | null; afterDone: (id: string) => void; ship: (id: string) => Promise<void>; poll: () => Promise<void>; mergeHeld: (id: string) => Promise<void>; heldOf: (id: string) => { sha: string | null; files: string[]; pausedBy: string | null } | null };
-  const shipper = lab.feature<Shipper>("ship")!;
+  const shipper = lab.feature("ship")!;
   let runLog = "Run npm test\n  not ok 1 - add\n  Error: expected 5, got -1\n";
   const settled = async () => {
     await until(() => store.getTicket("t-1")!.status !== "shipping", "the ship to end", 30_000).catch(() => {}); // the test says what it should be // the test says what it should be
@@ -1009,7 +1009,7 @@ test("a failed base CI opens no second ticket on later polls or a new shipper on
   await s.shipper.poll();
   assert.equal(s.opened.length, 1);
   const again = makeLab({ store: s.store, more: [shipping({ gh: async () => { throw new Error("no gh"); }, diff: () => "", pollMin: 0, open: () => { throw new Error("no second ticket"); } })] });
-  await again.feature<{ poll: () => Promise<void> }>("ship")!.poll();
+  await again.feature("ship")!.poll();
   assert.equal(s.opened.length, 1);
   assert.equal(watchRows(s)[0].failure_ticket, "t-fail-1");
 });

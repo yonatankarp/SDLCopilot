@@ -172,9 +172,9 @@ test("AC25: on Windows the visual check is skipped with a note, and the ticket g
 test("the reviewer is told which views were captured, and how to look at them", async () => {
   const s = setup();
   s.approve(config());
-  assert.equal(s.lab.feature<{ forReview: (id: string) => string }>("visual")!.forReview("t-1"), "", "nothing captured yet");
+  assert.equal(s.lab.feature("visual")!.forReview("t-1"), "", "nothing captured yet");
   await s.afterBuild();
-  const text = s.lab.feature<{ forReview: (id: string) => string }>("visual")!.forReview("t-1");
+  const text = s.lab.feature("visual")!.forReview("t-1");
   assert.match(text, /web · Inbox · light: before and after/);
   assert.match(text, /mcp__visual__screenshots/);
 });
@@ -187,7 +187,7 @@ test("a round where every surface was skipped shows its notes in the PR section,
   assert.ok((s.items().at(-1)!.meta as unknown as VisualMeta).shots.some((x) => x.after), "the first round has images");
   skip = true;
   await s.afterBuild();
-  const section = await s.lab.feature<{ publish: (t: Ticket) => Promise<string> }>("visual")!.publish(s.store.getTicket("t-1") as Ticket);
+  const section = await s.lab.feature("visual")!.publish(s.store.getTicket("t-1") as Ticket);
   assert.match(section, /## Screenshots/);
   assert.match(section, /Android SDK not found/);
   assert.doesNotMatch(section, /Inbox-light\.png|raw\.githubusercontent|!\[/, "no image from the earlier round");

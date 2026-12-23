@@ -7,6 +7,9 @@ import type { Item, Store, Ticket } from "./store.ts";
 /**
  * A feature plugs into the core: its phases, statuses, permission rules, routes and reactions to what a run does.
  * The core never names a feature; a feature names only the core (another feature it reaches through core.feature()).
+ * A feature sets only its own statuses and the core's: a move into another feature's status goes through that
+ * feature's api (the core throws otherwise). Facts about a status that others need (the work is done, it stopped)
+ * are StatusInfo flags, not status names.
  * In Kotlin terms: an interface whose every member is optional, like a Ktor plugin's hooks.
  *
  * A feature is created in two steps: its options (settings, fakes in tests), then `(core) => Feature`,
@@ -16,6 +19,8 @@ export type FeatureFactory = (core: Core) => Feature | Promise<Feature>;
 
 export interface Feature {
   name: string;
+  /** Features it can't work without: the lab fails to start when one isn't installed. */
+  requires?: string[];
   /** Statuses it adds (the core has queued, running, needs_input, needs_decision, done, no_change, failed, interrupted, cancelled). */
   statuses?: Record<string, Partial<StatusInfo>>;
   /** Agent phases it adds (the core has build). */
@@ -44,9 +49,19 @@ export interface Feature {
   on?: Hooks;
   /** Background work once the server runs (ship: polling pull requests). */
   start?: () => void;
-  /** What other features (and tests) may call. */
+  /** What other features (and tests) may call. Its types go in FeatureApis, so callers get them without importing it. */
   api?: Record<string, (...args: any[]) => any>;
 }
+
+/**
+ * Each feature's api by its name, for core.feature(). A feature adds its own here, from its own file:
+ * `declare module "../../core/feature.ts" { interface FeatureApis { ship: ShipApi } }`. That is a type, not an
+ * import: the core still names no feature, and a feature still imports only the core.
+ */
+export interface FeatureApis {}
+
+/** A feature's own counts carried from run to run (fix rounds, review rounds): its slice of Job.counters. */
+export type Counts = Record<string, number>;
 
 /** A feature's part of the plan: `key` in the plan's output, shown in the plan text through `render`. */
 export interface PlanOutputDef {
@@ -120,6 +135,7 @@ export interface Core {
   /** Every status, the core's and the features'. */
   statuses: Record<string, StatusInfo>;
   addItem: (ticketId: string, item: NewItem, id?: string) => Item;
+  /** Sets one of the core's statuses or the calling feature's own (another feature's throws: ask it through its api). */
   setStatus: (ticketId: string, status: string) => void;
   /** A ticket as the API shows it: with every feature's fields. */
   view: (ticket: Ticket) => Ticket & Record<string, unknown>;
@@ -135,8 +151,16 @@ export interface Core {
   sections: () => NonNullable<Feature["artifacts"]>[];
   /** Every feature's plan output (Feature.planOutput), in feature order. */
   planOutputs: () => PlanOutputDef[];
-  /** Another feature's api (undefined when it isn't installed). */
-  feature: <T = Record<string, (...args: any[]) => any>>(name: string) => T | undefined;
+  /** Another feature's api (undefined when it isn't installed), typed by FeatureApis. */
+  feature: <N extends keyof FeatureApis>(name: N) => FeatureApis[N] | undefined;
+  /** The calling feature's own counts on the job (empty when it has none yet). */
+  counters: <T extends Counts = Counts>(job: Pick<Job, "counters">) => Partial<T>;
+  /**
+   * The job's counters with the calling feature's slice set to `mine`, for the run it queues next. The slices of the
+   * after-build steps before it start over (a new round of them follows: a review fix gets fresh check rounds);
+   * its own and the later steps' are kept.
+   */
+  withCounters: (job: Pick<Job, "counters">, mine: Counts) => Job["counters"];
   /** For a model call outside a ticket's run (no tools): a run's guards, the env without secrets, no MCP servers, the per-run budget. */
   callOptions: () => Pick<Options, "env" | "settingSources" | "strictMcpConfig" | "mcpServers" | "maxBudgetUsd">;
 }
@@ -155,14 +179,14 @@ export interface JobOptions {
   fix?: boolean;
   /** You started it (a reply, an approval, Continue): it runs over the cost cap, with the phase's full budget. */
   byYou?: boolean;
-  /** Features' own counts carried from run to run (fix rounds, review rounds). Reset when you start a run. */
-  counters?: Record<string, number>;
+  /** Each feature's counts (by feature name), from core.withCounters. Reset when you start a run. */
+  counters?: Record<string, Counts>;
 }
 
 export interface Job extends JobOptions {
   ticketId: string;
   prompt: string;
-  counters: Record<string, number>;
+  counters: Record<string, Counts>;
 }
 
 export interface PhaseDef {
