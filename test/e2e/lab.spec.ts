@@ -948,6 +948,9 @@ test("the long ticket: the decision is in view without scrolling; the conversati
   await expect(page.locator("ol.criteria li:visible")).toHaveCount(5);
   await expect(page.getByLabel("Check command")).toHaveValue("npm test");
   await expect(page.locator(".plancheck-findings")).toContainText("The plan misses a test.");
+  // The check found problems: sending them back is the main action, and approving is still there.
+  await expect(page.getByRole("button", { name: "Send back with these findings" })).toHaveClass(/primary/);
+  await expect(page.getByRole("button", { name: "Approve and build" })).not.toHaveClass(/primary/);
   await page.getByRole("button", { name: "Show 9 more" }).click();
   await expect(page.locator("ol.criteria li:visible")).toHaveCount(14);
   await expect(page.getByRole("button", { name: /Show \d+ more/ })).toHaveCount(0);

@@ -51,6 +51,19 @@ export const review = (s: ReviewSettings): FeatureFactory => (core) => {
     }
   }
 
+  /** An open PR whose last review passed, and no code changed since (a CI fix or comments run that edited nothing; fbd2: twice). */
+  function unchangedOnPr(ticket: Ticket): boolean {
+    if (!core.feature("ship")) return false; // pr_url and pr_open are the ship feature's
+    const row = store.db.prepare("SELECT pr_url FROM tickets WHERE id = ?").get(ticket.id) as { pr_url: string | null } | undefined;
+    const last = store.listItems(ticket.id).filter((i) => i.kind === "review").at(-1);
+    if (!row?.pr_url || !last || Number(last.meta.blocking ?? 1) > 0 || typeof last.meta.head !== "string" || !s.diffSince) return false;
+    try {
+      return !s.diffSince(ticket, last.meta.head).trim();
+    } catch {
+      return false; // its commit is gone (a rebase): review it
+    }
+  }
+
   /**
    * The checks passed (or there are none): queue the reviewer on the change. Nothing changed: nothing to review, and
    * nothing to ship either, so it waits for you instead of passing as done (green checks on untouched code prove nothing).
@@ -68,6 +81,10 @@ export const review = (s: ReviewSettings): FeatureFactory => (core) => {
       return void setStatus(ticket.id, "needs_decision");
     }
     const round = job.counters.reviewRound ?? 0;
+    if (round === 0 && unchangedOnPr(ticket)) {
+      addItem(ticket.id, { kind: "ship", text: "The run changed no code since the last review passed, so nothing was reviewed or pushed: pushing would only start CI over. The lab keeps watching the pull request.", meta: {} });
+      return void setStatus(ticket.id, "pr_open");
+    }
     const checkCommand = String(core.view(ticket).checkCommand ?? ""); // the plan's, if there was one
     // The spec and plan to judge against (gates'); without them, the request.
     const docs = core.feature<{ handoff: (id: string) => Handoff }>("gates")?.handoff(ticket.id) ?? { request: ticket.prompt, plan: "" };

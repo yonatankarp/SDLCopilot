@@ -1057,12 +1057,17 @@ test("no CI on the merge commit gives up after the default 120 minutes", async (
   assert.equal(s.opened.length, 0);
 });
 
-test("a custom watch limit gives up on pending checks with a note", async () => {
+test("checks still running keep the watch past the limit, up to 24 hours", async () => {
   const s = await labMerged({ ciWatchMin: 30 });
   s.commits.m1.runs = [run("test (linux)", null)];
   s.tick(31 * 60_000);
   await s.shipper.poll();
-  assert.match(noteOf(s, "gave_up")[0].text, /CI on main didn't finish within 30 minutes/);
+  assert.equal(watchRows(s)[0].state, "watching", "a queued or running job is still alive");
+  assert.equal(noteOf(s, "gave_up").length, 0);
+  s.tick(24 * 60 * 60_000);
+  await s.shipper.poll();
+  assert.equal(watchRows(s)[0].state, "gave_up");
+  assert.match(noteOf(s, "gave_up")[0].text, /CI on main didn't finish within 1440 minutes/);
   assert.equal(s.opened.length, 0);
 });
 
