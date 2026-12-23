@@ -169,7 +169,7 @@ const freePort = async () => {
   return port;
 };
 
-test("proof: the data folder is private to you (0700): it holds lab.db, the token hash and every worktree", async () => {
+test("proof: the data folder is private to you (0700): it holds lab.db, the token hash and every worktree", { skip: process.platform === "win32" && "Windows has no POSIX modes" }, async () => {
   const { deps, e } = await boot({});
   const lab = await quietly(() => startServer(deps));
   try {
