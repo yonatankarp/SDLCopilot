@@ -6,6 +6,7 @@ import { fenced, when } from "../../core/markdown.ts";
 import { fixPrompt } from "./prompts.ts";
 import { ciPlanOutput, ciStepLines, parseCiOnly } from "./ci.ts";
 import { execFileSync } from "node:child_process";
+import { gitAsync } from "../../core/git.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -56,7 +57,7 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
     const r = await runCheck(command, ticket.worktree, ticket.repo, signal);
     if (signal.aborted) return void setStatus(ticket.id, "cancelled");
     const passed = r.exitCode === 0 && !r.timedOut;
-    const tree = treeOf(ticket.worktree);
+    const tree = await treeOf(ticket.worktree);
     const last = core.store.listItems(ticket.id).findLast((i) => i.kind === "check");
     const meta = { command, passed, exitCode: r.exitCode, timedOut: r.timedOut, durationMs: r.durationMs, fixRound, tree, scope: scoped?.label ?? null };
     addItem(ticket.id, { kind: "check", text: r.output.slice(-16_000), meta });
@@ -182,11 +183,11 @@ const madeHome = (home: string) => {
   return home;
 };
 
-export function treeOf(worktree: string): string | undefined {
+export async function treeOf(worktree: string): Promise<string | undefined> {
   const index = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "lab-tree-")), "index");
   try {
-    const git = (...args: string[]) => execFileSync("git", args, { cwd: worktree, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env: { ...process.env, GIT_INDEX_FILE: index } }).trim();
-    const real = path.resolve(worktree, execFileSync("git", ["rev-parse", "--git-path", "index"], { cwd: worktree, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim());
+    const git = async (...args: string[]) => (await gitAsync(worktree, args, { env: { ...process.env, GIT_INDEX_FILE: index } })).trim();
+    const real = path.resolve(worktree, (await gitAsync(worktree, ["rev-parse", "--git-path", "index"])).trim());
     if (fs.existsSync(real)) {
       fs.copyFileSync(real, index); // a head start: git rehashes only what changed
       // Keep the real index's time (rounded down to the second, never later): git rehashes an entry whose cached time is at
@@ -196,8 +197,8 @@ export function treeOf(worktree: string): string | undefined {
       const { atimeMs, mtimeMs } = fs.statSync(real);
       fs.utimesSync(index, Math.floor(atimeMs / 1000), Math.floor(mtimeMs / 1000));
     }
-    git("add", "-A");
-    return git("write-tree");
+    await git("add", "-A");
+    return await git("write-tree");
   } catch {
     return undefined;
   } finally {

@@ -15,7 +15,7 @@ export const SECURITY_TOOLS = ["Read", "Glob", "Grep"];
 export interface SecuritySettings {
   maxRounds: number;
   /** The ticket's change, without the audit trail. */
-  diff: (ticket: Ticket) => string;
+  diff: (ticket: Ticket) => string | Promise<string>;
   patterns: RegExp[];
 }
 
@@ -46,7 +46,7 @@ export const security = (s: SecuritySettings): FeatureFactory => (core) => {
     if (!flagOf) return next(); // no general review installed: nothing to follow
     let change: string;
     try {
-      change = s.diff(ticket);
+      change = await s.diff(ticket);
     } catch (err) {
       addItem(ticket.id, { kind: "error", text: `Could not collect the change for the security review: ${err instanceof Error ? err.message : err}`, meta: {} });
       return void setStatus(ticket.id, "security_failed");

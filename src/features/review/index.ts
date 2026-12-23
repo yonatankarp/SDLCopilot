@@ -11,10 +11,10 @@ export const REVIEW_TOOLS = ["Read", "Glob", "Grep"];
 export interface ReviewSettings {
   maxRounds: number;
   /** The ticket's change, without the audit trail. */
-  diff: (ticket: Ticket) => string;
+  diff: (ticket: Ticket) => string | Promise<string>;
   /** The worktree's commit now, and the change since an earlier one: a new cycle reads what changed since the last review. */
   head?: (ticket: Ticket) => string;
-  diffSince?: (ticket: Ticket, commit: string) => string;
+  diffSince?: (ticket: Ticket, commit: string) => string | Promise<string>;
 }
 
 /**
@@ -42,23 +42,23 @@ export const review = (s: ReviewSettings): FeatureFactory => (core) => {
   }
 
   /** What changed since the last review's commit ("" when unknown or nothing). */
-  function changedSince(ticket: Ticket, prev: Previous | undefined): string {
+  async function changedSince(ticket: Ticket, prev: Previous | undefined): Promise<string> {
     if (!prev?.head || !s.diffSince) return "";
     try {
-      return s.diffSince(ticket, prev.head);
+      return await s.diffSince(ticket, prev.head);
     } catch {
       return ""; // its commit is gone (a rebase): the whole change is reviewed, as before
     }
   }
 
   /** An open PR whose last review passed, and no code changed since (a CI fix or comments run that edited nothing; fbd2: twice). */
-  function unchangedOnPr(ticket: Ticket): boolean {
+  async function unchangedOnPr(ticket: Ticket): Promise<boolean> {
     if (!core.feature("ship")) return false; // pr_url and pr_open are the ship feature's
     const row = store.db.prepare("SELECT pr_url FROM tickets WHERE id = ?").get(ticket.id) as { pr_url: string | null } | undefined;
     const last = store.listItems(ticket.id).filter((i) => i.kind === "review").at(-1);
     if (!row?.pr_url || !last || Number(last.meta.blocking ?? 1) > 0 || typeof last.meta.head !== "string" || !s.diffSince) return false;
     try {
-      return !s.diffSince(ticket, last.meta.head).trim();
+      return !(await s.diffSince(ticket, last.meta.head)).trim();
     } catch {
       return false; // its commit is gone (a rebase): review it
     }
@@ -71,7 +71,7 @@ export const review = (s: ReviewSettings): FeatureFactory => (core) => {
   async function start({ ticket, job, signal, next }: StepContext): Promise<void> {
     let change: string;
     try {
-      change = diff(ticket);
+      change = await diff(ticket);
     } catch (err) {
       addItem(ticket.id, { kind: "error", text: `Could not collect the change for review: ${err instanceof Error ? err.message : err}`, meta: {} });
       return void setStatus(ticket.id, "review_failed");
@@ -81,7 +81,7 @@ export const review = (s: ReviewSettings): FeatureFactory => (core) => {
       return void setStatus(ticket.id, "needs_decision");
     }
     const round = job.counters.reviewRound ?? 0;
-    if (round === 0 && unchangedOnPr(ticket)) {
+    if (round === 0 && (await unchangedOnPr(ticket))) {
       addItem(ticket.id, { kind: "ship", text: "The run changed no code since the last review passed, so nothing was reviewed or pushed: pushing would only start CI over. The lab keeps watching the pull request.", meta: {} });
       return void setStatus(ticket.id, "pr_open");
     }
@@ -94,7 +94,7 @@ export const review = (s: ReviewSettings): FeatureFactory => (core) => {
     const visual = core.feature<{ forReview: (id: string) => string }>("visual")?.forReview(ticket.id) ?? "";
     const prev = previousReview(ticket.id, round);
     const head = s.head?.(ticket);
-    enqueue(ticket.id, reviewPrompt({ ...docs, issue }, change, checkCommand, prev, visual, changedSince(ticket, prev)), { phase: "review", label: `review, round ${round + 1}`, counters: { ...keep(job.counters), reviewRound: round } });
+    enqueue(ticket.id, reviewPrompt({ ...docs, issue }, change, checkCommand, prev, visual, await changedSince(ticket, prev)), { phase: "review", label: `review, round ${round + 1}`, counters: { ...keep(job.counters), reviewRound: round } });
     reviewedAt.set(ticket.id, head);
   }
 

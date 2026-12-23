@@ -188,18 +188,18 @@ test("a base branch GitHub doesn't have (only on your machine): the PR targets G
   assert.ok(s.items.some((i) => /claude\/creation-look, isn't on GitHub, so the pull request targets the repository's default branch/.test(i.text)));
 });
 
-test("nothing ships on its own without a change, without GitHub, or once the ticket moved on", () => {
+test("nothing ships on its own without a change, without GitHub, or once the ticket moved on", async () => {
   const s = setup(); // the hooks folder the setup wrote is a change too: remove it
   fs.rmSync(path.join(s.worktree, ".githooks"), { recursive: true });
   write(s.worktree, "docs/agentic/x/intent.md", "audit only\n");
-  s.shipper.afterDone("t-1");
+  await s.shipper.afterDone("t-1");
   assert.equal(s.store.getTicket("t-1")!.status, "done", "the audit trail alone isn't a change");
   write(s.worktree, "math.js", "changed\n");
   s.store.updateTicket("t-1", { status: "queued" }); // a follow-up got in first
-  s.shipper.afterDone("t-1");
+  await s.shipper.afterDone("t-1");
   assert.equal(s.store.getTicket("t-1")!.status, "queued");
   const local = setup({ github: false });
-  local.shipper.afterDone("t-1");
+  await local.shipper.afterDone("t-1");
   assert.equal(local.store.getTicket("t-1")!.status, "done", "a local repo merges only on your button");
   assert.equal(local.calls.length + s.calls.length, 0);
 });
@@ -419,7 +419,7 @@ test("after the lab merged a newer main, the change is still only the ticket's, 
   await s.shipper.poll();
   assert.equal(await s.rested(), "pr_open");
   assert.ok(fs.existsSync(path.join(s.worktree, "README.md")), "merged in");
-  const change = reviewDiff(s.repo, s.worktree, "HEAD", undefined, [ARTIFACTS_ROOT]);
+  const change = await reviewDiff(s.repo, s.worktree, "HEAD", undefined, [ARTIFACTS_ROOT]);
   assert.match(change, /the ticket/);
   assert.doesNotMatch(change, /news/, "main's commit isn't the ticket's");
 });
@@ -497,10 +497,10 @@ test("a resolved conflict is committed before the checks and review: they see th
   const a = agent((cwd) => write(cwd, "math.js", "export const add = (a, b) => a + b; // both\n"));
   const seen: { merging: boolean; diff: string }[] = [];
   // A step after the build, as checks and review are: what it finds in the worktree.
-  const probe: FeatureFactory = () => ({ name: "probe", afterBuild: ({ ticket, next }) => {
+  const probe: FeatureFactory = () => ({ name: "probe", afterBuild: async ({ ticket, next }) => {
     let merging = true;
     try { git(ticket.worktree, "rev-parse", "-q", "--verify", "MERGE_HEAD"); } catch { merging = false; }
-    seen.push({ merging, diff: reviewDiff(ticket.repo, ticket.worktree, "HEAD", undefined, [ARTIFACTS_ROOT]) });
+    seen.push({ merging, diff: await reviewDiff(ticket.repo, ticket.worktree, "HEAD", undefined, [ARTIFACTS_ROOT]) });
     return next();
   } });
   const s = await opened({ query: a.query, more: [probe] });
@@ -1459,4 +1459,13 @@ test("risky: the board line says it waits for you instead of merges when green",
   n.pr.statusCheckRollup = [{ ...PASSED, status: "IN_PROGRESS", conclusion: "" }];
   await n.shipper.poll();
   assert.match(line(n), /merges when green/);
+});
+
+test("a branch update whose worktree is gone doesn't leave the ticket stuck in shipping", async () => {
+  const s = await opened();
+  s.mainMoves("README.md", "news\n");
+  s.pr.mergeStateStatus = "BEHIND";
+  fs.rmSync(s.worktree, { recursive: true, force: true }); // removed by hand, or a disk cleanup
+  await s.shipper.poll();
+  assert.notEqual(status(s), "shipping", "nothing will ever move it on: the poll only watches pr_open, pr_needs_you and pr_held");
 });

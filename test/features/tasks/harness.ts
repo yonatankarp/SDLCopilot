@@ -95,7 +95,7 @@ export function scenario(n: number, o: Options2 = {}) {
   const mkLab = () => makeLab({
     store, events, query, runCheck,
     record: recordArtifacts as never,
-    review: o.review ? { maxRounds: 1, diff: (t: Ticket) => { const d = reviewDiff(t.repo, t.worktree, base, undefined, [ARTIFACTS_ROOT]); diffs.push(d); return d; } } : undefined,
+    review: o.review ? { maxRounds: 1, diff: async (t: Ticket) => { const d = await reviewDiff(t.repo, t.worktree, base, undefined, [ARTIFACTS_ROOT]); diffs.push(d); return d; } } : undefined,
     more: o.ship ? [shipping({ gh, diff: (t) => reviewDiff(t.repo, t.worktree, base, undefined, [ARTIFACTS_ROOT]), pollMin: 0 })] : [],
   });
   const lab = mkLab();

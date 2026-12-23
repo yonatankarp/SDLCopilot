@@ -36,7 +36,7 @@ function fixture() {
   return { root, repo, worktree, store, ticket, add, record, dir: path.join(worktree, artifactDir(ticket)) };
 }
 
-test("review.md: each round with its verdict and who reviewed", () => {
+test("review.md: each round with its verdict and who reviewed", async () => {
   const { store, ticket, add } = fixture();
   assert.equal(renderReviews(ticket, store.listItems(ticket.id)), null, "no review yet: no file");
   const ran = { tier: "strong", effort: "high", model: "opus" };
@@ -47,7 +47,7 @@ test("review.md: each round with its verdict and who reviewed", () => {
   assert.match(md, /## Round 2: passed/);
 });
 
-test("review.md lists captured screens", () => {
+test("review.md lists captured screens", async () => {
   const { store, ticket, add } = fixture();
   add("review", "Layout broken.", { round: 1, blocking: 1, tier: "strong", effort: "high", model: "opus", visual: "- web · Inbox · dark: before and after" });
   const md = renderReviews(ticket, store.listItems(ticket.id))!;

@@ -79,6 +79,37 @@ test("the server answers while git is slow: creating a ticket doesn't hold up ot
   }
 });
 
+test("sync git chains block the event loop when each git call is slow (a loaded CI runner)", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "sdlcopilot-slowspawn-")));
+  const repo = path.join(dir, "repos", "big");
+  fs.mkdirSync(repo, { recursive: true });
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: "pipe" }).trim();
+  git("init", "-q");
+  git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "first");
+  // Every git call takes 60 ms more, as a spawn does on a busy 2-core runner (run 51312171725 stalled 2277 ms).
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  fs.mkdirSync(path.join(dir, "bin"));
+  fs.writeFileSync(path.join(dir, "bin", "git"), `#!/bin/sh\nsleep 0.06\nexec ${real} "$@"\n`, { mode: 0o755 });
+  const env = { DATA_DIR: path.join(dir, "data"), REPO_ROOTS: path.join(dir, "repos"), PORT: "", PR_POLL_MIN: "60" };
+  fs.mkdirSync(env.DATA_DIR);
+  const { server, call } = await serve(env);
+  const pathWas = process.env.PATH;
+  process.env.PATH = `${path.join(dir, "bin")}${path.delimiter}${pathWas}`;
+  try {
+    let last = Date.now();
+    let stalled = 0;
+    const tick = setInterval(() => ((stalled = Math.max(stalled, Date.now() - last)), (last = Date.now())), 5);
+    assert.equal((await call("POST", "/api/tickets", { repo, prompt: "Fix add" })).status, 201);
+    clearInterval(tick);
+    // Async git would leave the loop free between calls: no gap near one call's 60 ms times the chain's length.
+    assert.ok(stalled < 300, `the server stalled ${stalled} ms: a chain of sync git calls (audit commit, baseCommit, context) ran back to back`);
+  } finally {
+    process.env.PATH = pathWas;
+    server.close();
+    server.closeAllConnections();
+  }
+});
+
 /** The real server on a free port, with a fake agent (`query`, default: one that says nothing), and a caller. */
 async function serve(env: Record<string, string>, query: QueryFn = (() => (async function* () {})()) as unknown as QueryFn) {
   const free = net.createServer().listen(0, "127.0.0.1");
@@ -201,6 +232,35 @@ test("a setup ticket for a repo new to the lab: the lab's own request and title,
     assert.equal(t.title, SETUP_TITLE);
     assert.equal(t.prompt, SETUP_PROMPT);
     assert.match(SETUP_PROMPT, /check command[\s\S]*It must pass there[\s\S]*Checks for the lab[\s\S]*Needs you/);
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});
+
+test("after GitHub's default branch is renamed, a new ticket starts from the new default branch", async () => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "sdlcopilot-rename-")));
+  const upstream = path.join(dir, "upstream"); // stands in for GitHub
+  const repo = path.join(dir, "repos", "game");
+  fs.mkdirSync(upstream, { recursive: true });
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8", stdio: "pipe" }).trim();
+  git(upstream, "init", "-q", "-b", "main");
+  git(upstream, "commit", "-q", "--allow-empty", "-m", "first");
+  git(dir, "clone", "-q", upstream, repo);
+  git(repo, "checkout", "-q", "-b", "feature"); // not on the default branch: the lab starts from origin's
+  git(upstream, "branch", "-m", "main", "trunk"); // the default branch is renamed on GitHub
+  fs.writeFileSync(path.join(upstream, "New.kt"), "class New\n");
+  git(upstream, "add", "-A");
+  git(upstream, "commit", "-q", "-m", "on trunk");
+  const env: Record<string, string> = { DATA_DIR: path.join(dir, "data"), REPO_ROOTS: path.join(dir, "repos"), PORT: "", PR_POLL_MIN: "60" };
+  fs.mkdirSync(env.DATA_DIR);
+  const { server, call } = await serve(env);
+  try {
+    const res = await call("POST", "/api/tickets", { repo, prompt: "Add a thing" });
+    assert.equal(res.status, 201, await res.clone().text());
+    const { id } = await res.json();
+    const detail = await (await call("GET", `/api/tickets/${id}`)).json();
+    assert.equal(detail.ticket.baseBranch, "trunk", "origin/HEAD still names the old main");
   } finally {
     server.close();
     server.closeAllConnections();
