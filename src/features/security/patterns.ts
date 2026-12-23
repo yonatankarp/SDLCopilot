@@ -3,8 +3,10 @@ import { userRegExp } from "../../core/pattern.ts";
 export const SECURITY_PATTERNS: RegExp[] = [
   /permission|sandbox|allowedTools|canUseTool|allowedDomains|disallowedTools/i,
   /child_process|\bspawn(Sync)?\(|\bexec(File)?(Sync)?\(|shell:\s*true|\bBash\b/,
-  /\bpath\.(join|resolve|relative|normalize)\(|realpath|relativeInside|\.\.\//,
-  /\b(auth|token|secret|password|credential|api[_-]?key)/i,
+  // Traversal and the lab's own path guard; not ordinary path.join, a relative import or a Markdown link, which nearly every change has.
+  /^(?!.*(?:\b(?:import|from|require)\b|\]\()).*(?:\.\.[/\\]|%2e%2e)|relativeInside/i,
+  // Auth and secrets; not "author" or the model's token counts.
+  /\b(?:(?:auth|access|refresh|bearer|session|csrf|api|gh|github|npm)[_-]?tokens?\b|bearer\b|authoriz|authenticat|secrets?\b|passw(?:or)?d|credentials?\b|api[_-]?key|private[_-]?key|\w+_TOKEN\b)/i,
   /\bfetch\(|\bhttps?\.(request|get)\(|\bnet\.(connect|createServer)|WebSocket|\bcurl\b|\bwget\b/,
 ];
 

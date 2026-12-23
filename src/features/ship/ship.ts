@@ -41,6 +41,8 @@ export interface ShipDeps {
 export const MERGE_METHODS = ["merge", "squash", "rebase"] as const;
 export type MergeMethod = (typeof MERGE_METHODS)[number];
 
+/** What a CI-fix run gets of the failed jobs' logs, all jobs together: ten failed jobs would otherwise send 120k. */
+const CI_LOGS_MAX = 30_000;
 const message = (e: unknown) => String((e as { stderr?: string }).stderr || (e instanceof Error ? e.message : e)).trim();
 
 
@@ -300,19 +302,20 @@ export function createShipper(deps: ShipDeps) {
     return items.slice(since + 1).filter((i) => i.kind === "ship" && i.meta.run).length < (deps.maxPrRuns ?? 3);
   }
 
-  /** An agent run for the PR: from pr_open, like your follow-up; it ends in done → checks, review, push. */
+  /** An agent run for the PR: from pr_open, like your follow-up; it ends in done → checks, review, push. A fix run, like
+   * those after checks or review: changing an existing test asks you, and a `## Needs you` section stops for you. */
   function run(t: ShipTicket, prompt: string, label: string, text: string, watch: Record<string, unknown>): void {
     // Over the cap the run is held, so it never ran: it counts toward no limit (no `run` mark).
     if (core.capReached(t.id)) {
       note(t, text, watch);
-      return void core.enqueue(t.id, prompt, { resume: true, label });
+      return void core.enqueue(t.id, prompt, { resume: true, fix: true, label });
     }
     if (!runsLeft(t)) {
       note(t, `${text} ${waitsForYou()}`, watch);
       return void setStatus(t.id, "pr_needs_you");
     }
     note(t, text, { ...watch, run: true });
-    core.enqueue(t.id, prompt, { resume: true, label });
+    core.enqueue(t.id, prompt, { resume: true, fix: true, label });
   }
 
   /**
@@ -441,7 +444,7 @@ export function createShipper(deps: ShipDeps) {
     return true;
   }
 
-  /** The end of each failed check's log or findings; a check whose log can't be read says so. */
+  /** The end of each failed check's log or findings, 30k characters in all (12k at most each); a check whose log can't be read says so. */
   async function failedLogs(gh: (args: string[]) => Promise<string>, ref: { owner: string; name: string } | null, failed: Check[]): Promise<{ name: string; url?: string; log: string }[]> {
     return Promise.all(failed.map(async (c) => {
       const id = jobId(c);
@@ -449,7 +452,7 @@ export function createShipper(deps: ShipDeps) {
       const log = id ? await gh(["run", "view", "--job", id, "--log-failed"]).catch((e) => `(Could not read the log: ${message(e)})`)
         : runId ? await checkFindings(gh, `repos/${ref.owner}/${ref.name}/check-runs/${runId}`).catch((e) => `(Could not read the check's findings: ${message(e)})`)
         : "(Not a GitHub Actions job or a check run: no log.)";
-      return { name: c.name ?? c.context ?? "check", url: c.detailsUrl ?? c.targetUrl, log: log.slice(-12_000) };
+      return { name: c.name ?? c.context ?? "check", url: c.detailsUrl ?? c.targetUrl, log: log.slice(-Math.min(12_000, Math.floor(CI_LOGS_MAX / failed.length))) };
     }));
   }
 

@@ -103,7 +103,7 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
       return risk.files.map((f) => `${f.filename}\t${f.previous_filename ?? ""}`).join("\n");
     }
     if (args[0] === "api") return JSON.stringify(lines);
-    if (args[0] === "run") return "Run npm test\n  not ok 1 - add\n  Error: expected 5, got -1\n";
+    if (args[0] === "run") return runLog;
     if (args[0] === "pr" && args[1] === "merge") {
       if (mergeFails) throw Object.assign(new Error("gh failed"), { stderr: mergeFails });
       pr.state = "MERGED";
@@ -127,6 +127,7 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
   if (opts.issue) lab.created(store.getTicket("t-1")!, { baseBranch: ticket.baseBranch!, body: { issue: opts.issue } });
   type Shipper = { hold: (id: string, on: boolean) => Promise<void>; ciOf: (id: string) => { checks: unknown[]; readAt: number; draft: boolean } | null; afterDone: (id: string) => void; ship: (id: string) => Promise<void>; poll: () => Promise<void>; mergeHeld: (id: string) => Promise<void>; heldOf: (id: string) => { sha: string | null; files: string[]; pausedBy: string | null } | null };
   const shipper = lab.feature<Shipper>("ship")!;
+  let runLog = "Run npm test\n  not ok 1 - add\n  Error: expected 5, got -1\n";
   const settled = async () => {
     for (let i = 0; i < 100 && store.getTicket("t-1")!.status === "shipping"; i++) await new Promise((r) => setTimeout(r, 20));
   };
@@ -145,6 +146,7 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
   return {
     root, bare, repo, worktree, branch, marker, store, lab, items, calls, shipper, settled, rested, pr, lines, mainMoves, commits, heads, opened, risk,
     tick: (ms: number) => (clock += ms),
+    setRunLog: (log: string) => (runLog = log),
     setPrState: (s: string) => (pr.state = s), failMerge: (why: string) => (mergeFails = why), failReady: (why: string) => (readyFails = why),
   };
 }
@@ -1468,4 +1470,66 @@ test("a branch update whose worktree is gone doesn't leave the ticket stuck in s
   fs.rmSync(s.worktree, { recursive: true, force: true }); // removed by hand, or a disk cleanup
   await s.shipper.poll();
   assert.notEqual(status(s), "shipping", "nothing will ever move it on: the poll only watches pr_open, pr_needs_you and pr_held");
+});
+
+/** An agent that, in its run, edits an existing test and notes whether the lab asked you first (it then says no); `say` is its final text. */
+function testEditor(say = "All done") {
+  const asked: boolean[] = [];
+  const prompts: string[] = [];
+  let s: ReturnType<typeof setup> | undefined;
+  const query: QueryFn = ({ prompt, options }) => (async function* () {
+    prompts.push(prompt);
+    const before = s!.items.length;
+    const d = options.canUseTool!("Edit", { file_path: path.join(options.cwd!, "test", "math.test.js") }, { signal: options.abortController!.signal } as any);
+    await new Promise((r) => setTimeout(r, 50));
+    const req = s!.items.slice(before).find((i) => i.kind === "request") as Item | undefined;
+    asked.push(!!req);
+    if (req) s!.lab.answer(req.id, { allow: false });
+    await d;
+    yield { ...result(0.01), result: say } as any;
+  })();
+  return { asked, prompts, query, bind: (x: ReturnType<typeof setup>) => void (s = x) };
+}
+
+test("proof: a CI-fix run that edits an existing test asks you, as a check-fix run does (weaken-test gate)", async () => {
+  const a = testEditor();
+  const s = setup({ query: a.query });
+  write(s.worktree, "test/math.test.js", "assert.equal(add(2, 3), 5);\n"); // an existing test, shipped with the PR
+  write(s.worktree, "math.js", "export const add = (a, b) => a + b;\n");
+  s.shipper.afterDone("t-1");
+  await s.settled();
+  assert.equal(s.store.getTicket("t-1")!.status, "pr_open");
+  a.bind(s);
+  // The control: a fix run (as checks/review/security enqueue it) is asked.
+  s.lab.enqueue("t-1", "fix after checks", { resume: true, fix: true, label: "control" });
+  await s.rested();
+  assert.equal(a.asked[0], true, "control: a fix: true run is asked before editing a test");
+  s.store.updateTicket("t-1", { status: "pr_open" });
+  s.pr.statusCheckRollup = [PASSED, FAILED];
+  await s.shipper.poll();
+  await s.rested();
+  assert.match(a.prompts[1], /expected 5, got -1/, "the CI-fix run ran");
+  assert.equal(a.asked[1], true, "the CI-fix run must be asked before it edits an existing test, too");
+});
+
+test("proof: a CI-fix run that leaves a '## Needs you' section stops for you, as a check-fix run does", async () => {
+  const a = testEditor("Fixed most of it.\n\n## Needs you\n- Pick the rounding rule: the spec doesn't say.");
+  const s = await opened({ query: a.query });
+  a.bind(s);
+  s.pr.statusCheckRollup = [PASSED, FAILED];
+  await s.shipper.poll();
+  assert.equal(await s.rested(), "needs_decision", "the decision it left waits for you; today the lab pushes it and carries on");
+});
+
+test("a CI-fix run gets at most 30k characters of the failed jobs' logs in all, each job's end", async () => {
+  const a = agent();
+  const s = await opened({ query: a.query });
+  s.setRunLog(`${"noise\n".repeat(5_000)}Error: expected 5, got -1\n`);
+  s.pr.statusCheckRollup = [22, 23, 24, 25, 26].map((n) => ({ ...FAILED, name: `job-${n}`, detailsUrl: `https://github.com/octo/repo/actions/runs/1/job/${n}` }));
+  await s.shipper.poll();
+  await s.rested();
+  const jobs = [...a.prompts[0].matchAll(/<job name="[^"]*">\n([\s\S]*?)\n<\/job>/g)].map((m) => m[1]);
+  assert.equal(jobs.length, 5);
+  assert.ok(jobs.join("").length <= 30_000, `${jobs.join("").length} characters of logs`);
+  assert.ok(jobs.every((j) => j.trimEnd().endsWith("Error: expected 5, got -1")), "each job keeps its end, where the failure is");
 });

@@ -24,7 +24,7 @@ test("validate downgrades missing file / line 0 / empty exploit, each with its n
 test("judgeSecurity carries a not-followed-up and a still-open blocking finding as blocking", () => {
   const g = { ...F, title: "Other" };
   const out = judgeSecurity(
-    { summary: "s", findings: [], followUps: [{ title: "Other", status: "still open", severity: "blocking", reason: "" }] },
+    { summary: "s", findings: [], followUps: [{ id: "F2", status: "still open", severity: "blocking", reason: "" }] },
     exists,
     [F, g],
   );
@@ -33,7 +33,7 @@ test("judgeSecurity carries a not-followed-up and a still-open blocking finding 
 });
 
 test("fixed drops it", () => {
-  const out = judgeSecurity({ summary: "s", findings: [], followUps: [{ title: F.title, status: "fixed", severity: "blocking", reason: "" }] }, exists, [F]);
+  const out = judgeSecurity({ summary: "s", findings: [], followUps: [{ id: "F1", status: "fixed", severity: "blocking", reason: "" }] }, exists, [F]);
   assert.deepEqual(out.findings, []);
   assert.equal(out.previous![0].status, "fixed");
 });

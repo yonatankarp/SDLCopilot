@@ -249,6 +249,12 @@ export function createLab(deps: LabDeps) {
     return { ...d, model: core.models.tiers[d.tier] };
   }
 
+  /** The fallback when `model` is overloaded: the balanced tier's model, or the strong one's for a balanced run. */
+  function fallback(model: string): string | undefined {
+    const { strong, balanced } = core.models.tiers;
+    return [balanced, strong].find((m) => m && m !== model);
+  }
+
   async function run(job: Job): Promise<void> {
     const ticket = store.getTicket(job.ticketId)!;
     const abort = new AbortController();
@@ -347,7 +353,9 @@ export function createLab(deps: LabDeps) {
             );
           },
           includePartialMessages: true,
-          maxTurns: deps.maxTurns,
+          maxTurns: Math.min(phase.maxTurns ?? Infinity, deps.maxTurns),
+          // When the model is overloaded: another tier's, so the run goes on instead of failing (the next turn tries the first again).
+          ...(fallback(model.model) && { fallbackModel: fallback(model.model) }),
           maxBudgetUsd: capped ? Math.max(left, 0.01) : phaseBudget,
           abortController: abort,
         },

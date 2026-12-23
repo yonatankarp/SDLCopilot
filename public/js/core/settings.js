@@ -35,7 +35,7 @@ const SECTIONS = [
   { id: "budget", title: "Budget", blurb: "Dollar caps, per run and per ticket.", tone: "--series-4", icon: ["M10 3v14", "M13.5 6.5c-.6-1-1.9-1.5-3.5-1.5-2 0-3.5 1-3.5 2.5 0 3.5 7 2 7 5.5 0 1.5-1.5 2.5-3.5 2.5-1.7 0-3-.6-3.6-1.7"] , settings: {
     MAX_BUDGET_USD: { title: "Per run", kind: "money", hint: "What one run may spend, except the build's." },
     MAX_BUILD_BUDGET_USD: { title: "Per build run", kind: "money", placeholder: "same as per run", hint: "What one run in the build's session may spend. Same as per run unless set." },
-    MAX_TICKET_USD: { title: "Per ticket", kind: "money", hint: "What one ticket may spend in all. No cap unless set." },
+    MAX_TICKET_USD: { title: "Per ticket", kind: "money", hint: "What one ticket may spend in all." },
   } },
   { id: "checks", title: "Checks and review", blurb: "Time limits and how many times the agent may try again.", tone: "--series-2", icon: ["M4 10.5l3.5 3.5L16 5.5"], settings: {
     CHECK_TIMEOUT_MIN: { title: "Check time limit", kind: "number", unit: "min", hint: "A check run is stopped after this long." },

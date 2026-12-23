@@ -440,6 +440,30 @@ test("maxTurns and budgets are read per run", async () => {
   assert.deepEqual(turns, [5, 9]);
 });
 
+test("a phase's own turn limit caps MAX_TURNS, never raises it; each run gets another tier's model as its fallback", async () => {
+  const store = openStore(":memory:");
+  const calls: any[] = [];
+  let n = 30;
+  const lab = makeLab({
+    store, over: { get maxTurns() { return n; } },
+    query: ({ options }) => { calls.push(options); return (async function* () { yield result(0.01); })(); },
+    more: [() => ({ name: "x", phases: [{ name: "xp", order: 5, tools: [], maxTurns: 10, model: { tier: "strong", effort: "low" } }] })],
+  });
+  createTicket(store, { id: "t-1", repo: "/r", title: "t", prompt: "p", models: ticketModels(undefined, lab.core.models), status: "queued", phase: "xp", branch: "b", worktree: "/tmp/wt", sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  mk(store, "t-2", ticketModels(undefined, lab.core.models));
+  lab.enqueue("t-1", "p");
+  await rest();
+  n = 4;
+  lab.enqueue("t-1", "p");
+  await rest();
+  lab.enqueue("t-2", "p"); // the build: no limit of its own
+  await rest();
+  assert.deepEqual(calls.map((c) => c.maxTurns), [10, 4, 4]);
+  const { strong, balanced } = lab.core.models.tiers;
+  assert.notEqual(strong, balanced);
+  assert.deepEqual(calls.map((c) => [c.model, c.fallbackModel]), [[strong, balanced], [strong, balanced], [balanced, strong]]);
+});
+
 test("lowering maxParallel stops no running ticket and starts none until under the limit", async () => {
   const store = openStore(":memory:");
   let limit = 3;
