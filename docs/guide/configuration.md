@@ -24,9 +24,9 @@ An invalid value is refused: on the Settings screen the setting's message shows 
 | `PORT` | `3457` | Bound to 127.0.0.1 only |
 | `OPEN_BROWSER` | (off) | `1`: on the first start, open the token link in your default browser |
 | `MAX_TURNS` | `80` | Per run (planning, each revision and the build are separate runs) |
-| `MAX_BUDGET_USD` | `1` | Per run of every phase except the build (spec, plan, plan check, review); the SDK stops the agent past this |
+| `MAX_BUDGET_USD` | `1` | Per run of every phase except the build (spec, plan, plan check, review); the SDK stops the agent past this. Must be a positive number, or the server doesn't start |
 | `MAX_BUILD_BUDGET_USD` | `MAX_BUDGET_USD`'s value | Per run in the build's session: the build, fixes after checks or review, pull-request runs and your follow-ups. Must be a positive number, or the server doesn't start |
-| `MAX_TICKET_USD` | (none: no cap) | What one ticket may spend in total, across all phases and runs. When it reaches the cap the lab starts no run on its own, cuts the last run's budget to what's left, and the ticket waits in "Needs you" (Cost cap reached). **Continue** runs the held run once, a reply sends your message instead, **Cancel** ends it. Runs you start (replies, approvals, Continue) always run. The card shows cost / cap. Must be a positive number, or the server doesn't start |
+| `MAX_TICKET_USD` | (none: no cap) | What one ticket may spend in total, across all phases and runs. When it reaches the cap the lab starts no run on its own, cuts the last run's budget to what's left, and the ticket waits in "Needs you" (Cost cap reached). **Continue** runs the held run once (after a restart too), a reply sends your message instead, **Cancel** ends it. Runs you start (replies, approvals, Continue) always run. The card shows cost / cap. Must be a positive number, or the server doesn't start |
 | `MAX_PARALLEL` | `3` | Tickets whose agent runs at once; a ticket waiting for you doesn't count |
 | `VERIFY_ALLOWED_DOMAINS` | (none) | Comma-separated hosts checks, and the agent's sandboxed Bash, may reach (e.g. `registry.npmjs.org,repo.maven.apache.org`); none means no network. See [Checks](checks.md) for Gradle's list |
 | `CHECK_TIMEOUT_MIN` | `15` | Per check run |
