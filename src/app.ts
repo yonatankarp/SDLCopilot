@@ -195,6 +195,8 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
         // checkHome: the checks' build-tool caches (createCheckRunner makes it), so Gradle runs in the agent's sandbox too.
         agentSandbox: { get allowedDomains() { return allowedDomains(); }, env, home: os.homedir(), checkHome: path.join(fs.realpathSync.native(dataDir), "check-home") },
       }),
+      // A plan of three or more items is built one item at a time: each item's check, then its commit; after the checks, before visual and the review.
+      tasks(),
       // The UI before and after the change, for the reviewer and the PR: after the checks, before the review.
       visual({
         runCapture: createCaptureRunner({ dataDir, get allowedDomains() { return allowedDomains(); }, get timeoutMs() { return Number(setting("CHECK_TIMEOUT_MIN")) * 60_000; } }, {
