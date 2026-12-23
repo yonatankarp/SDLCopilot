@@ -31,3 +31,11 @@
 ## CI checks
 - A new CI job does not block merging (or Dependabot auto-merge) until it is in the `main` ruleset's required checks. No file in a diff can do that. Put the step under "Needs you" in the handoff, and do not write in code or comments that the check is required before it is.
 - After merge, confirm with `gh api repos/yonatankarp/SDLCopilot/rulesets/<id> --jq '.rules[]|select(.type=="required_status_checks")'`.
+
+
+## CSS
+- Every selector in `public/css/core/settings.css` must start with `#settings` (guarded by `test/core/ui-style.test.ts`). To share a style with another screen, put it in `base.css`. Do not widen the selector with `:is(...)` and do not copy the rules into a feature stylesheet.
+
+
+## Docs
+- When you replace or rename a function, grep `docs/` for its old name and update design notes that still name it (for example `docs/design-notes/steps/09-autonomy.md`).
