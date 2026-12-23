@@ -106,3 +106,12 @@ test("reviewDiff doesn't read a large untracked file whole before it cuts the di
   assert.match(diff, /\[The diff is cut here/);
   assert.ok(biggest <= 1_000_000, `read ${biggest} bytes of one untracked file for a diff cut at 1000 characters`);
 });
+
+test("proof: reviewDiff leaves lockfiles out, so a dependency bump doesn't crowd the code out of the 150k cut", async () => {
+  const { repo, worktree } = fixture();
+  fs.writeFileSync(path.join(worktree, "package-lock.json"), JSON.stringify({ packages: Object.fromEntries(Array.from({ length: 3000 }, (_, i) => [`node_modules/p${i}`, { version: "1.0.0", integrity: "sha512-" + "x".repeat(40) }])) }, null, 2));
+  fs.writeFileSync(path.join(worktree, "math.js"), "export const add = (a, b) => a + b;\n");
+  const diff = await reviewDiff(repo, worktree, "HEAD", undefined, [ARTIFACTS_ROOT]);
+  assert.doesNotMatch(diff, /package-lock\.json/, `the lockfile is ${diff.length} characters of the review diff`);
+  assert.match(diff, /a \+ b/, "the code change is there");
+});

@@ -174,6 +174,8 @@ export interface PhaseDef {
   model: { tier: string; effort: string };
   /** For tickets from before the phase existed: use this phase's model. */
   modelFallback?: string;
+  /** Its turn limit, when lower than MAX_TURNS: a reader that needs more is lost, not thorough. */
+  maxTurns?: number;
   /** Ends in structured output (a document, findings). */
   schema?: Record<string, unknown> | (() => Record<string, unknown>);
   /** A session of its own on the side: the ticket's session (which fix runs resume) stays the build's. */

@@ -3,12 +3,15 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { ciPlanOutput, renderCiOnly } from "../../../src/features/checks/ci.ts";
-import { planCheckPrompt, planPrompt, specPrompt } from "../../../src/features/gates/prompts.ts";
+import { buildPrompt, itemPrompt, planCheckPrompt, planPrompt, specPrompt, type Handoff } from "../../../src/features/gates/prompts.ts";
 import fs from "node:fs";
 import { EXPLAIN_NOTE, PLAN_TOOLS, PLANNER_NOTE, renderDoc } from "../../../src/features/gates/index.ts";
 import { openStore, type Item, type Ticket } from "../../../src/core/store.ts";
-import { createTicket, makeLab, MODELS, PASS, setup, msg, result, PLAN, planCheck, planResult, SPEC, specResult, SPLIT, verdict } from "../../lab.ts";
+import { createTicket, isReview, makeLab, MODELS, PASS, setup, msg, result, PLAN, planCheck, planResult, SPEC, specResult, SPLIT, verdict } from "../../lab.ts";
 import { KEEP_AS_ONE } from "../../../src/features/gates/prompts.ts";
+import { reviewPrompt } from "../../../src/features/review/prompts.ts";
+import { REVIEW_TOOLS } from "../../../src/features/review/index.ts";
+import { decide } from "../../../src/core/permissions.ts";
 
 test("plan phase: read-only tools, and the final message becomes a plan waiting for review", async () => {
   const { store, runner, calls, statusIs } = setup(async function* () {
@@ -179,7 +182,7 @@ test("spec first: spec → changes → approved spec → plan (same session) →
   let review = statusIs("spec_review");
   runner.enqueue("t-1", "spec it");
   await review;
-  assert.ok(String(calls[0].systemPrompt).includes(EXPLAIN_NOTE), "you approve its calls: it says why before each");
+  assert.ok(!String(calls[0].systemPrompt ?? "").includes(EXPLAIN_NOTE), "the spec can't edit or run anything: nothing of it waits for approval");
   assert.deepEqual(calls[0].tools, PLAN_TOOLS, "the spec run is read-only");
   assert.deepEqual(Object.keys((calls[0].outputFormat as any).schema.properties), ["spec", "split"]);
   assert.equal(runner.reviewPlan("t-1", true, ""), false, "no plan to approve yet");
@@ -663,4 +666,25 @@ test("the step 09 note describes Planner decides", () => {
   assert.match(note, /Planner decides/);
   assert.match(note, /on by default/);
   assert.match(note, /How this ticket runs/);
+});
+
+test("proof: the build and item prompts carry your post-spec decisions, as the review prompt does", () => {
+  const h: Handoff = { spec: "AC1: add() adds.", request: "r", plan: "Change math.js.", tasks: [{ n: 1, title: "Fix add", does: "d", criteria: ["AC1"], checkCommand: "" }], decisions: ["Use BigInt, not Number."] };
+  assert.match(reviewPrompt(h, "+x", ""), /<decisions>[\s\S]*Use BigInt/, "the reviewer judges against it");
+  assert.match(buildPrompt("", "npm test", h, "b"), /Use BigInt, not Number\./, "the build is never told");
+  assert.match(itemPrompt(h, 1, "none", { continuing: false, note: "" }, "b"), /Use BigInt, not Number\./, "nor is an item run");
+});
+
+test("proof: EXPLAIN_NOTE goes only to phases that can edit or run commands, and doesn't claim every edit is approved", async () => {
+  const { calls, runner, statusIs } = setup(async function* (o) {
+    yield isReview(o) ? verdict([]) : result(0.01);
+  }, "build", { checks: [PASS], review: { maxRounds: 1, diff: () => "+x" } });
+  const done = statusIs("done");
+  runner.enqueue("t-1", "build");
+  await done;
+  // Worktree edits never ask (core/permissions.ts decide): the note's "A person approves your file edits" is false for them.
+  assert.equal(decide("Edit", { file_path: `${process.cwd()}/src/app.ts` }, process.cwd()), "allow");
+  assert.doesNotMatch(EXPLAIN_NOTE, /approves your file edits/, "the note says a person approves every file edit");
+  assert.deepEqual(calls[1].tools, REVIEW_TOOLS, "the review is read-only");
+  assert.ok(!String(calls[1].systemPrompt ?? "").includes(EXPLAIN_NOTE), "a read-only review is told to explain each Edit, Write or Bash it can't make");
 });

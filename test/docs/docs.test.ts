@@ -233,6 +233,17 @@ test("the configuration guide has a table row for every setting the code reads",
   assert.deepEqual(missing, []);
 });
 
+test("the budget defaults in the configuration guide and the Settings screen are the code's", async () => {
+  const { budgetSettings } = await import("../../src/core/budget.ts");
+  const { SETTINGS } = await import("../../src/core/overrides.ts");
+  const d = budgetSettings({});
+  const rows = read("docs/guide/configuration.md").split("\n");
+  for (const [name, value] of [["MAX_BUDGET_USD", d.maxBudgetUsd], ["MAX_TICKET_USD", d.maxTicketUsd]] as const) {
+    assert.ok(rows.some((r) => r.startsWith(`| \`${name}\` | \`${value}\` |`)), `${name}'s row says ${value}`);
+    assert.match(SETTINGS.find((s: { name: string }) => s.name === name)!.meaning, new RegExp(`\\(default ${value}\\)`), name);
+  }
+});
+
 test("visual-check guide covers R25", () => {
   const t = read("docs/guide/visual-check.md");
   for (const s of ["Web", "Desktop", "Android", "iOS", "Terminal", "Screen Recording", "Xvfb", "lab-screenshots/", "merged or closed", "Windows", "iOS needs macOS", "approve"]) {

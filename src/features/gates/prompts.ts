@@ -1,5 +1,6 @@
 import type { Store } from "../../core/store.ts";
 import { safeNetworkHint } from "../../core/permissions.ts";
+import { decisionsBlock } from "../../core/markdown.ts";
 
 /**
  * The process every ticket follows: spec and plan (read-only) → human approves → build.
@@ -218,7 +219,7 @@ ${h.spec ?? h.request}
 <plan>
 ${h.plan}
 </plan>
-
+${decisionsBlock(h.decisions)}
 ${checks}
 
 ${safeNetworkHint(branch)}`;
@@ -245,7 +246,7 @@ ${h.plan}
 <tasks>
 ${renderTasks(h.tasks)}
 </tasks>
-
+${decisionsBlock(h.decisions)}
 <progress>
 ${progress}
 </progress>

@@ -2,8 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { budgetSettings } from "../../src/core/budget.ts";
 
-test("defaults: $1 per run, build follows MAX_BUDGET_USD, no cap", () => {
-  assert.deepEqual(budgetSettings({}), { maxBudgetUsd: 1, maxBuildBudgetUsd: 1, maxTicketUsd: undefined });
+test("defaults: $5 per run (an Opus review fits), build follows MAX_BUDGET_USD, $20 per ticket (above the worst real one, $11.95)", () => {
+  assert.deepEqual(budgetSettings({}), { maxBudgetUsd: 5, maxBuildBudgetUsd: 5, maxTicketUsd: 20 });
   assert.equal(budgetSettings({ MAX_BUDGET_USD: "2" }).maxBuildBudgetUsd, 2);
 });
 

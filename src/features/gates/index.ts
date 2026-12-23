@@ -54,8 +54,9 @@ const CHECK_TOOLS = ["Read", "Glob", "Grep"];
 const strong = { tier: "strong", effort: "high" }; // a strong model decides what and how; a cheaper one builds
 /** Auto-approve: how many times a plan the check flags goes back to the planner before it's built anyway. */
 export const AUTO_PLAN_REVISIONS = 2;
+/** What a phase that can edit or run commands is told, when a person may be asked to approve some of its calls. */
+export const EXPLAIN_NOTE = `Some of your calls wait for a person to approve them: most Bash commands, files outside your worktree, and in a fix run, changes to an existing test. Edits inside your worktree run without asking. Before each Bash call, and each Edit or Write that may ask, write one or two sentences saying why it is needed (what it fixes or adds, and for which part of the request): the person sees them next to the request.`;
 /** What the spec and plan phases of an auto-approved ticket are told: no one answers, so they decide. */
-export const EXPLAIN_NOTE = `A person approves your file edits and commands. Before each Edit, Write or Bash call, write one or two sentences saying why it is needed (what it fixes or adds, and for which part of the request): they see them next to the change.`;
 export const AUTO_NOTE = `Nobody will answer questions on this ticket: it runs on auto-approve, and your document is approved without a person reading it. Where something is unclear or has real options, take the choice most consistent with the request and the code, and end the document with a "Decided without you" section listing each such choice in one line (or "none").`;
 
 /** What the plan phase is told when "Planner decides" is on: no one answers, so it decides and lists its choices. */
@@ -287,16 +288,17 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
       { name: "plan", order: 20, tools: PLAN_TOOLS, model: strong, schema: () => planSchema(core.planOutputs()), onSuccess: documentReady("plan") },
       // A reader of its own, like the review: the planner's session would share the plan's blind spots.
       {
-        name: "plancheck", order: 25, tools: CHECK_TOOLS, model: strong, modelFallback: "plan", schema: PLAN_CHECK_SCHEMA, ownSession: true,
+        name: "plancheck", order: 25, tools: CHECK_TOOLS, maxTurns: 25, model: strong, modelFallback: "plan", schema: PLAN_CHECK_SCHEMA, ownSession: true,
         running: "plan_checking", failed: "plan_review", onSuccess: planChecked,
       },
     ],
     // Auto-approve: the spec and plan decide what they'd have asked (the tool is gone: the runner drops it).
-    // Otherwise you approve its calls: it says why first, and the request card shows that next to the diff.
+    // Otherwise a phase that can edit or run commands may wait for your approval: it says why first, and the request
+    // card shows that next to the diff. Read-only phases (spec, plan, check, reviews) aren't told.
     session: (r) => {
       if (r.ticket.autoApprove) return r.phase.name === "spec" || r.phase.name === "plan" ? { instructions: AUTO_NOTE } : undefined;
-      if (r.phase.name === "plan" && !r.ticket.plannerAsks) return { instructions: `${EXPLAIN_NOTE}\n\n${PLANNER_NOTE}`, withoutTools: ["AskUserQuestion"] };
-      return { instructions: EXPLAIN_NOTE };
+      if (r.phase.name === "plan" && !r.ticket.plannerAsks) return { instructions: PLANNER_NOTE, withoutTools: ["AskUserQuestion"] };
+      return r.phase.tools.some((t) => ["Edit", "Write", "Bash"].includes(t)) ? { instructions: EXPLAIN_NOTE } : undefined;
     },
     // Requirements first unless you untick it (small fixes): then the plan.
     begin: (ticket, { prompt, body }) => (body.specFirst !== false ? { phase: "spec", prompt: specPrompt(prompt) } : { phase: "plan", prompt: planPrompt(prompt, core.planOutputs(), !ticket.plannerAsks) }),

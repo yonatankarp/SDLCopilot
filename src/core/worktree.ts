@@ -97,15 +97,18 @@ function readStart(file: string, bytes: number): Buffer {
   }
 }
 
+/** Lockfiles and generated files: a dependency bump is thousands of lines no reviewer reads, and would push the code past the cut. */
+const GENERATED = ["package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock", "bun.lockb", "Cargo.lock", "go.sum", "poetry.lock", "Pipfile.lock", "uv.lock", "Gemfile.lock", "composer.lock", "gradle.lockfile", "*.min.js", "*.min.css", "*.map"];
+
 /**
  * The ticket's change, for the reviewer: everything in the worktree that differs from where the branch left
  * `base` (the repo's current commit, or a clone's GitHub default branch; committed or not), plus new files, which `git diff` doesn't list. Paths in
- * `exclude` are left out (the audit trail: the server wrote it). Cut at `max` characters, with a note saying so.
+ * `exclude` (the audit trail: the server wrote it) and GENERATED are left out. Cut at `max` characters, with a note saying so.
  */
 export async function reviewDiff(repo: string, worktree: string, baseRef = "HEAD", max = 150_000, exclude: string[] = []): Promise<string> {
   const git = (...args: string[]) => gitAsync(worktree, args);
   const base = await baseCommit(repo, worktree, baseRef);
-  const skip = exclude.map((p) => `:(exclude)${p}`);
+  const skip = [...exclude.map((p) => `:(exclude)${p}`), ...GENERATED.map((g) => `:(exclude,glob)**/${g}`)];
   let diff = await git("diff", base, "--", ".", ...skip);
   let unread = 0; // new files' bytes past the cut: counted, never read (an agent can leave a 50 MB log behind)
   for (const file of (await git("ls-files", "--others", "--exclude-standard", "-z", "--", ".", ...skip)).split("\0").filter(Boolean)) {

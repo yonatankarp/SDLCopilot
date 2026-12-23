@@ -179,7 +179,7 @@ export const retro = (s: RetroSettings): FeatureFactory => (core) => {
     name: "retro",
     migrations: [`CREATE TABLE retro_proposal (ticket_id TEXT PRIMARY KEY, source_id TEXT NOT NULL, repo TEXT NOT NULL, changes TEXT NOT NULL)`],
     // Only for the model picker and TIER_RETRO: the call is made here, never queued as a run.
-    phases: [{ name: "retro", order: 60, tools: [], model: { tier: "balanced", effort: "medium" }, schema: RETRO_SCHEMA as unknown as Record<string, unknown> }],
+    phases: [{ name: "retro", order: 60, tools: [], maxTurns: 5, model: { tier: "balanced", effort: "medium" }, schema: RETRO_SCHEMA as unknown as Record<string, unknown> }],
     statuses: {
       proposal_review: status("Needs you", "Approve proposal", "attention", { cancellable: true, resting: true }),
       proposing: status("Running", "Revising proposal", "active", { afterRestart: "proposal_review" }),
