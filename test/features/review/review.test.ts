@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { REVIEW_TOOLS } from "../../../src/features/review/index.ts";
-import { followUp, judge, renderReview, REVIEW_SCHEMA, reviewFixPrompt, reviewPrompt, rowFindings, type Finding } from "../../../src/features/review/prompts.ts";
+import { followUp, judge, renderReview, REVIEW_SCHEMA, reviewFixPrompt, reviewPrompt, rowFindings, stuck, type Finding } from "../../../src/features/review/prompts.ts";
 import { fixPrompt } from "../../../src/features/checks/prompts.ts";
 import type { CheckResult } from "../../../src/features/checks/sandbox.ts";
 import { securityFixPrompt, type SecurityFinding } from "../../../src/features/security/prompts.ts";
@@ -463,4 +463,13 @@ test("re-roll#294: the linked issue as GitHub has it now reaches the code and se
     assert.match(p, /could not read GitHub issue octo\/repo#294 before this review \(HTTP 502\)/);
     assert.doesNotMatch(p, /<github-issue-now/);
   }
+});
+
+test("proof: a previous finding the reviewer reports again in other words is one finding, and a fix that fixed nothing is stuck", () => {
+  const prev = { findings: [BLOCKING as Finding], tests: [] };
+  // Round 2: the fix changed nothing; the reviewer gives no follow-up and re-reports the same problem, reworded.
+  const out = judge(undefined, { summary: "s", findings: [{ ...(BLOCKING as Finding), title: "add() mishandles negative numbers" }], followUps: [] }, prev);
+  const blocking = out.findings.filter((f) => f.severity === "blocking");
+  assert.equal(blocking.length, 1, `one problem, one finding: ${blocking.map((f) => f.title).join(" | ")}`);
+  assert.equal(stuck(blocking, out.previous ?? []), true, "nothing fixed: the lab should stop for you");
 });
