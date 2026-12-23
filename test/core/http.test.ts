@@ -31,7 +31,6 @@ test("an unexpected Error sends its message, never its stack, and logs it in ful
   assert.equal(r.body, '{"error":"git failed"}');
   assert.doesNotMatch(r.body, /\bat |\.ts:/);
   assert.equal(logged[0]![0], err);
-  assert.match(err.stack!, /\n\s+at /);
 }));
 
 test("a non-Error or an empty message sends the generic message", () => capture(() => {

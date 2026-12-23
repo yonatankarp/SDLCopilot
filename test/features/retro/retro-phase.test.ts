@@ -70,7 +70,7 @@ function setup(o: { github?: boolean; claude?: string | null; enabled?: boolean;
     retro({ enabled: o.enabled ?? true, query, open: (x) => open(x), readInstructions, baseRef: (r) => baseRef(r, repos) }),
   ] });
   open = async (x) => (await openTicket({ lab, repos, worktreeRoot: wts }, x)).ticket;
-  createTicket(store, { id: "t-src", repo, title: "Fix add", prompt: "add() subtracts.", models: MODELS, status: "done", phase: "build", branch: "b", worktree: path.join(root, "gone"), sessionId: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  createTicket(store, { id: "t-src", repo, title: "Fix add", prompt: "add() subtracts.", status: "done", branch: "b", worktree: path.join(root, "gone") });
   const add = (kind: string, text: string, meta: Record<string, unknown> = {}, id = "t-src") => lab.addItem(id, { kind, text, meta });
   const ci = () => add("ship", "CI failed (windows): the agent fixes it.", { watch: "ci", sha: "abc123", run: true });
   const merge = async (id = "t-src", wait = 150) => {

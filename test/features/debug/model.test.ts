@@ -62,7 +62,9 @@ test("filters: AC4", () => {
 
 test("filters: AC5", () => {
   const tree = buildTree([run("r", 0), call("a", 5, "Read", {}, { runId: "r" }), res("a", 6)]);
-  assert.equal(filterCounts(tree).skills, 0);
+  assert.equal(filterCounts(tree).skills, 0, "no Skill or Agent call: none");
+  const used = buildTree([run("r", 0), call("a", 5, "Read", {}, { runId: "r" }), res("a", 6), call("s", 7, "Skill", { skill: "pdf" }, { runId: "r" }), res("s", 8), call("g", 9, "Agent", {}, { runId: "r" }), res("g", 10)]);
+  assert.equal(filterCounts(used).skills, 2, "a Skill call and an Agent call count; the Read doesn't");
 });
 
 test("oneLine: AC6", () => {

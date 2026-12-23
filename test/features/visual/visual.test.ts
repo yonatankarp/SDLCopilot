@@ -8,7 +8,7 @@ import { openStore, type Ticket } from "../../../src/core/store.ts";
 import type { CaptureOutcome, CaptureRequest, RunCapture } from "../../../src/features/visual/capture.ts";
 import type { VisualOutput } from "../../../src/features/visual/config.ts";
 import { visual, type VisualMeta } from "../../../src/features/visual/index.ts";
-import { createTicket, makeLab, MODELS } from "../../lab.ts";
+import { createTicket, makeLab } from "../../lab.ts";
 
 const view = (name: string) => ({ name, target: `/${name.toLowerCase()}`, steps: [] });
 const config = (o: Partial<VisualOutput["surfaces"][0]> = {}, uiPatterns = ["src/ui/**"]): VisualOutput => ({
@@ -42,7 +42,7 @@ function setup(opts: { platform?: NodeJS.Platform; changed?: string[]; fail?: (t
     store,
     more: [visual({ runCapture, platform: opts.platform ?? "linux", baseOf: () => "abc123def456", changedFiles: () => opts.changed ?? ["src/ui/inbox.tsx"], dataDir })],
   });
-  createTicket(store, { id: "t-1", repo: "/tmp/repo", baseBranch: "main", prUrl: null, title: "t", prompt: "p", models: MODELS, status: "queued", phase: "build", branch: "agent/t-1", worktree: "/tmp/wt-t-1", sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0, statusSince: 0 });
+  createTicket(store);
   const approve = (c: unknown) => {
     lab.core.addItem("t-1", { kind: "plan", text: "plan", meta: { visual: c } });
     lab.core.milestone("t-1", "plan approved");

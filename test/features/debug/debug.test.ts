@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { openStore } from "../../../src/core/store.ts";
-import { setup, msg, result, makeLab, createTicket, MODELS } from "../../lab.ts";
+import { setup, msg, result, makeLab, createTicket } from "../../lab.ts";
 
 test("the Debug tab's record: one run item (setup, then stats), tool results with how each call was allowed", async () => {
   const { store, runner, statusIs, nextRequest } = setup(async function* (options) {
@@ -64,7 +64,7 @@ test("a run records the instruction files it loaded", async () => {
   const events = new EventEmitter();
   const query = () => (async function* () { yield msg({ type: "system", subtype: "init", session_id: "s-1", tools: [], skills: [], slash_commands: [], mcp_servers: [], model: "m" }); yield result(0.01); })();
   const lab = makeLab({ store, events, query, more: [() => ({ name: "fake", session: () => ({ instructions: "abc", files: [{ path: "CLAUDE.md", chars: 3 }] }) })] });
-  createTicket(store, { id: "t-1", repo: "/tmp/repo", baseBranch: "main", prUrl: null, title: "t", prompt: "p", models: MODELS, status: "queued", phase: "build", branch: "agent/t-1", worktree: "/tmp/wt-t-1", sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  createTicket(store);
   const done = new Promise<void>((resolve) => events.on("ticket", (t) => t.status === "done" && resolve()));
   lab.enqueue("t-1", "prompt");
   await done;
