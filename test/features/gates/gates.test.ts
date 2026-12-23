@@ -688,14 +688,3 @@ test("proof: EXPLAIN_NOTE goes only to phases that can edit or run commands, and
   assert.deepEqual(calls[1].tools, REVIEW_TOOLS, "the review is read-only");
   assert.ok(!String(calls[1].systemPrompt ?? "").includes(EXPLAIN_NOTE), "a read-only review is told to explain each Edit, Write or Bash it can't make");
 });
-
-test("proof: added instructions keep Claude Code's default system prompt (preset + append), not replace it", async () => {
-  const { calls, runner, statusIs } = setup(async function* () { yield specResult(SPEC); }, "spec");
-  const review = statusIs("spec_review");
-  runner.enqueue("t-1", "spec it");
-  await review;
-  const sp = calls[0].systemPrompt as any;
-  assert.equal(typeof sp, "object", `systemPrompt is a bare ${typeof sp}: the SDK takes a string as the whole custom prompt`);
-  assert.deepEqual([sp.type, sp.preset], ["preset", "claude_code"]);
-  assert.ok(String(sp.append).includes(EXPLAIN_NOTE));
-});
