@@ -44,6 +44,10 @@ export interface Feature {
   routes?: Route[];
   /** Its tables: SQL statements, in order, never edited once shipped (tracked per feature). */
   migrations?: string[];
+  /** Its part of a pull request's description, asked when the PR is pushed (ship collects them, in feature order). */
+  prBody?: (ticket: Ticket) => PrPart | undefined;
+  /** What it tells the reviewers (code and security) about the ticket. For each part, the first feature to give it wins. */
+  reviewContext?: (ticket: Ticket) => ReviewContext | undefined;
   /** Files of the audit trail it writes (name → Markdown, or null for none yet). */
   artifacts?: (ticket: Ticket, items: Item[]) => Record<string, string | null>;
   on?: Hooks;
@@ -62,6 +66,33 @@ export interface FeatureApis {}
 
 /** A feature's own counts carried from run to run (fix rounds, review rounds): its slice of Job.counters. */
 export type Counts = Record<string, number>;
+
+/** A feature's part of a pull request's description. */
+export interface PrPart {
+  /** The description's opening, in place of the ticket's request; the first feature to give one wins (a retro proposal, an issue's Closes line). */
+  opening?: string;
+  /** A section of its own, after "Decided without you". */
+  section?: {
+    /** What the notes call it when it fails ("the screenshots"). */
+    name: string;
+    /** The section ("" for none), made when the PR is pushed. A throw is a note on the ticket, never a failed ship. */
+    make: () => Promise<string>;
+    /** An open PR's description with the section swapped for a new one ("" removes it), on a later push. */
+    replace: (body: string, section: string) => string;
+  };
+  /** A sentence for the description's footer. */
+  footer?: string;
+}
+
+/** What the reviewers are told about the ticket, besides the change. */
+export interface ReviewContext {
+  /** What the change is judged against: the request, the approved spec and plan, and your decisions since (gates). */
+  docs?: { request: string; spec?: string; plan: string; decisions?: string[] };
+  /** The linked issue as it is now, read when asked (it calls GitHub); "" without one. */
+  issue?: () => Promise<string>;
+  /** The screens captured before and after the change ("" for none). */
+  screens?: string;
+}
 
 /** A feature's part of the plan: `key` in the plan's output, shown in the plan text through `render`. */
 export interface PlanOutputDef {
@@ -151,6 +182,10 @@ export interface Core {
   sections: () => NonNullable<Feature["artifacts"]>[];
   /** Every feature's plan output (Feature.planOutput), in feature order. */
   planOutputs: () => PlanOutputDef[];
+  /** Every feature's part of the ticket's PR description (Feature.prBody), in feature order. */
+  prParts: (ticket: Ticket) => PrPart[];
+  /** What the reviewers are told (Feature.reviewContext): each part from the first feature that gives it. */
+  reviewContext: (ticket: Ticket) => ReviewContext;
   /** Another feature's api (undefined when it isn't installed), typed by FeatureApis. */
   feature: <N extends keyof FeatureApis>(name: N) => FeatureApis[N] | undefined;
   /** The calling feature's own counts on the job (empty when it has none yet). */

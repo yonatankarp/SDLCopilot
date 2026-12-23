@@ -318,12 +318,19 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
       status: (t, s) => relabel(t, s),
       restarted: (t, s) => relabel(t, s),
     },
-    api: {
-      /** The line ship puts in the PR: GitHub closes the issue when the PR merges into the default branch. */
-      prNote: (t: Ticket) => {
+    // The PR's opening: GitHub closes the issue when the PR merges into the default branch.
+    prBody: (t) => {
+      const l = linkOf(t.id);
+      return l ? { opening: `Closes ${l.repo}#${l.number}` } : undefined;
+    },
+    // For the code and security reviews: the linked issue's state, labels and latest comments, read when asked; "" when there is none.
+    reviewContext: (t) => ({
+      issue: async () => {
         const l = linkOf(t.id);
-        return l && `Closes ${l.repo}#${l.number}`;
+        return l ? issueNow(gh, l.repo, l.number, store.getTicket(t.id)!.repo) : "";
       },
+    }),
+    api: {
       prOpened: (t: Ticket, url: string) => {
         const l = linkOf(t.id);
         if (l) void comment(t, l, `Pull request: ${url}`);
@@ -343,22 +350,15 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
         const l = linkOf(t.id);
         if (l) await comment(t, l, `This issue was too big for one ticket, so it was split. Ticket \`${t.id}\` keeps: ${kept}.\n\nThe other parts are new issues:\n${made.map((m) => `- ${m.ref}: ${m.title}`).join("\n")}`);
       },
-      /** For the code and security reviews: the linked issue's state, labels and latest comments; "" when there is none. */
-      issueNow: async (ticketId: string): Promise<string> => {
-        const l = linkOf(ticketId);
-        return l ? issueNow(gh, l.repo, l.number, store.getTicket(ticketId)!.repo) : "";
-      },
     } satisfies IssuesApi,
   };
 };
 
 export interface IssuesApi {
-  prNote: (t: Ticket) => string | undefined;
   prOpened: (t: Ticket, url: string) => void;
   pollReady: () => Promise<{ started: string[] }>;
   splitOff: (t: Ticket, part: { title: string; body: string }) => Promise<{ ref: string; url: string } | null>;
   splitDone: (t: Ticket, kept: string, made: { title: string; ref: string }[]) => Promise<void>;
-  issueNow: (ticketId: string) => Promise<string>;
 }
 
 declare module "../../core/feature.ts" {

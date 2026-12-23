@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { relativeInside } from "../../core/permissions.ts";
+import { userRegExp } from "../../core/pattern.ts";
 
 /**
  * What counts as a test, matched against the path inside the worktree with / separators: test folders, and the
@@ -48,3 +49,8 @@ function adds(tool: string, input: Record<string, unknown>, file: string): boole
 }
 
 const keepsInOrder = (chars: string, text: string) => [...text].reduce((i, c) => (c === chars[i] ? i + 1 : i), 0) === chars.length;
+
+/** TEST_PATTERNS as regular expressions; unset: the built-in list. Throws on a bad one, naming the setting. */
+export function testPatternsOf(raw: string | undefined): RegExp[] {
+  return raw ? raw.split(",").map((p) => userRegExp(p.trim(), "TEST_PATTERNS")) : TEST_PATTERNS;
+}

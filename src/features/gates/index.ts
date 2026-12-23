@@ -302,6 +302,8 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
     },
     // The plan's check command, as you approved it: what checks runs and the reviewer is told about.
     fields: (t) => ({ checkCommand: checkCommandOf(t.id) }),
+    // What the reviewers judge the change against: the approved spec (or the request), the plan, your decisions since.
+    reviewContext: (t) => ({ docs: handoff(store, t.id) }),
     api: {
       /** What a new session starts from: the approved spec (or the request) and the plan. */
       handoff: (ticketId: string) => handoff(store, ticketId),
