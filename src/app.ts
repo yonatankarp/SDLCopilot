@@ -20,7 +20,8 @@ import { staticFiles } from "./core/web/static.ts";
 import { ARTIFACTS_ROOT } from "./features/artifacts/artifacts.ts";
 import { artifacts } from "./features/artifacts/index.ts";
 import { CHECK_SETTINGS, checks, treeOf } from "./features/checks/index.ts";
-import { createCheckRunner, ENV_KEEP, runInSandbox, startSandbox, toolchainDirs, type RunCheck } from "./features/checks/sandbox.ts";
+import { createCheckRunner, type RunCheck } from "./features/checks/sandbox.ts";
+import { ENV_KEEP, runInSandbox, toolchainDirs } from "./core/sandbox.ts";
 import { testPatternsOf } from "./features/checks/tests.ts";
 import { debug } from "./features/debug/index.ts";
 import { context } from "./features/context/index.ts";
@@ -200,13 +201,10 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
       // The UI before and after the change, for the reviewer and the PR: after the checks, before the review.
       visual({
         runCapture: createCaptureRunner({ dataDir, get allowedDomains() { return allowedDomains(); }, get timeoutMs() { return Number(setting("CHECK_TIMEOUT_MIN")) * 60_000; } }, {
-          // The checks' sandbox, handed over here: a feature never imports another.
+          // The core sandbox runtime the checks and the agent's Bash share (runInSandbox starts it).
           envKeep: ENV_KEEP,
           toolchainDirs,
-          run: async (p, domains, command, cenv, timeoutMs, signal) => {
-            await startSandbox(domains);
-            return runInSandbox(p, domains, command, cenv, timeoutMs, signal);
-          },
+          run: runInSandbox,
         }),
         treeOf,
         baseOf: async (t) => baseCommit(t.repo, t.worktree, await baseOf(t)),

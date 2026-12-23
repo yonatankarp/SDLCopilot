@@ -1,4 +1,4 @@
-import type { CheckResult } from "./sandbox.ts";
+import type { CheckResult } from "../../core/sandbox.ts";
 import { FIX_CONTRACT } from "../../core/findings.ts";
 
 /** How much check output goes back to the agent: the end, where the failures usually are. */
