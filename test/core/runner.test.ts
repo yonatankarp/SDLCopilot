@@ -528,3 +528,18 @@ test("a request carries the agent's words before the call as its reason, whether
   assert.equal(requests.get("npm test")!.state, "approved", "settling keeps the reason added while it waited");
   assert.equal(requests.get("ls")!.reason, undefined);
 });
+
+test("proof: the agent's session doesn't inherit the server's secrets (GH_TOKEN, cloud keys)", async () => {
+  process.env.SDLC_PROOF_SECRET = "PROOF-SECRET-123";
+  try {
+    const { runner, calls, statusIs } = setup(async function* () {
+      yield result(0.01);
+    });
+    const done = statusIs("done");
+    runner.enqueue("t-1", "p");
+    await done;
+    assert.equal(calls[0].env?.SDLC_PROOF_SECRET, undefined, "a server-only variable reaches the agent's Bash");
+  } finally {
+    delete process.env.SDLC_PROOF_SECRET;
+  }
+});

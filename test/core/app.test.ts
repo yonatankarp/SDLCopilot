@@ -169,6 +169,16 @@ const freePort = async () => {
   return port;
 };
 
+test("proof: the data folder is private to you (0700): it holds lab.db, the token hash and every worktree", async () => {
+  const { deps, e } = await boot({});
+  const lab = await quietly(() => startServer(deps));
+  try {
+    assert.equal((fs.statSync(e.DATA_DIR).mode & 0o777).toString(8), "700");
+  } finally {
+    down(lab);
+  }
+});
+
 test("a flag beats the environment, a saved value beats the flag at once, and reset falls back", async () => {
   const { e, deps, file } = await boot({ MAX_TURNS: "10" }, ["--max-turns=20"]);
   e.PORT = await freePort();

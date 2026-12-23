@@ -237,6 +237,25 @@ test("toolchainDirs: the top folder in home of each PATH entry, never home itsel
   assert.deepEqual(toolchainDirs({ PATH, JAVA_HOME: java }, home).sort(), [path.join(home, ".nvm"), path.join(home, ".sdkman")]);
 });
 
+test("proof: toolchainDirs grants the PATH entry, never a shared top folder like ~/Library", () => {
+  const home = path.resolve("/Users/me");
+  const pnpm = path.join(home, "Library", "pnpm"); // pnpm's default PATH entry on macOS
+  const dirs = toolchainDirs({ PATH: pnpm }, home);
+  assert.ok(!dirs.includes(path.join(home, "Library")), `all of ~/Library becomes readable: ${JSON.stringify(dirs)}`);
+});
+
+test("proof: one ticket's check can't plant files in another ticket's check HOME", sbx, async () => {
+  const dataDir = privateDir("lab-data-");
+  const [t1, t2] = ["worktrees/t-1", "worktrees/t-2"].map((d) => path.join(dataDir, d));
+  for (const d of [t1, t2]) fs.mkdirSync(path.join(d, ".git"), { recursive: true });
+  const runCheck = await createCheckRunner({ dataDir, allowedDomains: [], timeoutMs: 20_000 });
+  // Ticket 1 plants an .npmrc in its HOME; ticket 2's check then reads its own HOME.
+  const plant = await runCheck(js(t1, `require("fs").writeFileSync(require("path").join(process.env.HOME, ".npmrc"), "PROOF-PLANTED")`), t1, t1, new AbortController().signal);
+  assert.equal(plant.exitCode, 0, plant.output);
+  const read = await runCheck(js(t2, `try { process.stdout.write(require("fs").readFileSync(require("path").join(process.env.HOME, ".npmrc"), "utf8")) } catch { process.stdout.write("none") }`), t2, t2, new AbortController().signal);
+  assert.doesNotMatch(read.output, /PROOF-PLANTED/, "ticket 1's .npmrc runs in ticket 2's npm");
+});
+
 test("Ctrl+C and kill still stop a process that started the sandbox", { skip: sbx.skip || (process.platform === "win32" && "no POSIX signals on Windows") }, async () => {
   // The runtime's own signal handler cleans up but doesn't exit; the server would keep running.
   const checks = pathToFileURL(path.resolve(import.meta.dirname, "../../../src/features/checks/sandbox.ts")).href;

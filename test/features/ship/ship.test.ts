@@ -606,6 +606,15 @@ test("all green: the lab merges that very commit, then removes the worktree and 
   assert.equal(git(s.repo, "branch", "--list", s.branch), "");
 });
 
+test("proof: a reviewer's CHANGES_REQUESTED stops the auto-merge, even with CI green, and waits for you", async () => {
+  const s = await opened();
+  s.pr.statusCheckRollup = [PASSED];
+  Object.assign(s.pr, { reviewDecision: "CHANGES_REQUESTED" }); // a review with no text: nothing for the agent to address
+  await s.shipper.poll();
+  assert.equal(merges(s).length, 0, "the lab merged a PR a reviewer asked changes on");
+  assert.equal(s.store.getTicket("t-1")!.status, "pr_needs_you");
+});
+
 test("a merge GitHub refuses (a required review) waits for you; once you merge it on GitHub, it's cleaned up", async () => {
   const s = await opened();
   s.pr.statusCheckRollup = [PASSED];

@@ -180,3 +180,33 @@ test("a sandboxed command the SDK's own check flagged (a sed with `\\]`) runs wi
 });
 
 const isWithinPath = (p: string, root: string) => p === root || p.startsWith(root + "/");
+
+test("proof: the agent's sandboxed Bash can't read the repo's .git/config (a remote URL can hold a token)", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const fs = await import("node:fs");
+  const os = await import("node:os");
+  const path = await import("node:path");
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lab-sandbox-")));
+  const [repo, wt] = [path.join(tmp, "repo"), path.join(tmp, "wt")];
+  fs.mkdirSync(repo);
+  fs.writeFileSync(path.join(repo, "a.js"), "");
+  execFileSync("git", ["init", "-q"], { cwd: repo });
+  execFileSync("git", ["add", "."], { cwd: repo });
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init"], { cwd: repo });
+  execFileSync("git", ["worktree", "add", "-q", "-b", "agent/t-1", wt], { cwd: repo });
+  const config = path.join(repo, ".git", "config");
+  const store = openStore(":memory:");
+  const events = new EventEmitter();
+  const calls: Options[] = [];
+  const query: QueryFn = ({ options }) => (calls.push(options), (async function* () { yield result(0); })());
+  const lab = makeLab({ store, events, query, agentSandbox: { allowedDomains: [], env: { PATH: "" }, home: "/Users/me" } });
+  createTicket(store, { id: "t-1", repo, baseBranch: "main", prUrl: null, title: "t", prompt: "p", models: MODELS, status: "queued", phase: "build", branch: "agent/t-1", worktree: wt, sessionId: null, checkCommand: null, costUsd: 0, priorCostUsd: 0, createdAt: 0 });
+  const settled = new Promise<void>((resolve) => events.on("ticket", (t: Ticket) => ["done", "failed"].includes(t.status) && resolve()));
+  lab.enqueue("t-1", "p");
+  await settled;
+  const fsys = calls[0].sandbox!.filesystem!;
+  const readable = fsys.allowRead!.some((p) => config === p || config.startsWith(p + "/"));
+  const denied = (fsys.denyRead ?? []).some((p) => config === p || config.startsWith(p + "/")) && !readable;
+  assert.ok(!readable || denied, `${config} is readable through ${fsys.allowRead!.filter((p) => config.startsWith(p + "/"))}`);
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
