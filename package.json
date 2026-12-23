@@ -12,7 +12,7 @@
     "start": "node src/server.ts",
     "link": "node src/link.ts",
     "dev": "node --watch src/server.ts",
-    "test": "node --test \"test/**/*.test.ts\"",
+    "test": "node --import ./test/tmp.ts --test --test-timeout=300000 \"test/**/*.test.ts\"",
     "check": "tsc",
     "eval": "node evals/run.ts",
     "e2e": "playwright test",

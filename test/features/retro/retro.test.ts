@@ -232,7 +232,8 @@ test("revise with \"drop change 2\" → new proposal item without it, back in pr
 test("approve on GitHub repo → only instruction files changed, PR body contains evidence, base unchanged (AC13)", async () => {
   const s = setup({ github: true });
   s.ci();
-  await s.merge(undefined, 400);
+  await s.merge();
+  for (let i = 0; i < 250 && !s.proposal(); i++) await sleep(20); // opening its worktree takes seconds on Windows
   const p = s.proposal();
   await s.post(p.id, { decision: "approve" });
   for (let i = 0; i < 100 && s.store.getTicket(p.id)!.status === "shipping" || s.store.getTicket(p.id)!.status === "done"; i++) await sleep(20);
