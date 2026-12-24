@@ -20,6 +20,7 @@ const SECTIONS = [
   { id: "runs", title: "Agent runs", blurb: "How many agents work at once, and how far each may go.", tone: "--series-3", icon: ["M6 4.5v11l9-5.5z"], settings: {
     MAX_PARALLEL: { title: "Tickets at once", kind: "number", unit: "tickets", hint: "Tickets whose agent runs at the same time." },
     MAX_TURNS: { title: "Turns per run", kind: "number", unit: "turns", hint: "A run stops after this many turns." },
+    LOOP_LIMIT: { title: "Loop breaker", kind: "number", unit: "repeats", hint: "A run that repeats the same failing command, or undoes the same edit, this many times stops and waits for you. 0 turns it off." },
     VERIFY_ALLOWED_DOMAINS: { title: "Network allowlist", kind: "list", empty: "None: add a host", hint: "Hosts that checks and the agent's sandboxed commands may reach. None by default." },
   } },
   { id: "budget", title: "Budget", blurb: "Dollar caps, per run and per ticket.", tone: "--series-4", icon: ["M10 3v14", "M13.5 6.5c-.6-1-1.9-1.5-3.5-1.5-2 0-3.5 1-3.5 2.5 0 3.5 7 2 7 5.5 0 1.5-1.5 2.5-3.5 2.5-1.7 0-3-.6-3.6-1.7"] , settings: {
@@ -42,6 +43,7 @@ const SECTIONS = [
     MAX_PR_RUNS: { title: "Agent runs per PR", kind: "number", unit: "runs", hint: "Runs on one open PR since your last message." },
     MAIN_CI_WATCH_MIN: { title: "Wait for CI to start after a merge", kind: "number", unit: "min", hint: "How long SDLCopilot waits for CI to start on the merge commit. Checks still running are followed for up to 24 hours, to catch a merge that breaks the base branch." },
     RETRO: { title: "Retro after a merge", kind: "toggle", on: "on", off: "off", fallback: "on", hint: "The agent looks back at the ticket and proposes instruction changes." },
+    MEMORY: { title: "Repo memory", kind: "toggle", on: "on", off: "off", fallback: "on", hint: "Remembers review findings and fixes from merged tickets, and shows matching ones to later tickets in the same repo." },
   } },
   { id: "issues", title: "Issues", blurb: "Starting GitHub issues without you.", tone: "--series-5", icon: ["M4 4.5h12v8H11l-3 3v-3H4z"], settings: {
     AUTO_START: { title: "Start ready issues", kind: "toggle", on: "on", off: "off", fallback: "off", hint: "Starts open issues labelled \u201cagent: ready\u201d by owners, members and collaborators, in the GitHub repos you can pick." },

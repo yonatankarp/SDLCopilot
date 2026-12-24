@@ -191,6 +191,22 @@ test("a flag beats the environment, a saved value beats the flag at once, and re
   });
 });
 
+test("LOOP_LIMIT saves 0, 2 and 5 and needs no restart", async () => {
+  const { e, deps } = await boot({});
+  e.PORT = await freePort();
+  await quietly(async () => {
+    const lab = await startServer(deps);
+    try {
+      const a = api(lab);
+      for (const v of ["0", "2", "5"]) {
+        assert.equal((await a.post("LOOP_LIMIT", v)).status, 200, v);
+        assert.equal(lab.config.env.LOOP_LIMIT, v);
+        assert.equal((await a.rows()).find((r) => r.name === "LOOP_LIMIT")!.restart, false, v);
+      }
+    } finally { down(lab); }
+  });
+});
+
 test("a saved setting longer than 4000 characters is refused with 400 and nothing is saved", async () => {
   const { e, deps, file } = await boot({});
   e.PORT = await freePort();
@@ -216,7 +232,7 @@ test("invalid values are refused, on save and at start", async () => {
       await a.post("MAX_TURNS", "7");
       const before = fs.readFileSync(file, "utf8");
       const snapshot = { ...lab.config.env };
-      const cases: [string, string, RegExp][] = [["MAX_PARALLEL", "abc", /MAX_PARALLEL must be a whole number of 1 or more/], ["RETRO", "maybe", /RETRO must be on or off/], ["TIER_BUILD", "huge:high", /TIER_BUILD/], ["TARGET_REPO", "/no/such/folder", /TARGET_REPO/], ["AUTO_START", "maybe", /AUTO_START must be on or off/], ["ISSUE_POLL_MIN", "abc", /ISSUE_POLL_MIN must be a positive number of minutes/], ["MERGE_METHOD", "fast-forward", /MERGE_METHOD must be merge, squash or rebase/]];
+      const cases: [string, string, RegExp][] = [["MAX_PARALLEL", "abc", /MAX_PARALLEL must be a whole number of 1 or more/], ["RETRO", "maybe", /RETRO must be on or off/], ["MEMORY", "maybe", /MEMORY must be on or off/], ["TIER_BUILD", "huge:high", /TIER_BUILD/], ["TARGET_REPO", "/no/such/folder", /TARGET_REPO/], ["AUTO_START", "maybe", /AUTO_START must be on or off/], ["ISSUE_POLL_MIN", "abc", /ISSUE_POLL_MIN must be a positive number of minutes/], ["MERGE_METHOD", "fast-forward", /MERGE_METHOD must be merge, squash or rebase/], ...["1", "-2", "2.5", "abc"].map((v) => ["LOOP_LIMIT", v, /LOOP_LIMIT must be 0 \(off\) or a whole number of 2 or more/] as [string, string, RegExp])];
       for (const [name, value, msg] of cases) {
         const res = await a.post(name, value);
         assert.equal(res.status, 400, name);
@@ -230,6 +246,7 @@ test("invalid values are refused, on save and at start", async () => {
   const viaEnv = await reject({ MAX_PARALLEL: "0" }, []);
   assert.match(viaEnv!, /MAX_PARALLEL must be a whole number of 1 or more/);
   assert.equal(await reject({}, ["--max-parallel=0"]), viaEnv, "a flag gives the environment's message");
+  assert.match((await reject({ LOOP_LIMIT: "1" }, []))!, /LOOP_LIMIT/);
   assert.match((await reject({}, ["--no-such-setting=1"]))!, /--no-such-setting/);
   assert.match((await reject({}, ["--max-turns"]))!, /--max-turns/);
   assert.match((await reject({}, ["--data-dir=/tmp/x"]))!, /--data-dir.*environment/);

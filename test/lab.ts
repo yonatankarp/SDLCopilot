@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { FeatureFactory } from "../src/core/feature.ts";
-import { ticketModels } from "../src/core/models.ts";
+import { ticketModels, type PhaseModels } from "../src/core/models.ts";
 import { createLab, type LabDeps, type QueryFn } from "../src/core/runner.ts";
 import { openStore, type Item, type Phase, type Status, type Store, type Ticket } from "../src/core/store.ts";
 import { createWorktree } from "../src/core/worktree.ts";
@@ -151,7 +151,7 @@ export function setup(
     checkCommand = null as string | null, checks = [] as CheckResult[], runCheck = undefined as RunCheck | undefined, maxFixRounds = 3,
     review = undefined as ReviewSettings | undefined, security = undefined as SecuritySettings | undefined, worktree = "/tmp/wt-t-1",
     maxBuildBudgetUsd = undefined as number | undefined, maxTicketUsd = undefined as number | undefined, costUsd = 0,
-    autoApprove = false, plannerAsks = false, start = undefined as TestLab["start"], more = [] as FeatureFactory[], mergeBase = undefined as TestLab["mergeBase"],
+    autoApprove = false, plannerAsks = false, models = MODELS as PhaseModels, start = undefined as TestLab["start"], more = [] as FeatureFactory[], mergeBase = undefined as TestLab["mergeBase"],
   } = {},
 ) {
   const store = openStore(":memory:");
@@ -172,7 +172,7 @@ export function setup(
   const recorded: string[] = [];
   const record = (_s: unknown, _id: string, milestone: string) => void recorded.push(milestone);
   const runner = makeLab({ store, events, query, runCheck: runCheck ?? fakeCheck, maxFixRounds, record, review, security, maxBuildBudgetUsd, maxTicketUsd, start, more, mergeBase });
-  createTicket(store, { phase, worktree, checkCommand, costUsd, autoApprove, plannerAsks });
+  createTicket(store, { phase, worktree, checkCommand, costUsd, autoApprove, plannerAsks, models });
   const deltas: unknown[] = [];
   events.on("delta", (d) => deltas.push(d));
   const statusIs = (s: Status) =>
