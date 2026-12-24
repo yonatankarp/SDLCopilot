@@ -2,7 +2,7 @@
 
 ## What it does
 
-Each ticket starts with no memory of earlier ones. After a ticket merges, a short retro reads that ticket's record and, if something went wrong on it, proposes up to three small changes to the repo's own instructions (its `CLAUDE.md`, the files it imports, its existing skills). You decide; nothing changes without your approval.
+Apart from the [repo memory](memory.md), which shows a later ticket findings from earlier merged ones, each ticket starts with no memory of earlier ones. After a ticket merges, a short retro reads that ticket's record and, if something went wrong on it, proposes up to three small changes to the repo's own instructions (its `CLAUDE.md`, the files it imports, its existing skills). You decide; nothing changes without your approval.
 
 ## When it happens
 
