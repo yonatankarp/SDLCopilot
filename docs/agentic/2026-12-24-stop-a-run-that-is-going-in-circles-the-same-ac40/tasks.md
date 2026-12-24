@@ -5,7 +5,7 @@ Progress: 1 of 3 done
 | # | Item | Status | Commit | Check |
 |---|---|---|---|---|
 | 1 | Core: Run.stop and the stopped hook | done | 36718fb | passed |
-| 2 | The loops feature and LOOP_LIMIT | pending | - | - |
+| 2 | The loops feature and LOOP_LIMIT | in progress | - | - |
 | 3 | Page: stop card, Decision needed reason, Debug stop box, setting | pending | - | - |
 
 ## Notes
