@@ -13,6 +13,7 @@
 - [Visual check](visual-check.md)
 - [Shipping](shipping.md)
 - [Instruction proposals](instruction-proposals.md)
+- [Repo memory](memory.md)
 - [The audit trail](audit-trail.md)
 - [Repo context](repo-context.md)
 - [Debug tab](debug.md)
