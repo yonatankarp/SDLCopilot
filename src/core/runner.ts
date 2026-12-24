@@ -216,6 +216,8 @@ export function createLab(deps: LabDeps) {
     view,
     enqueue,
     capReached,
+    modelOf: (t, p) => modelOf(t, p),
+    buildRunFits: (id) => deps.maxTicketUsd == null || deps.maxTicketUsd - store.getTicket(id)!.costUsd >= (deps.maxBuildBudgetUsd ?? deps.maxBudgetUsd),
     milestone,
     continueAfter: (from, ctx) => stepsFrom(features.filter((f) => f.afterBuild).findIndex((f) => f.name === from) + 1, ctx),
     continueAt: (step, ctx) => {
@@ -312,7 +314,7 @@ export function createLab(deps: LabDeps) {
       // The SDK reports cost per session. A new session starts from what the ticket has spent so far.
       const priorCost = fresh ? ticket.costUsd : ticket.priorCostUsd;
       if (fresh && !side) store.updateTicket(ticket.id, { priorCostUsd: priorCost });
-      const model = (job.modelOf && ticket.models[job.modelOf]) || modelOf(ticket, phase.name);
+      const model = job.model ?? ((job.modelOf && ticket.models[job.modelOf]) || modelOf(ticket, phase.name));
       const ran = { tier: model.tier, effort: model.effort, model: model.model }; // on every result and document card: what did this
       const sessionCostBefore = fresh ? 0 : ticket.costUsd - ticket.priorCostUsd; // total_cost_usd counts the whole session
       const r: Run = { ticket, job, phase, fresh, model: ran, sessionCostBefore, signal: abort.signal };

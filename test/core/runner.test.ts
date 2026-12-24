@@ -247,6 +247,18 @@ test("function schema resolved per run", async () => {
   assert.deepEqual(calls.map((c) => (c.outputFormat as any).schema.n), [1, 2], "each run asks for the schema again (live settings)");
 });
 
+test("a job's own model wins over the phase's: it runs on it and its result says so", async () => {
+  const { runner, calls, store, events } = setup(async function* () { yield result(0.01); });
+  const settled = new Promise<void>((resolve) => events.on("ticket", (t: Ticket) => t.id === "t-1" && t.status !== "running" && t.status !== "queued" && resolve()));
+  runner.enqueue("t-1", "p", { model: { tier: "strong", effort: "low", model: "opus-x" } });
+  await settled;
+  assert.equal(calls[0].model, "opus-x");
+  assert.equal(calls[0].effort, "low");
+  const item = store.listItems("t-1").find((i) => i.kind === "result")!;
+  assert.equal(item.meta.tier, "strong");
+  assert.equal(item.meta.model, "opus-x");
+});
+
 // The cost cap and the build budget.
 const statusOf = (s: { store: ReturnType<typeof openStore> }, status: string, id = "t-1") => until(() => s.store.getTicket(id)!.status === status, `${id} ${status}`);
 const overBudget = () =>
