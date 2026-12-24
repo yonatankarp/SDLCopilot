@@ -1,4 +1,4 @@
-import { api, el, report, stylesheet } from "../core/dom.js";
+import { api, duration, el, report, stylesheet } from "../core/dom.js";
 import { registerItem } from "../core/conversation.js";
 import { activityNow, askCancel, registerNow } from "../core/drawer.js";
 import { state } from "../core/state.js";
@@ -14,7 +14,7 @@ registerItem("check", (it) => {
     "div",
     { className: `item check ${passed ? "pass" : "fail"}` },
     el("strong", {}, verdict),
-    ` · ${(durationMs / 1000).toFixed(1)}s${after}\n`,
+    ` · ${duration(durationMs)}${after}\n`,
     el("code", {}, command),
     el("details", { open: !passed }, el("summary", {}, "output"), el("pre", {}, it.text || "(no output)")),
   );

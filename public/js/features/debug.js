@@ -1,4 +1,4 @@
-import { $, el, money, stylesheet } from "../core/dom.js";
+import { $, duration as secs, el, money, stylesheet } from "../core/dom.js";
 import { detailPlaceholder, registerItem } from "../core/conversation.js";
 import { registerTab } from "../core/drawer.js";
 import { state } from "../core/state.js";
@@ -18,7 +18,6 @@ $("drawer").addEventListener("ticket", ({ detail: t }) => {
   if (timeline && timeline.at(-1)?.status !== t.status) timeline.push({ status: t.status, ts: Date.now() });
 });
 
-const secs = (ms) => (ms == null ? "" : ms < 1000 ? `${Math.round(ms)}ms` : ms < 60_000 ? `${(ms / 1000).toFixed(1)}s` : ms < 3_600_000 ? `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s` : `${Math.floor(ms / 3_600_000)}h ${Math.round((ms % 3_600_000) / 60_000)}m`);
 const kilo = (n) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n ?? 0));
 const chars = (n) => `${kilo(n)} chars`;
 const clock = (ts) => new Date(ts).toLocaleTimeString();

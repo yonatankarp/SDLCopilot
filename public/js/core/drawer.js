@@ -2,7 +2,7 @@ import { $, api, ask, duration, el, money, report } from "./dom.js";
 import { placeEarlier, renderConversation, resetPages } from "./conversation.js";
 import { keepOne } from "./keep.js";
 import { onRedraw, redraw, repoName, setDetail, setTicket, state, status } from "./state.js";
-import { ago, stepper, toneIcon } from "./ui.js";
+import { ago, roveTabs, stepper, toneIcon } from "./ui.js";
 
 // The ticket drawer. Features plug in through small registries instead of editing this file: tabs next to the
 // conversation (registerTab), parts of the head (registerHead), a Now screen per status (registerNow); item cards
@@ -15,6 +15,8 @@ const nows = new Map(); // status → { render(ticket) → { turn, say, next, bo
 let tab = "now";
 let lastStatus = null;
 let kept = null; // the screen waiting for you, kept across redraws (keep.js)
+let opener = null; // what had the focus when the drawer opened: it gets it back on close
+const syncTabs = roveTabs($("tabs"));
 function forgetDrafts() {
   kept = null;
   $("drawer-head").querySelector(".ask")?.remove(); // a Cancel asked on another ticket
@@ -39,6 +41,7 @@ export function registerTab(id, label, render) {
   $("now").after(el("div", { id, role: "tabpanel", hidden: true }));
   $(id).setAttribute("aria-labelledby", `tab-${id}`);
   $(`tab-${id}`).setAttribute("aria-controls", id);
+  syncTabs();
 }
 
 function show(id) {
@@ -47,6 +50,7 @@ function show(id) {
     $(`tab-${t.id}`).ariaSelected = String(t.id === id);
     $(t.id).hidden = t.id !== id;
   }
+  syncTabs();
   if (id === "now") {
     $("tab-now").classList.remove("unseen");
     $("tab-now").removeAttribute("aria-label");
@@ -60,13 +64,16 @@ $("tab-now").onclick = () => show("now");
 export async function select(id, { decision = false } = {}) {
   if (id !== state.selectedId) forgetDrafts();
   const reopen = id === state.selectedId && state.detail?.ticket?.id === id; // a reload of the open ticket: keep what shows
+  if (!reopen && !$("drawer").contains(document.activeElement)) opener = document.activeElement;
   state.selectedId = id;
   state.live = null;
   // Open at once from the board's copy; the conversation fills in when the detail arrives.
   state.detailError = null; // set when the detail doesn't load: the conversation says so instead of loading forever
-  if (!reopen && state.tickets.has(id)) {
+  const early = !reopen && state.tickets.has(id);
+  if (early) {
     setDetail(null);
     open(id);
+    if (!decision && !$("drawer").contains(document.activeElement)) $("d-title").focus({ preventScroll: true });
   }
   let data;
   try {
@@ -79,14 +86,16 @@ export async function select(id, { decision = false } = {}) {
   if (state.selectedId !== id) return; // another ticket was opened meanwhile
   setTicket(data.ticket);
   setDetail(data);
-  open(id);
+  if (!early) open(id); // opened already from the board's copy: a tab you picked meanwhile stays
   // After the redraw these changes asked for (it is the frame's first callback).
   requestAnimationFrame(() => {
     toEnd();
     // Opened from the home screen's action button: put the cursor on the decision: the screen's main button, else the
     // reply box (a failure is answered there), else the first control.
     const reply = $("followup").hidden ? null : $("followup").prompt;
-    if (decision) ($("now-bar").querySelector("textarea, button.primary") ?? reply ?? $("now-bar").querySelector("button, input") ?? $("now-body").querySelector("input, button, textarea"))?.focus({ preventScroll: true });
+    // Otherwise the focus goes into the drawer, on its title, so the keyboard and a screen reader start there.
+    if (!decision) return void (reopen || $("drawer").contains(document.activeElement) || $("d-title").focus({ preventScroll: true }));
+    ($("now-bar").querySelector("textarea, button.primary") ?? reply ?? $("now-bar").querySelector("button, input") ?? $("now-body").querySelector("input, button, textarea"))?.focus({ preventScroll: true });
   });
 }
 
@@ -193,10 +202,16 @@ function renderNow() {
   }
   // Whose turn, as a banner in its tone: red only for a failure, the accent for your turn otherwise, grey for the lab's.
   const tone = now.turn === "lab" ? (status(t).tone === "active" ? "active" : "neutral") : status(t).tone === "danger" ? "danger" : "active";
-  $("d-turn").className = `turn-banner tone-${tone}`;
-  $("d-turn").replaceChildren(toneIcon(now.turn === "you" && tone === "active" ? "attention" : tone),
+  // The banner is a status region: drawn again only when it reads differently, so a screen reader hears each change once.
+  const turn = [toneIcon(now.turn === "you" && tone === "active" ? "attention" : tone),
     el("div", {}, el("strong", { className: `turn ${now.turn}` }, `${now.turn === "you" ? "Your turn" : "Nothing for you"}: ${now.say}`), ...(now.next ? [el("span", { className: "turn-next" }, now.next)] : [])),
-    ...(now.banner ?? []));
+    ...(now.banner ?? [])];
+  const turnKey = [tone, ...turn.map((n) => n.outerHTML)].join("");
+  if ($("d-turn").dataset.key !== turnKey || !$("d-turn").childElementCount) {
+    $("d-turn").className = `turn-banner tone-${tone}`;
+    $("d-turn").replaceChildren(...turn);
+    $("d-turn").dataset.key = turnKey;
+  }
   $("d-title").textContent = t.title;
   const parts = [el("span", { className: "repo-tag", title: t.repo }, repoName(t.repo)), ...heads.flatMap((h) => h(t))];
   $("d-sub").replaceChildren(...parts.flatMap((p, i) => (i ? [" · ", p] : [p])));
@@ -218,7 +233,10 @@ function renderNow() {
         dir = active.selectionDirection;
       } catch {}
     }
-    $("now-body").replaceChildren(...shown.body);
+    // The running line is a live region: the same node takes the new text, so only that is read out.
+    const old = $("now-body").querySelector(".activity");
+    const body = old ? shown.body.map((n) => (n.matches?.(".activity") ? keepActivity(old, n) : (n.querySelector?.(".activity")?.replaceWith(keepActivity(old, n.querySelector(".activity"))), n))) : shown.body;
+    $("now-body").replaceChildren(...body);
     $("now-bar").replaceChildren(...(shown.bar ? [shown.bar] : []));
     $("now-bar").hidden = !shown.bar;
     if (active && active.isConnected && document.activeElement !== active) {
@@ -230,6 +248,13 @@ function renderNow() {
   placeEarlier();
   // Something new waits for you (a question came in while open): bring it into view.
   if (arrived && nowItem && tab === "now") requestAnimationFrame(toEnd);
+}
+
+/** `old`, with `fresh`'s text when it changed: one live region across redraws. */
+function keepActivity(old, fresh) {
+  if (old.className !== fresh.className) return fresh;
+  if (old.textContent !== fresh.textContent) old.textContent = fresh.textContent;
+  return old;
 }
 
 /** The reply box shows only where a reply is possible, under the open panel. */
@@ -273,9 +298,22 @@ $("d-cancel").onclick = () => {
 };
 // Running and waiting times move on while the drawer is open.
 setInterval(() => $("drawer").hidden || redraw("ticket"), 30_000);
-$("d-close").onclick = () => {
+function close() {
+  const id = state.selectedId;
   forgetDrafts();
   state.selectedId = null;
   $("drawer").hidden = true;
+  // The focus goes back where it was when the drawer opened, else to the ticket's row on the board.
+  const back = opener?.isConnected && !$("drawer").contains(opener) ? opener : document.querySelector(`[data-ticket="${CSS.escape(id ?? "")}"] .row-title`);
+  opener = null;
+  back?.focus({ preventScroll: true });
   redraw("board");
-};
+}
+$("d-close").onclick = close;
+// Escape closes the menu when it is open, else the drawer. A dialog or a question asked in the page takes its own Escape.
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || $("drawer").hidden || document.querySelector("dialog[open]")) return;
+  e.preventDefault();
+  if ($("d-menu").open) return void (($("d-menu").open = false), $("d-menu").querySelector("summary").focus());
+  close();
+});

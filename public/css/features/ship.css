@@ -2,7 +2,8 @@
 
 #diff-dialog { width: min(900px, 90vw); max-height: 85vh; }
 #diff-dialog pre { max-height: 70vh; overflow: auto; font-size: var(--text-sm); margin: 0 0 var(--space-3); padding: var(--space-3); border-radius: var(--r-sm); background: var(--fill); }
-#diff-dialog .add, .changes .add { color: var(--tone-success); } #diff-dialog .del, .changes .del { color: var(--tone-danger); } #diff-dialog .hunk { color: var(--label-2); }
+/* The tone alone, and label-2, on the code background are under 4.5:1: mixed toward the label they pass. */
+#diff-dialog .add, .changes .add { color: color-mix(in srgb, var(--tone-success) 75%, var(--label)); } #diff-dialog .del, .changes .del { color: color-mix(in srgb, var(--tone-danger) 75%, var(--label)); } #diff-dialog .hunk { color: var(--label); }
 ul.changes-list { list-style: none; padding: 0; margin: 0 0 var(--space-2); font-size: var(--text-sm); }
 dl.pr-rows { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-2) var(--space-4); margin: 0 0 var(--space-3); }
 dl.pr-rows dt { color: var(--label-2); } dl.pr-rows dd { margin: 0; }

@@ -74,7 +74,7 @@ button {
   background: var(--fill); color: var(--label); font-weight: 500; cursor: pointer;
 }
 button:hover:not(:disabled) { background: var(--fill-strong); }
-button.primary { background: var(--accent); color: #fff; }
+button.primary { background: var(--accent); color: var(--on-accent); }
 button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--accent) 88%, #000); }
 button.danger { background: transparent; color: var(--tone-danger); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone-danger) 45%, transparent); }
 button.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--tone-danger) 10%, transparent); }
@@ -119,7 +119,7 @@ input:focus, textarea:focus, select:focus { outline: none; border-color: var(--a
 
 /* Segmented control (HIG): one choice of a few, e.g. Conversation | Debug, the kind of ticket. */
 .segmented { display: inline-flex; padding: 2px; gap: 2px; background: var(--fill); border-radius: 8px; }
-.segmented button { background: transparent; min-height: 24px; padding: 3px 14px; border-radius: 6px; color: var(--label); font-weight: 500; }
+.segmented button { background: transparent; min-height: 24px; padding: 3px 14px; border-radius: var(--r-sm); color: var(--label); font-weight: 500; }
 .segmented button:hover:not(:disabled) { background: transparent; }
 .segmented button:is([aria-selected="true"], [aria-pressed="true"]) { background: var(--surface); box-shadow: 0 1px 3px rgb(0 0 0 / .12), 0 0 0 .5px rgb(0 0 0 / .04); }
 

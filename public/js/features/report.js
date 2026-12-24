@@ -54,7 +54,7 @@ function render(data) {
       el("td", { title: r.repo }, repoName(r.repo)), td(r.statusLabel), td(day(r.createdAt)), td(stack(rowSplit(r), duration, undefined, "mini")),
       td(duration(r.agent)), td(duration(r.lab)), td(duration(r.you)), td(duration(r.ci)), td(duration(r.queued)), td(String(r.asks)), td(String(r.runs)), td(money(r.cost)));
     tr.onclick = () => select(r.id);
-    tr.onkeydown = (e) => e.key === "Enter" && select(r.id);
+    tr.onkeydown = (e) => void (e.key === "Enter" && select(r.id)); // void: a false return would cancel every other key
     return tr;
   });
   const t = s.totals;

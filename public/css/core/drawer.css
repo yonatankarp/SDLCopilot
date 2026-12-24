@@ -91,3 +91,12 @@ form#followup:not([hidden]) + #now-bar { position: static; padding-top: 0; borde
 /* A stopped ticket: what happened, in its own block. */
 .stopped-why h3 { margin: 0 0 var(--space-1); font-size: var(--text-md); }
 .stopped-why p { margin: 0; white-space: pre-wrap; }
+
+/* A narrow window: the drawer covers the board beside the nav rail instead of squeezing it, and its rows wrap. */
+@media (max-width: 760px) {
+  aside { position: fixed; inset: 0 0 0 52px; width: auto; z-index: 5; border-left: 0; }
+  #drawer-head { padding: var(--space-3) var(--space-4); }
+  .head-row { flex-wrap: wrap; gap: var(--space-2); }
+  #d-steps { flex-basis: 100%; }
+  #chat, #now-bar { padding-inline: var(--space-4); }
+}

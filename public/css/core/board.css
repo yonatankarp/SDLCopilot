@@ -30,7 +30,7 @@ body:has(#drawer:not([hidden])) :is(#nav h1, .nav-label) { display: none; }
 body:has(#drawer:not([hidden])) .nav-count { position: absolute; top: 0; right: -2px; min-width: 16px; padding: 0 4px; font-size: 10px; }
 /* The report has its own repo picker. */
 body[data-screen="report"] #repo-filter { display: none; }
-#repo-filter .filter-count { margin-left: 6px; padding: 0 6px; border-radius: var(--r-pill); background: var(--fill); color: var(--label-2); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+#repo-filter .filter-count { margin-left: 6px; padding: 0 6px; border-radius: var(--r-pill); background: var(--fill); color: var(--label); /* label-2 on the fill is under 4.5:1 */ font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 header > * { flex-shrink: 0; white-space: nowrap; }
 
 /* The home screen: one column of sections, scrolling under the toolbar. */
