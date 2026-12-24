@@ -1,9 +1,8 @@
 import { type Settings, whole } from "../../core/settings.ts";
 import type { FeatureFactory, StepContext } from "../../core/feature.ts";
-import { reviewStep } from "../../core/review-step.ts";
+import { renderRounds, reviewStep } from "../../core/review-step.ts";
 import { status } from "../../core/statuses.ts";
 import type { Item, Ticket } from "../../core/store.ts";
-import { when } from "../../core/markdown.ts";
 import { type Finding, renderReview, REVIEW_SCHEMA, type ReviewOutput, reviewFixPrompt, reviewPrompt, judge, type Previous, stuck } from "./prompts.ts";
 
 /** The reviewer reads code and nothing else: no Bash, no questions (it reports, the build fixes). */
@@ -158,15 +157,6 @@ declare module "../../core/feature.ts" {
 }
 
 /** review.md: every review round, newest last, each with its findings as the reviewer wrote them. */
-export function renderReviews(t: Ticket, items: Item[]): string | null {
-  const reviews = items.filter((i) => i.kind === "review");
-  if (!reviews.length) return null;
-  const out = [`# Review: ${t.title}`, "", "| | |", "|---|---|", `| Ticket | \`${t.id}\` |`, `| Rounds | ${reviews.length} |`];
-  for (const r of reviews) {
-    const verdict = Number(r.meta.blocking) ? `${r.meta.blocking} blocking, sent back to the build` : "passed";
-    out.push("", `## Round ${r.meta.round}: ${verdict}`, "", `${when(r.ts)} · ${r.meta.tier} (${r.meta.effort}), ${r.meta.model}`, "", r.text);
-    if (typeof r.meta.visual === "string" && r.meta.visual) out.push("", "### Screens captured", "", r.meta.visual);
-  }
-  return out.join("\n") + "\n";
-}
+export const renderReviews = (t: Ticket, items: Item[]): string | null =>
+  renderRounds(t, items, "review", "Review", (r) => (typeof r.meta.visual === "string" && r.meta.visual ? ["", "### Screens captured", "", r.meta.visual] : []));
 

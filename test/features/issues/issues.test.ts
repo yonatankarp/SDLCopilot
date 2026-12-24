@@ -1,8 +1,6 @@
 import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import fs from "node:fs";
-import path from "node:path";
 import type { Gh } from "../../../src/core/git.ts";
 import { openStore, type Store } from "../../../src/core/store.ts";
 import { shipping } from "../../../src/features/ship/index.ts";

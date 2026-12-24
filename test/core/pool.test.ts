@@ -52,7 +52,7 @@ test("runs up to maxParallel tickets at once; finishing one starts the next", as
 });
 
 test("a run waiting for your answer frees its slot", async () => {
-  const { lab, started, asks, statusIs, tick, store } = pool(1, 0);
+  const { lab, started, asks, statusIs, store } = pool(1, 0);
   for (const id of ["t-ask", "t-2"]) {
     createTicket(store, { id, title: id, branch: `agent/${id}`, worktree: `/tmp/wt/${id}` });
     lab.enqueue(id, "p");

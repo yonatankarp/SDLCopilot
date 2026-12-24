@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import path from "node:path";
 import { Readable } from "node:stream";
 import type { Gh } from "../../../src/core/git.ts";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
