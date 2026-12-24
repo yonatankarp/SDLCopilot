@@ -10,7 +10,7 @@ import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import type { QueryFn } from "../../../src/core/runner.ts";
 import { retro, validate } from "../../../src/features/retro/index.ts";
 import { readInstructions } from "../../../src/features/retro/instructions.ts";
-import { frictionOf, redact } from "../../../src/features/retro/record.ts";
+import { frictionOf, redact } from "../../../src/core/friction.ts";
 import { shipping } from "../../../src/features/ship/index.ts";
 import { openTicket } from "../../../src/features/tickets/index.ts";
 import { baseRef } from "../../../src/features/tickets/repos.ts";

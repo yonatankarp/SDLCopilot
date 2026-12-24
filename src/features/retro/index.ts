@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { FeatureFactory } from "../../core/feature.ts";
+import { frictionOf, redact, type Signal } from "../../core/friction.ts";
 import { found, HttpError, readJson, reply, text } from "../../core/http.ts";
 import { labGit } from "../../core/git.ts";
 import type { QueryFn } from "../../core/runner.ts";
@@ -9,7 +10,7 @@ import { status } from "../../core/statuses.ts";
 import type { Ticket } from "../../core/store.ts";
 import { allowedTarget, type Instructions } from "./instructions.ts";
 import { type Change, MAX_CHANGES, MAX_CHARS, MAX_LINES, RETRO_SCHEMA, retroPrompt, type RetroOutput, renderProposal } from "./prompts.ts";
-import { frictionOf, redact, renderRecord, type Signal } from "./record.ts";
+import { renderRecord } from "./record.ts";
 
 export interface RetroSettings {
   /** RETRO=off turns it off for every repo. */

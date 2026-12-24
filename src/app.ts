@@ -32,6 +32,7 @@ import { report } from "./features/report/index.ts";
 import { claudeCode } from "./features/sessions/index.ts";
 import { readInstructions } from "./features/retro/instructions.ts";
 import { RETRO_SETTINGS, retro } from "./features/retro/index.ts";
+import { MEMORY_SETTINGS, memory } from "./features/memory/index.ts";
 import { review, REVIEW_SETTINGS } from "./features/review/index.ts";
 import { createCaptureRunner } from "./features/visual/capture.ts";
 import { visual } from "./features/visual/index.ts";
@@ -81,7 +82,7 @@ export interface AppDeps {
  * Every setting the server has, declared by the core and the features that read them (the Settings screen lists
  * them in this order; the page groups them). DATA_DIR is not here: it says where saved settings are.
  */
-export const SETTINGS = settingsFrom(REPO_SETTINGS, CORE_SETTINGS, CHECK_SETTINGS, REVIEW_SETTINGS, SECURITY_SETTINGS, SHIP_SETTINGS, ISSUE_SETTINGS, RETRO_SETTINGS, MODEL_SETTINGS);
+export const SETTINGS = settingsFrom(REPO_SETTINGS, CORE_SETTINGS, CHECK_SETTINGS, REVIEW_SETTINGS, SECURITY_SETTINGS, SHIP_SETTINGS, ISSUE_SETTINGS, RETRO_SETTINGS, MEMORY_SETTINGS, MODEL_SETTINGS);
 
 /** Every setting's value, checked: throws the first problem, naming the setting. Used at start and before a save. */
 export function checkSettings(env: NodeJS.ProcessEnv, phases: { name: string; model: { tier: string; effort: string } }[]): void {
@@ -217,6 +218,8 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
       shipping({ gh, diff: changeOf, get pollMin() { return Number(setting("PR_POLL_MIN")); }, get maxPrRuns() { return Number(setting("MAX_PR_RUNS")); }, get ciWatchMin() { return Number(setting("MAIN_CI_WATCH_MIN")); }, get riskyPaths() { return parseRiskyPaths(env.RISKY_PATHS); }, get mergeMethod() { return setting("MERGE_METHOD") as MergeMethod; }, open: (x) => open(x) }),
       // After a merge: propose changes to the repo's own instructions from the ticket's record (you approve them).
       retro({ get enabled() { return setting("RETRO") === "on"; }, query, open: (x) => open(x), readInstructions, baseRef: (repo) => baseRef(repo, repos) }),
+      // What merged tickets learned (findings, friction), shown to later spec, plan and build sessions on the same files.
+      memory({ get enabled() { return setting("MEMORY") === "on"; }, changedFiles: async (t) => changedFiles(t.repo, t.worktree, await baseOf(t), [ARTIFACTS_ROOT]) }),
       // The intent forms, for other features (issues fills one in from an issue form).
       ticketForms(repos),
       // Tickets from GitHub issues you pick; only for the repos the lab offers.
