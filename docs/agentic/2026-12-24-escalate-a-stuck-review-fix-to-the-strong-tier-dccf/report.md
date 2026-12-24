@@ -1,30 +1,30 @@
 # Report: Escalate a stuck review fix to the strong tier before stopping
 
-As of 2026-12-24 11:05:47 UTC (in progress)
+As of 2026-12-24 11:05:55 UTC (in progress)
 
 ## Time in each status
 
 | Status | Time | Entries |
 |---|---|---|
-| Queued | 5.3s | 7 |
-| Running | 6m 18s | 6 |
+| Queued | 5.4s | 7 |
+| Running | 6m 25s | 7 |
 | Answer needed | 1m 34s | 1 |
 | Split the ticket? | 49.8s | 1 |
 | Approve spec | 35.8s | 1 |
 | Checking the plan | 2m 47s | 1 |
 | Approve plan | 14m 7s | 1 |
-| Running checks | 4.9s | 3 |
+| Running checks | 5.7s | 4 |
 
 ## Where the time went
 
 |  | Time | Share |
 |---|---|---|
-| Agent working | 9m 5s | 34% |
-| SDLCopilot working | 4.9s | 0% |
+| Agent working | 9m 12s | 35% |
+| SDLCopilot working | 5.7s | 0% |
 | Waiting for you | 17m 6s | 65% |
 | Waiting for CI | 0s | 0% |
-| Queued | 5.3s | 0% |
-| Total | 26m 21s | 100% |
+| Queued | 5.4s | 0% |
+| Total | 26m 29s | 100% |
 
 ## Asks
 
@@ -52,6 +52,6 @@ Needed you 6 times: 3 tool asks, 3 gates.
 | spec | 1 | 0 | strong (high), opus | $0.36 |
 | plan | 1 | 0 | strong (high), opus | $1.13 |
 | plancheck | 1 | 0 | strong (high), opus | $1.01 |
-| build | 3 | 0 | balanced (medium), sonnet | $0.39 |
+| build | 4 | 0 | balanced (medium), sonnet | $0.47 |
 
-Total: 6 runs, $2.90
+Total: 7 runs, $2.98

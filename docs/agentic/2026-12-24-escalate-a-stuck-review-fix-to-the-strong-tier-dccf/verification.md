@@ -5,6 +5,7 @@
 | 1 | 2026-12-24 11:04:52 UTC | item 1 | build | passed | 0 | 2.1s |
 | 2 | 2026-12-24 11:05:36 UTC | item 2 | build | failed | 1 | 1.1s |
 | 3 | 2026-12-24 11:05:47 UTC | item 2 | after fix 1 | passed | 0 | 1.0s |
+| 4 | 2026-12-24 11:05:55 UTC | item 3 | build | passed | 0 | 0.6s |
 
 ## Run 1
 
@@ -128,6 +129,38 @@ End of the output:
 ℹ skipped 0
 ℹ todo 0
 ℹ duration_ms 347.708958
+```
+
+## Run 4
+
+Command: `node --import ./test/tmp.ts --test test/docs/docs.test.ts`
+
+End of the output:
+
+```
+✔ relative links in Markdown point at existing files (37.462416ms)
+✔ the old name appears only in the design notes, the upgrade note, eval results and audit trails (107.072625ms)
+✔ LICENSE is MIT and package metadata declares it (0.414541ms)
+✔ README: sections in order, badges, screenshots, no developer content (0.851292ms)
+✔ testing doc: four layers in order, what each catches and misses, #51 and links (0.214459ms)
+✔ eval guide: task layout, adding a task, results and cost (0.190208ms)
+✔ architecture doc: pipeline diagram and one paragraph per problem, each linked to a design note (0.477458ms)
+✔ the user guide covers every topic (20.635041ms)
+✔ the configuration guide has a table row for every setting the code reads (230.707583ms)
+✔ the budget defaults in the configuration guide and the Settings screen are the code's (0.459958ms)
+✔ visual-check guide covers R25 (0.155917ms)
+✔ the upgrade note covers the rename (0.071709ms)
+✔ developer doc has layout, commands and screenshots (0.083292ms)
+✔ demo segments: idle sped up to fit, too much normal time is an error (0.969416ms)
+✔ the configuration guide states the priority order, the flag syntax and the restart-only settings (0.105ms)
+ℹ tests 15
+ℹ suites 0
+ℹ pass 15
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 494.052583
 ```
 
 ## CI only
