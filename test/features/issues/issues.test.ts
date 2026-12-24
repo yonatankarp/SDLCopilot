@@ -225,6 +225,7 @@ function readyLab(o: { maxParallel?: number; enabled?: boolean; pollMin?: number
   const store = o.store ?? openStore(":memory:");
   const backlog: Record<string, any[] | Error> = { "octo/demo": [], "octo/other": [] };
   const states: Record<string, string> = {};
+  const reasons: Record<string, string> = {};
   const calls: string[][] = [];
   const failEdit = { on: false };
   const failStart = { on: false };
@@ -238,6 +239,7 @@ function readyLab(o: { maxParallel?: number; enabled?: boolean; pollMin?: number
       return JSON.stringify({ data: { repository: { issues: { nodes: b } } } });
     }
     if (args[0] === "issue" && args[1] === "view") {
+      if (args.includes("state,stateReason")) return JSON.stringify({ state: states[`${args[4]}#${args[2]}`] ?? "OPEN", stateReason: reasons[`${args[4]}#${args[2]}`] ?? null });
       if (args.includes("state")) return JSON.stringify({ state: states[`${args[4]}#${args[2]}`] ?? "OPEN" });
       return JSON.stringify({ number: Number(args[2]), title: `Issue ${args[2]}`, url: `https://github.com/${args[4]}/issues/${args[2]}`, body: `Body ${args[2]}`, author: { login: "ana" }, labels: [], comments: [] });
     }
@@ -260,7 +262,7 @@ function readyLab(o: { maxParallel?: number; enabled?: boolean; pollMin?: number
   const poll = async () => { const r = await api.pollReady(); await flush(); return r; };
   const graphql = (name?: string) => calls.filter((c) => c[0] === "api" && (!name || c.includes(`name=${name.split("/")[1]}`))).length;
   const row = (id: string) => store.db.prepare("SELECT * FROM ticket_issues WHERE ticket_id = ?").get(id) as any;
-  return { store, lab, api, backlog, states, calls, failEdit, failStart, bodies, start, poll, graphql, row, autoStart };
+  return { store, lab, api, backlog, states, reasons, calls, failEdit, failStart, bodies, start, poll, graphql, row, autoStart };
 }
 const startedIssues = (r: ReturnType<typeof readyLab>) => r.bodies.map((b) => `${String(b.repo) === DIRS["octo/demo"] ? "demo" : "other"}#${b.issue}`);
 const hand = (store: Store, id: string, status: string, repo: string, n: number, auto: number) => {
@@ -295,6 +297,44 @@ test("auto-start off: no issues are read on a timer", async () => {
     assert.equal(r.graphql(), 0);
     assert.equal(r.store.listTickets().length, 0);
     assert.equal(r.start.mock.callCount(), 0);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test("a waiting ticket whose issue was closed as completed ends Done on GitHub, with auto-start off too", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const settle = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
+  try {
+    const r = readyLab({ enabled: false });
+    const cases: [string, string, number, string, string | null, string][] = [
+      ["failed", "failed", 1, "CLOSED", "COMPLETED", "issue_closed"],
+      ["plan", "plan_review", 2, "CLOSED", "COMPLETED", "issue_closed"],
+      ["open", "failed", 3, "OPEN", null, "failed"],
+      ["not-planned", "interrupted", 4, "CLOSED", "NOT_PLANNED", "interrupted"],
+      ["running", "running", 5, "CLOSED", "COMPLETED", "running"],
+    ];
+    for (const [id, status, n, state, reason] of cases) {
+      hand(r.store, id, status, DIRS["octo/demo"], n, 0);
+      r.states[`octo/demo#${n}`] = state;
+      if (reason) r.reasons[`octo/demo#${n}`] = reason;
+    }
+    r.lab.start(); // the look at start, though auto-start is off
+    await settle();
+    for (const [id, , , , , end] of cases) assert.equal(r.store.getTicket(id)!.status, end, id);
+    assert.equal(r.lab.statuses.issue_closed.column, "Done");
+    assert.equal(r.lab.statuses.issue_closed.label, "Done on GitHub");
+    assert.match(r.store.listItems("failed").at(-1)!.text, /octo\/demo#1 was closed as completed/);
+    assert.equal(r.start.mock.callCount(), 0, "auto-start stays off");
+
+    // Retried while gh answers: the run goes on.
+    hand(r.store, "retried", "failed", DIRS["octo/demo"], 6, 0);
+    r.states["octo/demo#6"] = "CLOSED";
+    r.reasons["octo/demo#6"] = "COMPLETED";
+    const look = r.api.closeFinished();
+    r.store.updateTicket("retried", { status: "running" });
+    assert.deepEqual(await look, []);
+    assert.equal(r.store.getTicket("retried")!.status, "running");
   } finally {
     mock.timers.reset();
   }
