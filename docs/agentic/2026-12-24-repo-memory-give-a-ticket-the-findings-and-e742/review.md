@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-my1fnuc8-e742` |
-| Rounds | 3 |
+| Rounds | 4 |
 
 ## Round 1: 2 blocking, sent back to the build
 
@@ -165,6 +165,58 @@ Nothing changed since the last round. The AC4 test and the AC2 D case are word f
 - **AC4 test has no keyword-only matches, so path-over-keyword ranking is untested** (`test/features/memory/memory.test.ts`): The plan says the AC4 test uses "Six findings on `src/a.ts` and two follow-ups that match by keywords only". The test calls `s.merged("t-a", REPO, "Upload", ["src/a.ts"], …)`, so the snapshot stores `files: ["src/a.ts"]` on every item from t-a, the two follow-ups included. t-b's prompt also names `src/a.ts`. That makes all 8 items path matches: the follow-ups match through the changed files. The test passes only because the reviews' own-file match outranks them (rule R8.2). Rule R8.1 (path matches before keyword-only matches) is not checked here or in the `rank` unit test, which passes an empty keyword set. The test also only checks `from ticket t-a`, not that each line names its source reference ("review round 1 finding N"), which AC4 requires. Fix: keep the six reviews on a ticket whose changed files are `src/a.ts`, and put the two keyword-only follow-ups on a different merged ticket with unrelated changed files (for example `["src/z.ts"]`). Then assert there are exactly 5 "Review finding" lines and that each contains `(review round 1 finding `.
 - **memory.test AC4 is changed**: "AC4: eight matches…": the two follow-ups match by path (t-a's changed files are ["src/a.ts"]), not by keywords only, so path-before-keyword ranking is not tested; the source reference is not asserted.
 - **AC4 is changed**: The code (rank in match.ts) sorts path matches first and caps at MAX_RECALL=5. But the AC4 test has no keyword-only items, since t-a's changed files make the follow-ups path matches, and it does not assert each item's source reference (F1)
+
+### Suggestions
+
+- **AC2's D case relies only on the plan naming src/b.ts** (`test/features/memory/memory.test.ts`): `run("t-d", …, "Change src/b.ts")` never sets `changed["t-d"]`, so D's branch changes nothing. Setting `changed["t-d"] = ["src/b.ts"]` before the run would test "touches only src/b.ts" through both sources of a ticket's files. The deletion of t-a's rows and the re-merge as t-a2 also look unnecessary.
+
+## Round 1: passed
+
+2026-12-24 11:59:44 UTC · strong (high), opus
+
+The follow-up fixes the AC4 test. The six path-matching review findings stay on t-a (changed files src/a.ts). The two follow-ups move to t-k (changed files src/z.ts), so they match t-b only by keywords (flaky, uploader, retry). The test now asserts 5 t-a review lines, each with its "(review round 1 finding N)" reference, and that t-k does not appear. Every AC and planned test is met. Only the AC2 suggestion (F2) is still open.
+
+### Acceptance criteria
+
+- ✓ **AC1**: memory.test "AC1": a full build run's systemPrompt has the finding text, t-a and "review round 1", and loaded.added includes memory
+- ✓ **AC2**: memory.test "AC2": C in /other and D (plan names src/b.ts, at most 1 shared keyword) get no section and no memory in added
+- ✓ **AC3**: memory.test "AC3": Security finding/security round 1 finding 1, CI fix/CI failure on abc, Failed check/check (fix round 1)
+- ✓ **AC4**: match.ts rank sorts path matches first and caps at MAX_RECALL=5. memory.test "AC4" now has 6 path matches on t-a and 2 keyword-only follow-ups on t-k (src/z.ts). It asserts 5 lines, each "Review finding from ticket t-a … (review round 1 finding N)", no t-k, and at most 5 in the fix session
+- ✓ **AC5**: index.ts record checks step finished + workDone and retroSource. memory.test "AC5" covers cancelled, pr_closed, issue_closed, failed and the proposal ticket: 0 rows and an empty recall
+- ✓ **AC6**: MEMORY_PHASES spec/plan/build. memory.test "AC6" covers spec, plan, spec resume, build fix, fix CI and address comments; review and security give ""
+- ✓ **AC7**: memory.test "AC7": E matches on flaky + uploader; F (only flaky) gets ""
+- ✓ **AC8**: record.ts dedupes by key at the first round; memory_recorded makes the merge idempotent. memory.test "AC8"
+- ✓ **AC9**: enabled getter in app.ts; MEMORY_SETTINGS check; memory.test "AC9" and the app.test MEMORY maybe case
+- ✓ **AC10**: record.ts clip(redact()). memory.test "AC10" checks [redacted], no ghp_, ≤1000 characters and the ending …
+- ✓ **AC11**: session catch returns undefined; record catch adds an error item with meta.memory and never calls setStatus. memory.test "AC11"
+- ✓ **AC12**: docs/guide/memory.md, README link, configuration.md MEMORY row, instruction-proposals.md link; docs.test memory guide test
+
+### Planned tests
+
+- ✓ **memory.test AC1**: test/features/memory/memory.test.ts "AC1: …"
+- ✓ **memory.test AC2**: "AC2: another repo or unrelated files…"
+- ✓ **memory.test AC3**: "AC3: a security finding, a CI fix run and a failed check…"
+- ✓ **memory.test AC4**: "AC4: eight matches…" now puts the two keyword-only follow-ups on t-k (changed files src/z.ts). It asserts t-k rows are stored, 5 lines that are all t-a review findings, each with "(review round 1 finding N)", no t-k in the output, and at most 5 in the fix session
+- ✓ **memory.test AC5**: "AC5: cancelled, PR closed, Done on GitHub, failed and proposal tickets store nothing"
+- ✓ **memory.test AC6**: "AC6: spec, plan, spec revision, review fix, CI fix and PR comment sessions…"
+- ✓ **memory.test AC7**: "AC7: keywords: flaky + uploader match, flaky alone doesn't"
+- ✓ **memory.test AC8**: "AC8: a finding carried into round 2…"
+- ✓ **memory.test AC9**: "AC9: MEMORY off applies without a restart; RETRO off still records"
+- ✓ **memory.test AC10**: "AC10: secrets are redacted and long text is cut…"
+- ✓ **memory.test AC11**: "AC11: recall that throws… recording that throws…"
+- ✓ **memory.test pathsIn, normPath and keywords**: "pathsIn, normPath and keywords" uses the Change 2 examples and checks stop words and short words
+- ✓ **memory.test rank**: "rank: own file before changed-files-only, more overlap first, then newer; same text…" expects [2,3,6,4,1]
+- ✓ **test/core/app.test.ts MEMORY maybe case**: cases list has ["MEMORY", "maybe", /MEMORY must be on or off/]
+- ✓ **test/core/config.test.ts MEMORY name**: "MEMORY" added to the names list
+- ✓ **test/features/retro/retro.test.ts import**: imports frictionOf and redact from src/core/friction.ts
+- ✓ **test/docs/docs.test.ts pages list + memory guide test**: "memory" added to the pages; new test "memory guide covers what is remembered and where it shows" with every planned string, the link and the config row
+
+### Previous round
+
+- ✓ fixed: **AC4 test has no keyword-only matches, so path-over-keyword ranking is untested**: The keyword-only follow-ups are now on t-k with changed files ["src/z.ts"], so they match only by keywords. The test asserts 5 t-a review lines, each with "(review round 1 finding N)", and that t-k is absent.
+- ● still open (suggestion): **AC2's D case relies only on the plan naming src/b.ts**
+- ✓ fixed: **memory.test AC4 is changed**: The AC4 test now has real keyword-only matches and asserts each line's source reference.
+- ✓ fixed: **AC4 is changed**: The AC4 test now covers rank's path-before-keyword ordering and the source reference.
 
 ### Suggestions
 
