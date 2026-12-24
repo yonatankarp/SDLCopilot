@@ -1,6 +1,65 @@
 # Verification: Escalate a stuck review fix to the strong tier before stopping
 
-No check ran for this ticket.
+| # | Time | Check | Round | Result | Exit | Duration |
+|---|---|---|---|---|---|---|
+| 1 | 2026-12-24 11:04:52 UTC | item 1 | build | passed | 0 | 2.1s |
+
+## Run 1
+
+Command: `npx tsc && node --import ./test/tmp.ts --test test/core/runner.test.ts`
+
+End of the output:
+
+```
+✔ Bash waits for approval, then the run completes and is stored (8.560667ms)
+✔ the run moves on at its result, without waiting for an agent that never exits, and closes it (1.965ms)
+✔ AskUserQuestion answers are keyed by the question text (2.373667ms)
+✔ cancel settles a pending request and marks the ticket cancelled (3.468583ms)
+✔ mark done closes a ticket waiting for your decision as done; a running ticket can't be marked done (23.430667ms)
+✔ a run that throws is marked failed with the error (1.755ms)
+✔ an error result followed by the SDK's throw shows one error, not two (1.783333ms)
+✔ resume passes the stored session id (1.865625ms)
+✔ restart marks unfinished tickets and open requests as interrupted (1.181875ms)
+✔ a resumed session's run cost is its own, not the session's running total (2.376459ms)
+✔ view adds the owning feature's summary (0.718083ms)
+✔ view uses coreSummary for core statuses (0.68275ms)
+✔ summary is null when the owner has none or it throws (0.857375ms)
+✔ leftForYou: a fix run's "Needs you" section with something in it (0.398209ms)
+✔ function schema resolved per run (2.898167ms)
+✔ a job's own model wins over the phase's: it runs on it and its result says so (2.1785ms)
+✔ build runs use the build budget, other phases the run budget (25.832458ms)
+✔ no cap: the full budget and no cost_cap (12.561375ms)
+✔ a run under the cap gets what's left (12.15075ms)
+✔ hitting the cut-down budget stops at the cap, not failed (13.253625ms)
+✔ the full budget running out still fails (11.649792ms)
+✔ a lab-started run over the cap is held (1.836625ms)
+✔ continueHeld runs it once with the full budget (12.685375ms)
+✔ after a restart, Continue runs the held run the cap card saved (12.700958ms)
+✔ a reply drops the held run (13.533416ms)
+✔ cancel at the cap (1.305667ms)
+✔ a ticket at the cap doesn't hold a slot (12.22825ms)
+✔ after a byYou run, a lab follow-up is held again (11.853208ms)
+✔ checks still run while the review is held (11.278958ms)
+✔ the plan's weekly window: the last run's 7-day rate_limit_event; other windows leave it (1.738166ms)
+✔ maxTurns and budgets are read per run (23.56075ms)
+✔ a phase's own turn limit caps MAX_TURNS, never raises it; each run gets another tier's model as its fallback (33.533875ms)
+✔ lowering maxParallel stops no running ticket and starts none until under the limit (46.200125ms)
+✔ models follow the env for new tickets only (35.046792ms)
+✔ a request carries the agent's words before the call as its reason, whether they reach the loop before or after it asks (14.123667ms)
+✔ proof: the agent's session doesn't inherit the server's secrets (GH_TOKEN, cloud keys) (1.611416ms)
+✔ agentEnv: secrets out, Claude Code's own sign-in and the cloud it names in (0.141833ms)
+✔ proof: a cancel that lands while the run is closing cancels it, instead of the spec going on to review (42.910416ms)
+✔ proof: a cancelled run's spend still counts toward the ticket's cost (7.722333ms)
+✔ proof: a resumed run whose result reports $0 doesn't lower the ticket's cost (2.064542ms)
+ℹ tests 40
+ℹ suites 0
+ℹ pass 40
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 1075.77875
+```
 
 ## CI only
 
