@@ -6,7 +6,7 @@ Progress: 2 of 3 done
 |---|---|---|---|---|
 | 1 | Core: Run.stop and the stopped hook | done | 36718fb | passed |
 | 2 | The loops feature and LOOP_LIMIT | done | ed23832 | passed |
-| 3 | Page: stop card, Decision needed reason, Debug stop box, setting | pending | - | - |
+| 3 | Page: stop card, Decision needed reason, Debug stop box, setting | in progress | - | - |
 
 ## Notes
 

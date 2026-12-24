@@ -1,25 +1,25 @@
 # Report: Stop a run that is going in circles: the same failing command, or the same file edited back and forth
 
-As of 2026-12-24 11:07:46 UTC (in progress)
+As of 2026-12-24 11:07:47 UTC (in progress)
 
 ## Time in each status
 
 | Status | Time | Entries |
 |---|---|---|
-| Queued | 4.7s | 5 |
+| Queued | 4.7s | 6 |
 | Running | 9m 39s | 5 |
 | Answer needed | 1m 27s | 1 |
 | Approve spec | 26.8s | 1 |
 | Checking the plan | 2m 13s | 1 |
 | Approve plan | 15m 1s | 1 |
-| Running checks | 9.1s | 2 |
+| Running checks | 9.3s | 2 |
 
 ## Where the time went
 
 |  | Time | Share |
 |---|---|---|
 | Agent working | 11m 52s | 41% |
-| SDLCopilot working | 9.1s | 1% |
+| SDLCopilot working | 9.3s | 1% |
 | Waiting for you | 16m 55s | 58% |
 | Waiting for CI | 0s | 0% |
 | Queued | 4.7s | 0% |
