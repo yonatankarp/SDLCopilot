@@ -43,6 +43,7 @@ const SECTIONS = [
     MAX_PR_RUNS: { title: "Agent runs per PR", kind: "number", unit: "runs", hint: "Runs on one open PR since your last message." },
     MAIN_CI_WATCH_MIN: { title: "Wait for CI to start after a merge", kind: "number", unit: "min", hint: "How long SDLCopilot waits for CI to start on the merge commit. Checks still running are followed for up to 24 hours, to catch a merge that breaks the base branch." },
     RETRO: { title: "Retro after a merge", kind: "toggle", on: "on", off: "off", fallback: "on", hint: "The agent looks back at the ticket and proposes instruction changes." },
+    MEMORY: { title: "Repo memory", kind: "toggle", on: "on", off: "off", fallback: "on", hint: "Remembers review findings and fixes from merged tickets, and shows matching ones to later tickets in the same repo." },
   } },
   { id: "issues", title: "Issues", blurb: "Starting GitHub issues without you.", tone: "--series-5", icon: ["M4 4.5h12v8H11l-3 3v-3H4z"], settings: {
     AUTO_START: { title: "Start ready issues", kind: "toggle", on: "on", off: "off", fallback: "off", hint: "Starts open issues labelled \u201cagent: ready\u201d by owners, members and collaborators, in the GitHub repos you can pick." },

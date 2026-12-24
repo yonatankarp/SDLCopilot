@@ -59,5 +59,5 @@ test("the server's settings: every default passes its check and is the one its m
   assert.doesNotThrow(() => SETTINGS.check({}));
   for (const [name, d] of Object.entries(SETTINGS.all)) if (d.default !== undefined) assert.ok(d.meaning.includes(`(default ${d.default})`), `${name}: "${d.meaning}" names its default ${d.default}`);
   assert.deepEqual([...SETTINGS.restartOnly], ["PORT", "OPEN_BROWSER"]);
-  for (const n of ["MAX_FIX_ROUNDS", "MAX_REVIEW_ROUNDS", "MAX_SECURITY_ROUNDS", "MERGE_METHOD", "AUTO_START", "RETRO", "REPO_ROOTS", "MODEL_FAST"]) assert.ok(SETTINGS.has(n), n);
+  for (const n of ["MAX_FIX_ROUNDS", "MAX_REVIEW_ROUNDS", "MAX_SECURITY_ROUNDS", "MERGE_METHOD", "AUTO_START", "RETRO", "MEMORY", "REPO_ROOTS", "MODEL_FAST"]) assert.ok(SETTINGS.has(n), n);
 });
