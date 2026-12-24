@@ -4,6 +4,7 @@
 |---|---|---|---|---|---|---|
 | 1 | 2026-12-24 11:05:42 UTC | item 1 | build | passed | 0 | 6.9s |
 | 2 | 2026-12-24 11:07:46 UTC | item 2 | build | passed | 0 | 1.5s |
+| 3 | 2026-12-24 11:08:27 UTC | item 3 | build | passed | 0 | 1.4s |
 
 ## Run 1
 
@@ -128,6 +129,46 @@ End of the output:
 ℹ skipped 0
 ℹ todo 0
 ℹ duration_ms 764.8785
+```
+
+## Run 3
+
+Command: `npx tsc && node --import ./test/tmp.ts --test test/features/debug/model.test.ts test/core/ui-style.test.ts test/core/ui-doc.test.ts`
+
+End of the output:
+
+```
+✔ sections split on ## headings, keeping the text before the first (0.742708ms)
+✔ criteria reads the common shapes and joins continuation lines (0.215833ms)
+✔ blocks keeps everything that isn't a parsed criterion, in place (0.132583ms)
+✔ a section with no criterion ids is all other text, so the screen can show it as written (0.142709ms)
+✔ feature and core stylesheets use tokens, not raw colours (3.835375ms)
+✔ no decorative gradients or glows (3.712875ms)
+✔ no emoji in the page chrome (6.312833ms)
+✔ no remote assets (0.672375ms)
+✔ the Settings screen's styles stay on it: every selector starts with #settings (3.090584ms)
+✔ timeSplit: AC1 split (0.82675ms)
+✔ timeSplit: queued row shown when > 0, current status counts to now (1.807666ms)
+✔ costByPhase: AC2 (0.350167ms)
+✔ askGroups: AC3 (0.853292ms)
+✔ filters: AC4 (0.311208ms)
+✔ filters: AC5 (0.153292ms)
+✔ oneLine: AC6 (0.1485ms)
+✔ outcome: AC7 (0.282709ms)
+✔ checkPasses: AC8 (0.194625ms)
+✔ contextOf: AC9 (0.367667ms)
+✔ buildTree: AC10 (0.146583ms)
+✔ buildTree: AC12 (0.141333ms)
+✔ costByPhase: counts failed runs per phase (0.074625ms)
+✔ outcome names a stopped run's reason (0.044459ms)
+ℹ tests 23
+ℹ suites 0
+ℹ pass 23
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 131.247792
 ```
 
 ## CI only
