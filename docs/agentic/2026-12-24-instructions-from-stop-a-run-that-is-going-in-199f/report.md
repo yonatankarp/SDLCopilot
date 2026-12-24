@@ -1,12 +1,12 @@
 # Report: Instructions from: Stop a run that is going in circles: the same failing command
 
-As of 2026-12-24 15:43:14 UTC (in progress)
+As of 2026-12-24 15:43:15 UTC (in progress)
 
 ## Time in each status
 
 | Status | Time | Entries |
 |---|---|---|
-| Approve proposal | 4ms | 1 |
+| Approve proposal | 629ms | 1 |
 
 ## Where the time went
 
@@ -14,9 +14,9 @@ As of 2026-12-24 15:43:14 UTC (in progress)
 |---|---|---|
 | Agent working | 0s | 0% |
 | SDLCopilot working | 0s | 0% |
-| Waiting for you | 4ms | 100% |
+| Waiting for you | 629ms | 100% |
 | Waiting for CI | 0s | 0% |
-| Total | 4ms | 100% |
+| Total | 629ms | 100% |
 
 ## Asks
 
