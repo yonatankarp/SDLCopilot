@@ -6,7 +6,7 @@ As of 2026-12-24 15:12:00 UTC (in progress)
 
 | Status | Time | Entries |
 |---|---|---|
-| Approve proposal | 1ms | 1 |
+| Approve proposal | 239ms | 1 |
 
 ## Where the time went
 
@@ -14,9 +14,9 @@ As of 2026-12-24 15:12:00 UTC (in progress)
 |---|---|---|
 | Agent working | 0s | 0% |
 | SDLCopilot working | 0s | 0% |
-| Waiting for you | 1ms | 100% |
+| Waiting for you | 239ms | 100% |
 | Waiting for CI | 0s | 0% |
-| Total | 1ms | 100% |
+| Total | 239ms | 100% |
 
 ## Asks
 
