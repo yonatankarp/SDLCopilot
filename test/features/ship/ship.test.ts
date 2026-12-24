@@ -65,6 +65,8 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
   const pr = { body: "", state: "OPEN", isDraft: false, mergeable: "MERGEABLE", mergeStateStatus: "CLEAN", baseRefName: "main", statusCheckRollup: [] as Check[], comments: [] as Comment[], reviews: [] as Comment[] };
   const lines: Comment[] = [];
   const risk = { files: opts.prFiles ?? [], fail: "", override: undefined as number | undefined };
+  /** The checks GitHub's rules require, as `gh pr checks --required` reports them; null: none (gh then fails). */
+  const ci = { required: null as string[] | null };
   let mergeFails = "";
   let readyFails = "";
   let clock = 0;
@@ -84,6 +86,10 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
       return "Creating pull request…\nhttps://github.com/octo/repo/pull/7\n";
     }
     if (args[0] === "pr" && args[1] === "view") return JSON.stringify({ ...pr, changedFiles: risk.override ?? risk.files.length, mergeCommit: { oid: "m1" }, headRefOid: git(bare, "rev-parse", `refs/heads/${branch}`) });
+    if (args[0] === "pr" && args[1] === "checks" && args.includes("--required")) {
+      if (!ci.required) throw Object.assign(new Error("gh failed"), { stderr: "no required checks reported on the 'x' branch" });
+      return JSON.stringify(ci.required.map((name) => ({ name })));
+    }
     if (args[0] === "pr" && args[1] === "ready") {
       if (readyFails) throw Object.assign(new Error("gh failed"), { stderr: readyFails });
       return "";
@@ -143,7 +149,7 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
     git(repo, "push", "-q", "origin", "main");
   };
   return {
-    root, bare, repo, worktree, branch, marker, store, lab, items, calls, shipper, settled, rested, pr, lines, mainMoves, commits, heads, opened, risk,
+    root, bare, repo, worktree, branch, marker, store, lab, items, calls, shipper, settled, rested, pr, lines, mainMoves, commits, heads, opened, risk, ci,
     tick: (ms: number) => (clock += ms),
     setRunLog: (log: string) => (runLog = log),
     setPrState: (s: string) => (pr.state = s), failMerge: (why: string) => (mergeFails = why), failReady: (why: string) => (readyFails = why),
@@ -628,6 +634,32 @@ test("CI still running, or no CI at all: the lab waits and never merges", async 
   const s = await opened();
   await s.shipper.poll();
   s.pr.statusCheckRollup = [{ ...PASSED, status: "IN_PROGRESS", conclusion: "" }, PASSED];
+  await s.shipper.poll();
+  assert.equal(merges(s).length, 0);
+  assert.equal(s.store.getTicket("t-1")!.status, "pr_open");
+});
+
+test("a pending check GitHub doesn't require (a reminder status) doesn't hold the merge once every required check passed", async () => {
+  const s = await opened();
+  const reminder: Check = { __typename: "StatusContext", context: "evals", state: "PENDING" };
+  s.pr.statusCheckRollup = [PASSED, { ...PASSED, name: "e2e", status: "IN_PROGRESS", conclusion: "" }, reminder];
+  s.ci.required = ["ubuntu", "e2e"];
+  await s.shipper.poll();
+  assert.equal(merges(s).length, 0, "a required check still running holds it");
+  s.pr.statusCheckRollup = [PASSED, { ...PASSED, name: "e2e" }, reminder];
+  s.pr.mergeStateStatus = "BLOCKED"; // a required check that hasn't reported yet
+  await s.shipper.poll();
+  assert.equal(merges(s).length, 0, "GitHub says a required check is missing");
+  s.pr.mergeStateStatus = "UNSTABLE";
+  await s.shipper.poll();
+  assert.equal(merges(s).length, 1);
+  assert.equal(s.store.getTicket("t-1")!.status, "merged");
+});
+
+test("with no required checks (or gh can't tell), every check counts: a pending one holds the merge", async () => {
+  const s = await opened();
+  s.pr.statusCheckRollup = [PASSED, { __typename: "StatusContext", context: "evals", state: "PENDING" }];
+  s.pr.mergeStateStatus = "UNSTABLE";
   await s.shipper.poll();
   assert.equal(merges(s).length, 0);
   assert.equal(s.store.getTicket("t-1")!.status, "pr_open");
@@ -1406,6 +1438,16 @@ test("MERGE_METHOD: the lab's own merge and your Merge of a held PR both use it"
   await held.shipper.poll();
   await held.shipper.mergeHeld("t-1");
   assert.equal(merges(held)[0][3], "--rebase");
+});
+
+test("risky: Merge of a held PR waits only for the required checks, like the lab's own merge", async () => {
+  const s = await heldPr(undefined, ["src/core/permissions.ts"]);
+  await s.shipper.poll();
+  s.pr.statusCheckRollup = [PASSED, { __typename: "StatusContext", context: "evals", state: "PENDING" }];
+  await expectRefused(s, /CI is not passing/);
+  s.ci.required = ["ubuntu"];
+  await s.shipper.mergeHeld("t-1");
+  assert.equal(merges(s).length, 1);
 });
 
 test("risky: Merge merges the held head with a human note, watches base CI, ends Merged", async () => {

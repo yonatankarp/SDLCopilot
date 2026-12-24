@@ -389,7 +389,7 @@ export function createShipper(deps: ShipDeps) {
       return run(t, commentsPrompt(comments), "PR comments", `${n} new review comment${n === 1 ? "" : "s"}: the agent addresses ${n === 1 ? "it" : "them"}.`, { watch: "comments", comments: comments.map((c) => String(c.id)) });
     }
 
-    const checks = checksOf(view.statusCheckRollup);
+    const checks = await checksFor(gh, t.prUrl!, view);
     if (checks.state === "pending" || checks.state === "none") return; // no CI: the lab never merges, you do
     const sha = view.headRefOid;
     if (checks.state === "failed") {
@@ -451,6 +451,19 @@ export function createShipper(deps: ShipDeps) {
     note(t, "CI passed and the review passed: the lab merged the pull request.", { watch: "merged", sha });
     await recordMerge(t, view.baseRefName, gh);
     return closed(t, true);
+  }
+
+  /**
+   * The PR's checks, waiting only for the ones GitHub requires when some are still pending (see checksOf). Asked of
+   * GitHub only then: with none required, or when gh can't tell, every check counts.
+   */
+  async function checksFor(gh: (args: string[]) => Promise<string>, url: string, view: PrView): Promise<ReturnType<typeof checksOf>> {
+    const all = checksOf(view.statusCheckRollup);
+    if (all.state !== "pending" || all.failed.length) return all;
+    // A required check that hasn't reported yet isn't in either list: GitHub then calls the PR BLOCKED.
+    if (view.mergeStateStatus === "BLOCKED") return all;
+    const required = await gh(["pr", "checks", url, "--required", "--json", "name"]).then((out) => (JSON.parse(out) as { name: string }[]).map((c) => c.name), () => null);
+    return checksOf(view.statusCheckRollup, required);
   }
 
   /** Reruns the checks' GitHub Actions jobs; false (nothing rerun) when one isn't an Actions job. */
@@ -632,7 +645,7 @@ export function createShipper(deps: ShipDeps) {
         if (view.state !== "OPEN") return closed(t, view.state === "MERGED");
         if (view.isDraft) throw new HttpError(409, "The pull request is a draft: release the hold first");
         if (view.headRefOid !== prState(core, id)?.heldSha) throw new HttpError(409, "The pull request changed since it was held: the lab checks it again");
-        if (checksOf(view.statusCheckRollup).state !== "passed") throw new HttpError(409, "CI is not passing on the pull request");
+        if ((await checksFor(gh, t.prUrl, view)).state !== "passed") throw new HttpError(409, "CI is not passing on the pull request");
         try {
           await gh(["pr", "merge", t.prUrl, `--${deps.mergeMethod ?? "merge"}`, "--match-head-commit", view.headRefOid]);
         } catch (e) {
