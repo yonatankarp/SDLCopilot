@@ -46,7 +46,7 @@ export const CORE_STATUSES: Record<string, StatusInfo> = {
   queued: status("Queued", "Queued", "neutral", { cancellable: true, afterRestart: "interrupted" }),
   running: status("Running", "Running", "active", { cancellable: true, afterRestart: "interrupted" }),
   needs_input: status("Needs you", "Answer needed", "attention", { cancellable: true, afterRestart: "interrupted" }),
-  // A fix run that left something only you can settle (its "## Needs you" section): it waits, nothing runs.
+  // A fix run that left something only you can settle (its "## Needs you" section), or a run a feature stopped (the loop breaker): it waits, nothing runs.
   needs_decision: status("Needs you", "Decision needed", "attention", { followUp: true, resting: true, cancellable: true, recorded: true, stopped: true }),
   // The lab held back a run (or a run used what was left) because the ticket reached MAX_TICKET_USD. It survives a restart.
   cost_cap: status("Needs you", "Cost cap reached", "attention", { followUp: true, resting: true, cancellable: true, recorded: true }),

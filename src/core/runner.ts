@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { EventEmitter } from "node:events";
 import type { Options, PermissionResult, SDKMessage, SDKResultSuccess } from "@anthropic-ai/claude-agent-sdk";
-import type { Core, Created, Feature, FeatureFactory, Hooks, Job, JobOptions, NewItem, PhaseDef, Run, StepContext } from "./feature.ts";
+import type { Core, Created, Feature, FeatureFactory, Hooks, Job, JobOptions, NewItem, PhaseDef, Run, RunStop, StepContext } from "./feature.ts";
 import type { Route } from "./http.ts";
 import { type ModelChoice, modelSettings } from "./models.ts";
 import type { Gh } from "./git.ts";
@@ -297,6 +297,7 @@ export function createLab(deps: LabDeps) {
     let gotResult = false;
     let success: SDKResultSuccess | null = null;
     let failure: string | null = null;
+    let stopped = null as RunStop | null; // a feature stopped the run (Run.stop)
     let capped = false; // the run's budget was cut down to what was left under the ticket's cap
     let failedStatus = "failed"; // the phase's own failed state, once the phase is known
 
@@ -315,7 +316,19 @@ export function createLab(deps: LabDeps) {
       const model = (job.modelOf && ticket.models[job.modelOf]) || modelOf(ticket, phase.name);
       const ran = { tier: model.tier, effort: model.effort, model: model.model }; // on every result and document card: what did this
       const sessionCostBefore = fresh ? 0 : ticket.costUsd - ticket.priorCostUsd; // total_cost_usd counts the whole session
-      const r: Run = { ticket, job, phase, fresh, model: ran, sessionCostBefore, signal: abort.signal };
+      const stopRun = (why: RunStop) => {
+        if (stopped || slot.cancelled || !active.has(ticket.id)) return;
+        stopped = why;
+        hook("stopped", r, why);
+        for (const p of pending.values()) {
+          if (p.ticketId === ticket.id) p.settle({ behavior: "deny", message: "The run was stopped: it was going in circles." }, "expired");
+        }
+        if (slot.interrupt) {
+          slot.grace = setTimeout(() => abort.abort(), INTERRUPT_GRACE_MS);
+          slot.interrupt().catch(() => abort.abort());
+        } else abort.abort();
+      };
+      const r: Run = { ticket, job, phase, fresh, model: ran, sessionCostBefore, signal: abort.signal, stop: (why) => stopRun(why) };
       hook("runStart", r);
       // What the agent said before each tool call (by its tool_use id): the request card shows it as the call's reason.
       const said = new Map<string, string>();
@@ -411,6 +424,8 @@ export function createLab(deps: LabDeps) {
         const ownEnd = msg.type === "result" && msg.subtype === "success" && !!phase.onSuccess;
         for (const item of toItems(msg)) {
           if (ownEnd && item.kind === "result") continue;
+          // The stop card says why; the interrupted result's own error would only say "error_during_execution".
+          if (stopped && msg.type === "result" && item.kind === "error") continue;
           hook("item", r, item);
           addItem(ticket.id, item.kind === "result" || item.kind === "error" ? { ...item, meta: { ...item.meta, ...ran } } : item);
         }
@@ -421,7 +436,7 @@ export function createLab(deps: LabDeps) {
           // Never lower: a result that reports less (a failed resume's $0) would let the ticket slip past its cap.
           const now = store.getTicket(ticket.id)!;
           store.updateTicket(ticket.id, { costUsd: Math.max(now.costUsd, priorCost + msg.total_cost_usd), ...(side && { priorCostUsd: now.priorCostUsd + msg.total_cost_usd }) });
-          if (slot.cancelled) break; // the cancel's interrupt ended it: the finally records the cancel
+          if (slot.cancelled || stopped) break; // the cancel's (or a feature's stop's) interrupt ended it: the finally records the cancel
           if (msg.subtype === "success") success = msg;
           else if (msg.subtype === "error_max_budget_usd" && capped) {
             // It used what was left under the cap: the ticket waits for you, it didn't fail. Nothing is held (the SDK throws next).
@@ -439,9 +454,9 @@ export function createLab(deps: LabDeps) {
         }
       }
       slot.interrupt = undefined;
-      if (!gotResult && !slot.cancelled) failure = "Agent stopped without a result.";
-      // A cancel that landed while the run closed: no onSuccess, no next phase.
-      if (slot.cancelled) success = null;
+      if (!gotResult && !slot.cancelled && !stopped) failure = "Agent stopped without a result.";
+      // A cancel or a stop that landed while the run closed: no onSuccess, no next phase.
+      if (slot.cancelled || stopped) success = null;
       // Inside the run's slot: Cancel still reaches what a phase or a step does next (checks run here).
       if (success && phase.onSuccess) await phase.onSuccess(r, success);
       else if (success && job.fix && leftForYou(success.result) && ticket.autoApprove) {
@@ -455,15 +470,18 @@ export function createLab(deps: LabDeps) {
       } else if (success) await stepsFrom(0, { ticket: store.getTicket(ticket.id)!, job, signal: abort.signal });
     } catch (err) {
       // After an error result the SDK also throws; the result item already says what went wrong.
-      if (!gotResult && !slot.cancelled) failure = err instanceof Error ? err.message : String(err);
+      if (!gotResult && !slot.cancelled && !stopped) failure = err instanceof Error ? err.message : String(err);
     } finally {
       clearTimeout(slot.grace);
       active.delete(ticket.id);
       for (const p of pending.values()) {
         if (p.ticketId === ticket.id) p.settle({ behavior: "deny", message: "The run ended." }, "expired");
       }
-      if ((slot.cancelled && !success) || (abort.signal.aborted && !gotResult)) {
+      if ((slot.cancelled && !success) || (abort.signal.aborted && !gotResult && !stopped)) {
         setStatus(ticket.id, "cancelled");
+      } else if (stopped) {
+        addItem(ticket.id, { kind: "stopped", text: stopped.text, meta: stopped.meta });
+        setStatus(ticket.id, "needs_decision");
       } else if (failure) {
         addItem(ticket.id, { kind: "error", text: failure, meta: {} });
         setStatus(ticket.id, failedStatus);

@@ -15,6 +15,7 @@ export const debug = (): FeatureFactory => (core) => {
       message: (run, msg) => recordings.get(run)?.onMessage(msg),
       item: (run, item) => recordings.get(run)?.label(item),
       decision: (run, id, how) => recordings.get(run)?.decided(id, how),
+      stopped: (run, why) => recordings.get(run)?.stopped(why),
     },
   };
 };
