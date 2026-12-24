@@ -107,15 +107,19 @@ test("AC4: eight matches give exactly 5 path matches, each naming its source; a 
   const s = setup();
   await s.merged("t-a", REPO, "Upload", ["src/a.ts"], [
     ...Array.from({ length: 6 }, (_, n) => s.review("src/a.ts", `Finding number ${n}`)),
+  ]);
+  await s.merged("t-k", REPO, "Quiet logs", ["src/z.ts"], [
     { kind: "user", text: "first" },
     { kind: "user", text: "Please make the flaky uploader retry quietly" },
     { kind: "user", text: "Also the flaky uploader retry logging" },
   ]);
+  assert.ok(s.rows().some((r) => r.ticket_id === "t-k"), "keyword-only items are stored");
   const t = s.open("t-b", { prompt: "Fix flaky uploader retry in src/a.ts" });
   const out = await s.recall(t, "build");
   const numbered = out.split("\n").filter((l) => /^\d+\. /.test(l));
   assert.equal(numbered.length, 5);
-  for (const l of numbered) assert.match(l, /^\d\. Review finding from ticket t-a /);
+  for (const l of numbered) assert.match(l, /^\d\. Review finding from ticket t-a .*\(review round 1 finding \d\)/);
+  assert.doesNotMatch(out, /ticket t-k/);
   const again = await s.recall(t, "build", { fix: true });
   assert.ok(again.split("\n").filter((l) => /^\d+\. /.test(l)).length <= 5);
 });
