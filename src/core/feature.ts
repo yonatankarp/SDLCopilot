@@ -168,6 +168,8 @@ export interface Core {
   addItem: (ticketId: string, item: NewItem, id?: string) => Item;
   /** Sets one of the core's statuses or the calling feature's own (another feature's throws: ask it through its api). */
   setStatus: (ticketId: string, status: string) => void;
+  /** A ticket waiting for you with nothing running, closed into `status` as Mark done closes it; false when it isn't waiting any more. */
+  closeResting: (ticketId: string, status: string) => boolean;
   /** A ticket as the API shows it: with every feature's fields. */
   view: (ticket: Ticket) => Ticket & Record<string, unknown>;
   enqueue: (ticketId: string, prompt: string, opts?: JobOptions) => void;

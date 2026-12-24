@@ -3,7 +3,7 @@ import type { FeatureFactory } from "../../core/feature.ts";
 import { type Gh, githubOrigin } from "../../core/git.ts";
 import { HttpError, readJson, type Route } from "../../core/http.ts";
 import type { QueryFn } from "../../core/runner.ts";
-import type { StatusInfo } from "../../core/statuses.ts";
+import { status, type StatusInfo } from "../../core/statuses.ts";
 import type { Ticket } from "../../core/store.ts";
 import { READY_LABEL, autoInFlight } from "./auto.ts";
 import { type BacklogIssue, formSections, getIssue, issueNow, listIssues, renderIssue, TRUSTED } from "./github.ts";
@@ -174,6 +174,27 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
     return false;
   };
   const errText = (e: unknown) => String((e as any)?.stderr || (e as Error)?.message || e).trim();
+  // A ticket waiting for you whose issue was closed as completed (fixed by hand, or by another PR): its work is done.
+  // One with a pull request is ship's to read (merged on GitHub). Its own issue only, so this runs with auto-start off too.
+  // shortcut: one gh call per waiting ticket each look; batch them if many tickets wait at once.
+  async function closeFinished(): Promise<string[]> {
+    const done: string[] = [];
+    for (const r of store.db.prepare("SELECT ticket_id, repo, number FROM ticket_issues").all() as { ticket_id: string; repo: string; number: number }[]) {
+      const t = store.getTicket(r.ticket_id);
+      if (!t || !core.statuses[t.status]?.resting || core.view(t).prUrl) continue;
+      try {
+        const i = JSON.parse(await gh(["issue", "view", String(r.number), "-R", r.repo, "--json", "state,stateReason"], t.repo));
+        if (i.state !== "CLOSED" || i.stateReason !== "COMPLETED") continue;
+      } catch (e) {
+        console.error(`Reading ${r.repo}#${r.number}: ${errText(e)}`);
+        continue;
+      }
+      if (!core.closeResting(t.id, "issue_closed")) continue; // you started it again while gh answered
+      core.addItem(t.id, { kind: "setup", text: `${r.repo}#${r.number} was closed as completed on GitHub, so the ticket is done. Nothing else changed.`, meta: {} });
+      done.push(t.id);
+    }
+    return done;
+  }
   async function pollOnce(): Promise<{ started: string[] }> {
     const started: string[] = [];
     if (!autoStart?.enabled) return { started };
@@ -293,11 +314,16 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
       "ALTER TABLE ticket_issues ADD COLUMN auto INTEGER NOT NULL DEFAULT 0; ALTER TABLE ticket_issues ADD COLUMN pr INTEGER NOT NULL DEFAULT 0;",
     ],
     routes,
+    statuses: {
+      // Closed as completed on GitHub while it waited for you: done, with no PR from the lab. A message starts a new run.
+      issue_closed: status("Done", "Done on GitHub", "success", { followUp: true, recorded: true, step: "finished" }),
+    },
     start: () => {
       if (!autoStart) return;
       // AUTO_START and ISSUE_POLL_MIN are read at each look (the Settings screen changes them while the lab runs):
       // the loop always runs, and a look does nothing while it is off. The next look waits the current ISSUE_POLL_MIN.
-      const poll = () => (autoStart.enabled ? pollReady() : Promise.resolve()).catch((e) => console.error(`Auto-start: ${e.message}`));
+      const poll = () => closeFinished().catch((e) => console.error(`Closed issues: ${e.message}`))
+        .then(() => (autoStart.enabled ? pollReady() : undefined)).catch((e) => console.error(`Auto-start: ${e.message}`));
       const again = () => setTimeout(() => { void poll().finally(again); }, autoStart.pollMin * 60_000).unref();
       void poll().finally(again);
     },
@@ -337,6 +363,7 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
         store.db.prepare("UPDATE ticket_issues SET pr = 1 WHERE ticket_id = ?").run(t.id);
       },
       pollReady,
+      closeFinished,
       /** A part split off the ticket (the gates feature's split): a new issue that links back; null when the ticket has no issue. */
       splitOff: async (t: Ticket, part: { title: string; body: string }): Promise<{ ref: string; url: string } | null> => {
         const l = linkOf(t.id);
@@ -357,6 +384,8 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
 export interface IssuesApi {
   prOpened: (t: Ticket, url: string) => void;
   pollReady: () => Promise<{ started: string[] }>;
+  /** Closes the waiting tickets whose issue was closed as completed (Done on GitHub); their ids. */
+  closeFinished: () => Promise<string[]>;
   splitOff: (t: Ticket, part: { title: string; body: string }) => Promise<{ ref: string; url: string } | null>;
   splitDone: (t: Ticket, kept: string, made: { title: string; ref: string }[]) => Promise<void>;
 }

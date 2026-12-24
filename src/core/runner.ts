@@ -212,6 +212,7 @@ export function createLab(deps: LabDeps) {
     statuses,
     addItem,
     setStatus,
+    closeResting,
     view,
     enqueue,
     capReached,
@@ -236,11 +237,12 @@ export function createLab(deps: LabDeps) {
   /** The core as one feature sees it: it sets only its own statuses and the core's, and keeps its own counters. */
   function coreFor(name: () => string): Core {
     const mine: Core = Object.create(core);
-    mine.setStatus = (id, s) => {
+    const own = (s: string) => {
       const by = owner.get(s);
       if (by && by !== name()) throw new Error(`Feature ${name()} set the status "${s}", which is ${by}'s: ask ${by} through its api`);
-      setStatus(id, s);
     };
+    mine.setStatus = (id, s) => (own(s), setStatus(id, s));
+    mine.closeResting = (id, s) => (own(s), closeResting(id, s));
     mine.counters = (job) => (job.counters[name()] ?? {}) as never;
     mine.withCounters = (job, counts) => {
       const steps = features.filter((f) => f.afterBuild).map((f) => f.name);
@@ -537,8 +539,8 @@ export function createLab(deps: LabDeps) {
     return true;
   }
 
-  /** A ticket waiting for you, closed without a run: cancelled, or done (nothing needed to change). */
-  function closeResting(ticketId: string, to: "cancelled" | "no_change"): boolean {
+  /** A ticket waiting for you, closed without a run: cancelled, done (nothing needed to change), or a feature's (merged on GitHub). */
+  function closeResting(ticketId: string, to: string): boolean {
     const status = store.getTicket(ticketId)?.status;
     if (!status || !statuses[status]?.resting) return false;
     held.delete(ticketId);

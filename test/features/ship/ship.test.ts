@@ -240,6 +240,35 @@ test("a closed PR keeps its branch: the work is nowhere else", async () => {
   assert.ok(git(s.repo, "branch", "--list", s.branch));
 });
 
+test("a stopped ticket whose PR you merged on GitHub ends Merged; open or closed, or running again, it stays", async () => {
+  for (const stopped of ["failed", "interrupted"]) {
+    const s = setup();
+    write(s.worktree, "math.js", "fixed\n");
+    s.shipper.afterDone("t-1");
+    await s.settled();
+    s.store.updateTicket("t-1", { status: stopped });
+    await s.shipper.poll();
+    assert.equal(s.store.getTicket("t-1")!.status, stopped, "PR still open: yours to retry");
+    s.setPrState("CLOSED");
+    await s.shipper.poll();
+    assert.equal(s.store.getTicket("t-1")!.status, stopped, "closed unmerged: not done");
+    assert.ok(fs.existsSync(s.worktree));
+
+    s.setPrState("MERGED");
+    const poll = s.shipper.poll();
+    s.store.updateTicket("t-1", { status: "running" }); // Retry while gh answers
+    await poll;
+    assert.equal(s.store.getTicket("t-1")!.status, "running");
+    assert.ok(fs.existsSync(s.worktree), "a run is using it");
+
+    s.store.updateTicket("t-1", { status: stopped });
+    await s.shipper.poll();
+    assert.equal(s.store.getTicket("t-1")!.status, "merged");
+    assert.ok(!fs.existsSync(s.worktree));
+    assert.equal(git(s.repo, "branch", "--list", s.branch), "", "its work is in main: the branch goes");
+  }
+});
+
 test("Ship on a local repo merges into the branch it started from, only into a clean checkout on that branch", async () => {
   const s = setup({ github: false });
   write(s.worktree, "math.js", "export const add = (a, b) => a + b;\n");

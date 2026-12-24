@@ -359,6 +359,8 @@ export function createShipper(deps: ShipDeps) {
     const now = store.getTicket(t.id)?.status;
     // Waiting for you (09c), you may merge or close it on GitHub yourself: then it's cleaned up, nothing more.
     if ((now === "pr_needs_you" || now === "pr_held") && (view.state === "MERGED" || view.state === "CLOSED")) return closed(t, view.state === "MERGED");
+    // Stopped with its PR still there (failed, interrupted, a plan waiting): merged on GitHub, the work is done.
+    if (now !== "pr_needs_you" && now !== "pr_held" && now && core.statuses[now]?.resting && view.state === "MERGED") return core.closeResting(t.id, "merged") ? closed(t, true, true) : undefined;
     // What the home screen shows of the PR: GitHub's review verdict and the checks' counts.
     const { passed, total } = ciCounts(view.statusCheckRollup);
     const state = checksOf(view.statusCheckRollup).state;
@@ -527,7 +529,7 @@ export function createShipper(deps: ShipDeps) {
   }
 
   /** Merged or closed on GitHub: the worktree goes; once merged, the branch too (its work is in the base branch). */
-  async function closed(t: ShipTicket, merged: boolean): Promise<void> {
+  async function closed(t: ShipTicket, merged: boolean, alreadyClosed = false): Promise<void> {
     await recorded(t);
     dropImages(t);
     try {
@@ -536,7 +538,7 @@ export function createShipper(deps: ShipDeps) {
       return void addItem(t.id, { kind: "error", text: `Could not remove the worktree: ${message(e)}`, meta: {} });
     }
     addItem(t.id, { kind: "ship", text: merged ? "The pull request was merged; the worktree and the branch are removed." : "The pull request was closed without merging; the worktree is removed (the branch stays).", meta: { url: t.prUrl } });
-    setStatus(t.id, merged ? "merged" : "pr_closed");
+    if (!alreadyClosed) setStatus(t.id, merged ? "merged" : "pr_closed");
     if (!merged) return;
     // After the ticket moved on, so nothing can start in it while the push runs.
     try {
@@ -658,14 +660,15 @@ export function createShipper(deps: ShipDeps) {
       return r ? { checks: JSON.parse(r.checks), readAt: r.read_at, draft: !!r.draft } : null;
     },
 
-    /** Every open PR, one after another: what it needs (watch). One poll at a time. */
+    /** Every open PR, one after another: what it needs (watch), and a stopped ticket's PR merged on GitHub. One poll at a time. */
     async poll(): Promise<void> {
       if (polling) return;
       polling = true;
       try {
         const watchingBase = base.poll(); // undefined when there's nothing to watch: the PRs are read in this same tick, as before
         if (watchingBase) await watchingBase;
-        for (const t of store.listTickets().filter((x) => x.status === "pr_open" || x.status === "pr_needs_you" || x.status === "pr_held").map((x) => ticket(x.id)!).filter((x) => x.prUrl)) {
+        const watched = (s: string) => s === "pr_open" || s === "pr_needs_you" || s === "pr_held" || !!core.statuses[s]?.resting;
+        for (const t of store.listTickets().filter((x) => watched(x.status)).map((x) => ticket(x.id)!).filter((x) => x.prUrl)) {
           await watch(t).catch((e) => console.error(`Watching ${t.prUrl}: ${message(e)}`)); // offline or gh logged out: next time
         }
       } finally {
