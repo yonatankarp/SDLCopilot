@@ -40,7 +40,18 @@ registerHead((t) => (t.status === "cost_cap" && t.held
   : []));
 
 // Nothing needed to change (the build changed no code): close it as done, not cancelled.
-registerNow("needs_decision", (t) => ({
-  turn: "you", say: status(t).label, next: "", body: [],
-  banner: [el("button", { type: "button", className: "mark-done", title: "Nothing needs to change: close the ticket as done", onclick: () => api("POST", `/api/tickets/${t.id}/done`).catch(report) }, "Mark done")],
-}));
+// A run a feature stopped (the loop breaker): its card, if it came from the latest run.
+const loopStop = () => {
+  const s = state.items.findLast((it) => it.kind === "stopped");
+  const run = state.items.findLast((it) => it.kind === "run");
+  return s && (!run || s.ts >= (run.meta.startedAt ?? run.ts)) ? s : undefined;
+};
+registerNow("needs_decision", (t) => {
+  const stop = loopStop();
+  return {
+    turn: "you", say: status(t).label,
+    ...(stop ? { item: stop, next: "a reply sends it back to work" } : { next: "" }),
+    body: stop ? [el("section", { className: "stopped-why" }, el("h3", {}, "Why it stopped"), el("p", {}, stop.text)), costLine(t)] : [],
+    banner: [el("button", { type: "button", className: "mark-done", title: "Nothing needs to change: close the ticket as done", onclick: () => api("POST", `/api/tickets/${t.id}/done`).catch(report) }, "Mark done")],
+  };
+}, { reads: ["run", "stopped"] });

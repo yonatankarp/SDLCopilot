@@ -157,7 +157,12 @@ export interface Hooks {
   settled?: (ticketId: string, status: string) => void;
   /** Cancel on a ticket that waits for you, before it becomes cancelled. */
   cancelling?: (ticketId: string, status: string) => void;
+  /** A feature stopped the run (Debug records why). */
+  stopped?: (run: Run, why: RunStop) => void;
 }
+
+/** Why a feature stopped a run: `text` is the card the ticket shows, `meta` is what Debug records. */
+export type RunStop = { text: string; meta: Record<string, unknown> };
 
 /** What the core lends features. */
 export interface Core {
@@ -267,6 +272,8 @@ export interface Run {
   /** What the session had cost before this run (total_cost_usd counts the whole session). */
   sessionCostBefore: number;
   signal: AbortSignal;
+  /** Stops the run at once. The cost so far still counts, the run ends at Decision needed with `why.text` as its card, and nothing that follows a success runs. Accepted once per run, and ignored after a cancel. */
+  stop: (why: RunStop) => void;
   /** What the session was given (Debug), set just before it starts. */
   loaded?: Loaded;
 }

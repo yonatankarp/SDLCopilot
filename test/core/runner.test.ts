@@ -5,6 +5,7 @@ import { status } from "../../src/core/statuses.ts";
 import { createTicket, envPath, until, FAIL, makeLab, MODELS, setup, msg, result, SPEC, specResult } from "../lab.ts";
 import { agentEnv, leftForYou } from "../../src/core/runner.ts";
 import { ticketModels } from "../../src/core/models.ts";
+import type { FeatureFactory } from "../../src/core/feature.ts";
 
 const TOOLS_SEEN = ["Read", "Glob", "Grep", "Edit", "Write", "Bash"];
 test("Bash waits for approval, then the run completes and is stored", async () => {
@@ -648,4 +649,91 @@ test("proof: a resumed run whose result reports $0 doesn't lower the ticket's co
   runner.enqueue("t-1", "more", { resume: true });
   await done;
   assert.ok(store.getTicket("t-1")!.costUsd >= 0.05, `cost went back to $${store.getTicket("t-1")!.costUsd}`);
+});
+
+// A feature's Run.stop. The fake query is built like the SDK's: interrupt() makes it end with a result.
+const stopperFeature = (texts: string[] = ["Stopped: looped."], beforeStop?: () => void): FeatureFactory => () => ({
+  name: "stopper",
+  on: {
+    message: (run, m) => {
+      if (m.type !== "assistant") return;
+      beforeStop?.();
+      for (const text of texts) run.stop({ text, meta: { by: "test" } });
+    },
+  },
+});
+function stoppable(end: "error" | "success" | "none", opts: { release?: () => Promise<void> } = {}) {
+  let interrupted = false;
+  const query = (options: { abortController?: AbortController }) => {
+    const gen = (async function* () {
+      yield msg({ type: "system", subtype: "init", session_id: "s-1" });
+      yield msg({ type: "assistant", message: { content: [{ type: "text", text: "going round" }] }, session_id: "s-1" });
+      await new Promise<void>((r) => {
+        const tick = setInterval(() => (interrupted || options.abortController!.signal.aborted) && (clearInterval(tick), r()), 5);
+      });
+      await opts.release?.();
+      if (end === "none" || !interrupted) throw new Error("aborted");
+      yield end === "error"
+        ? msg({ type: "result", subtype: "error_during_execution", errors: ["interrupted"], total_cost_usd: 0.03, num_turns: 1, session_id: "s-1" })
+        : msg({ type: "result", subtype: "success", result: "ok", total_cost_usd: 0.03, num_turns: 1, session_id: "s-1" });
+    })();
+    return end === "none" ? gen : Object.assign(gen, { interrupt: async () => void (interrupted = true) });
+  };
+  return query as never;
+}
+const statusLog = (events: import("node:events").EventEmitter) => {
+  const log: string[] = [];
+  events.on("ticket", (t: Ticket) => log.push(t.status));
+  return log;
+};
+const settled = (store: ReturnType<typeof openStore>, wanted: string) =>
+  until(() => store.getTicket("t-1")!.status === wanted, `status ${wanted}`);
+
+test("a feature's stop ends the run at Decision needed with its card and keeps its cost", async () => {
+  const { store, events, runner } = setup(stoppable("error"), "build", { checkCommand: "npm test", more: [stopperFeature()] });
+  const log = statusLog(events);
+  runner.enqueue("t-1", "p");
+  await settled(store, "needs_decision");
+  assert.equal(store.getTicket("t-1")!.costUsd, 0.03);
+  const items = store.listItems("t-1");
+  assert.deepEqual(items.filter((i) => i.kind === "stopped").map((i) => i.text), ["Stopped: looped."]);
+  assert.equal(items.filter((i) => i.kind === "error").length, 0);
+  assert.ok(!log.includes("failed") && !log.includes("cancelled"), log.join());
+  assert.deepEqual(items.find((i) => i.kind === "run")!.meta.stop, { by: "test" });
+});
+
+test("a stopped run whose query still ends in success runs nothing after it", async () => {
+  const { store, events, runner, checkCalls } = setup(stoppable("success"), "build", { checkCommand: "npm test", more: [stopperFeature()] });
+  const log = statusLog(events);
+  runner.enqueue("t-1", "p");
+  await settled(store, "needs_decision");
+  assert.equal(checkCalls.length, 0);
+  assert.ok(!log.includes("done"), log.join());
+});
+
+test("a stop without interrupt aborts the query and still ends at Decision needed", async () => {
+  const { store, runner } = setup(stoppable("none"), "build", { checkCommand: "npm test", more: [stopperFeature()] });
+  runner.enqueue("t-1", "p");
+  await settled(store, "needs_decision");
+  assert.deepEqual(store.listItems("t-1").filter((i) => i.kind === "stopped").map((i) => i.text), ["Stopped: looped."]);
+});
+
+test("a cancel before or during a stop wins", async () => {
+  // Before: the cancel lands, then the feature's stop is ignored.
+  let lab = setup(stoppable("error"), "build", { checkCommand: "npm test", more: [stopperFeature(["Stopped: looped."], () => lab.runner.cancel("t-1"))] });
+  lab.runner.enqueue("t-1", "p");
+  await settled(lab.store, "cancelled");
+  assert.equal(lab.store.listItems("t-1").filter((i) => i.kind === "stopped").length, 0);
+  // During: the stop comes first, the cancel lands before the result.
+  lab = setup(stoppable("error", { release: async () => void lab.runner.cancel("t-1") }), "build", { checkCommand: "npm test", more: [stopperFeature()] });
+  lab.runner.enqueue("t-1", "p");
+  await settled(lab.store, "cancelled");
+  assert.equal(lab.store.listItems("t-1").filter((i) => i.kind === "stopped").length, 0);
+});
+
+test("stop is accepted once", async () => {
+  const { store, runner } = setup(stoppable("error"), "build", { checkCommand: "npm test", more: [stopperFeature(["Stopped: first.", "Stopped: second."])] });
+  runner.enqueue("t-1", "p");
+  await settled(store, "needs_decision");
+  assert.deepEqual(store.listItems("t-1").filter((i) => i.kind === "stopped").map((i) => i.text), ["Stopped: first."]);
 });

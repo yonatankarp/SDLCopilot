@@ -119,4 +119,5 @@ function plain(it) {
 }
 registerItem("tool", null);
 for (const kind of ["user", "assistant"]) registerItem(kind, (it) => el("div", { className: `item ${it.kind}` }, md(it.text)));
+registerItem("stopped", (it) => el("div", { className: "item stopped" }, it.text));
 registerItem("thinking", (it) => el("details", { className: "item thinking" }, el("summary", {}, "Thinking"), md(it.text)));
