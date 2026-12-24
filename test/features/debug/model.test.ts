@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 // @ts-ignore: browser module, plain JS
-import { askGroups, buildTree, contextOf, costByPhase, filterCounts, matches, entryMatches, oneLine, timeSplit } from "../../../public/js/shared/runs.js";
+import { askGroups, buildTree, contextOf, costByPhase, filterCounts, matches, entryMatches, oneLine, outcome, timeSplit } from "../../../public/js/shared/runs.js";
 
 const M = 60_000;
 const STATUSES: Record<string, { column: string }> = {
@@ -132,4 +132,8 @@ test("costByPhase: counts failed runs per phase", () => {
   const got = costByPhase([run("a", 0, { subtype: "error_max_turns" }), run("b", 10, { subtype: "success" })]);
   assert.equal(got.rows[0].failed, 1);
   assert.equal(got.rows[0].runs, 2);
+});
+
+test("outcome names a stopped run's reason", () => {
+  assert.equal(outcome({ meta: { subtype: "error_during_execution", stop: { reason: "ran `npm test` 3 times" } }, calls: [] }), "stopped: ran `npm test` 3 times");
 });
