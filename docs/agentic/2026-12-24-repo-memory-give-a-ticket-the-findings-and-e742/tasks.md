@@ -6,7 +6,7 @@ Progress: 2 of 3 done
 |---|---|---|---|---|
 | 1 | Move the friction reader into the core | done | d2e31ba | passed |
 | 2 | Memory feature: record on merge, recall in spec/plan/build, MEMORY setting | done | f4c0da6 | passed |
-| 3 | Settings toggle and user guide | pending | - | - |
+| 3 | Settings toggle and user guide | in progress | - | - |
 
 ## Notes
 
