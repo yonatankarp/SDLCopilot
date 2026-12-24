@@ -3,6 +3,7 @@
 | # | Time | Check | Round | Result | Exit | Duration |
 |---|---|---|---|---|---|---|
 | 1 | 2026-12-24 11:05:42 UTC | item 1 | build | passed | 0 | 6.9s |
+| 2 | 2026-12-24 11:07:46 UTC | item 2 | build | passed | 0 | 1.5s |
 
 ## Run 1
 
@@ -66,6 +67,67 @@ End of the output:
 ℹ skipped 0
 ℹ todo 0
 ℹ duration_ms 5761.307708
+```
+
+## Run 2
+
+Command: `npx tsc && node --import ./test/tmp.ts --test test/features/loops/loops.test.ts test/core/app.test.ts test/docs/docs.test.ts`
+
+End of the output:
+
+```
+✔ defaultDataDir is ~/.sdlcopilot (0.499375ms)
+✔ first start prints the token link, a restart names SDLCopilot and keeps the token (74.200542ms)
+✔ a second start on a busy port says the lab is already running, before it opens the database (6.472708ms)
+✔ the server refuses to run from a ticket's worktree, and runs from anywhere else (5.6035ms)
+✔ settings saved in the app override the environment's, DATA_DIR excepted, and apply at once (58.209917ms)
+✔ the server installs the item-by-item build (tasks), so a plan of three or more items is built item by item (7.908125ms)
+✔ proof: the data folder is private to you (0700): it holds lab.db, the token hash and every worktree (10.673625ms)
+✔ a flag beats the environment, a saved value beats the flag at once, and reset falls back (28.993792ms)
+✔ LOOP_LIMIT saves 0, 2 and 5 and needs no restart (26.399875ms)
+✔ a saved setting longer than 4000 characters is refused with 400 and nothing is saved (12.704875ms)
+✔ invalid values are refused, on save and at start (34.097084ms)
+✔ PORT and OPEN_BROWSER need a restart; every other setting applies live (29.14925ms)
+✔ a saved REPO_ROOTS changes the repos offered without a restart (42.70075ms)
+✔ relative links in Markdown point at existing files (44.501375ms)
+✔ the old name appears only in the design notes, the upgrade note, eval results and audit trails (136.170875ms)
+✔ LICENSE is MIT and package metadata declares it (0.697167ms)
+✔ README: sections in order, badges, screenshots, no developer content (1.235ms)
+✔ testing doc: four layers in order, what each catches and misses, #51 and links (0.249792ms)
+✔ eval guide: task layout, adding a task, results and cost (0.195792ms)
+✔ architecture doc: pipeline diagram and one paragraph per problem, each linked to a design note (0.218375ms)
+✔ the user guide covers every topic (33.898166ms)
+✔ the configuration guide has a table row for every setting the code reads (329.170042ms)
+✔ the budget defaults in the configuration guide and the Settings screen are the code's (0.442417ms)
+✔ visual-check guide covers R25 (0.188166ms)
+✔ the upgrade note covers the rename (0.078833ms)
+✔ developer doc has layout, commands and screenshots (0.087792ms)
+✔ demo segments: idle sped up to fit, too much normal time is an error (0.947167ms)
+✔ the configuration guide states the priority order, the flag syntax and the restart-only settings (0.109417ms)
+✔ three identical failures stop the run, naming the command and the count (12.858416ms)
+✔ failures that differ only in timings count as the same (12.939666ms)
+✔ normalizeOutput ignores durations and timestamps, not counts (0.208542ms)
+✔ a failing command whose output changes is not stopped (14.205167ms)
+✔ different exit codes, or a success, don't count (110.989125ms)
+✔ identical failures count across other calls (17.250541ms)
+✔ a subagent's failing calls count (20.244042ms)
+✔ undoing the same edit three times stops the run (48.976625ms)
+✔ writing back earlier content three times stops the run (13.117083ms)
+✔ a reply after a trip starts counting from zero (26.888375ms)
+✔ auto-approve tickets stop the same way (12.008458ms)
+✔ the run's Debug record names the loop (25.312667ms)
+✔ LOOP_LIMIT 0 turns it off (17.08975ms)
+✔ a changed limit applies to the next run (23.456291ms)
+✔ loopLimit accepts 0 or a whole number of 2 or more, and names the setting (1.925125ms)
+✔ only one trip per run (27.519041ms)
+ℹ tests 44
+ℹ suites 0
+ℹ pass 44
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 764.8785
 ```
 
 ## CI only
