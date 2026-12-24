@@ -1,6 +1,6 @@
 import { loadSpend, loadTickets } from "./board.js";
 import { growLive } from "./conversation.js";
-import { $, TOKEN } from "./dom.js";
+import { $, token } from "./dom.js";
 import { select } from "./drawer.js";
 import { notifyIfWaiting } from "./notify.js";
 import { redraw, setItem, setTicket, state } from "./state.js";
@@ -9,7 +9,7 @@ import { redraw, setItem, setTicket, state } from "./state.js";
 // streamed word is one): the setters redraw at most once a frame, so clicks and typing aren't held up behind redraws.
 
 export function connect({ missed = false, wait = 1000 } = {}) {
-  const es = new EventSource(`/api/events?token=${encodeURIComponent(TOKEN)}`);
+  const es = new EventSource(`/api/events?token=${encodeURIComponent(token())}`);
   let reconnecting = missed;
   es.onerror = () => {
     reconnecting = true;

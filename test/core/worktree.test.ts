@@ -24,7 +24,7 @@ test("ticket names: a readable slug of the title plus the end of the id, for the
 });
 
 test("reviewDiff: the ticket's change, committed or not, new files included, the audit trail left out", async () => {
-  const { repo, worktree, store, ticket, record } = artifactsFixture();
+  const { repo, worktree, ticket, record } = artifactsFixture();
   fs.writeFileSync(path.join(worktree, "math.js"), "export const add = (a, b) => a + b;\n");
   fs.mkdirSync(path.join(worktree, "test"));
   fs.writeFileSync(path.join(worktree, "test", "math.test.js"), "assert(add(2, 3) === 5);\n");

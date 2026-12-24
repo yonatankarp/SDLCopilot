@@ -13,7 +13,7 @@ const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd,
 const read = (dir: string, f: string) => fs.readFileSync(path.join(dir, f), "utf8");
 
 test("intent, plan, verification and approvals are rendered from the database and committed", async () => {
-  const { worktree, store, add, dir, record } = artifactsFixture();
+  const { worktree, add, dir, record } = artifactsFixture();
   add("spec", "## Requirements\nR1: add() adds.", { state: "approved", feedback: "" });
   add("plan", "## Goal\nFirst try.", { state: "changes_requested", feedback: "Also add a test.", checkCommand: "node --test" });
   add("plan", "## Goal\nFix add, with a test.", { state: "approved", feedback: "Keep it small.", checkCommand: "node --test" });
@@ -49,7 +49,7 @@ test("intent, plan, verification and approvals are rendered from the database an
 });
 
 test("only the artifacts are committed; the agent's code stays as it is", async () => {
-  const { worktree, store, record } = artifactsFixture();
+  const { worktree, record } = artifactsFixture();
   fs.writeFileSync(path.join(worktree, "math.js"), "export const add = (a, b) => a + b;\n");
   fs.writeFileSync(path.join(worktree, "new.js"), "x\n");
   git(worktree, "add", "new.js"); // even what the agent staged
@@ -60,7 +60,7 @@ test("only the artifacts are committed; the agent's code stays as it is", async 
 });
 
 test("nothing new: no commit; a tampered file is restored, and the history shows it", async () => {
-  const { worktree, store, add, dir, record } = artifactsFixture();
+  const { worktree, add, dir, record } = artifactsFixture();
   add("plan", "## Goal\nFix add.", { state: "approved", checkCommand: "node --test" });
   await record("t-mxir07j1-650a", "plan approved");
   const head = git(worktree, "rev-parse", "HEAD");
@@ -75,7 +75,7 @@ test("nothing new: no commit; a tampered file is restored, and the history shows
 });
 
 test("the server's commit runs no hooks, even ones the agent could write", async () => {
-  const { root, repo, worktree, store, record } = artifactsFixture();
+  const { root, repo, worktree, record } = artifactsFixture();
   // Like husky: hooks in a folder of the working tree, which the agent can edit.
   const marker = path.join(root, "hook-ran");
   fs.mkdirSync(path.join(worktree, ".hooks"));

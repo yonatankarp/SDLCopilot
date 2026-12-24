@@ -73,6 +73,8 @@ const FROM = { saved: ["Saved", "tone-active"], flag: ["Flag", "tone-merged"], e
 let ui = { tab: "general", query: "", errors: new Map(), drafts: new Map(), saved: null, focus: null };
 let models = null;
 let last = null;
+/** A list setting's value still on its way to the server, by name. */
+const sending = new Map();
 
 async function post(name, value) {
   ui.errors.delete(name);
@@ -109,17 +111,24 @@ function control(s, meta) {
       }));
   }
   if (meta.kind === "list") {
-    const items = (s.effective ?? "").split(",").map((x) => x.trim()).filter(Boolean);
-    const save = (list) => post(s.name, list.join(","));
+    const split = (v) => (v ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+    const items = split(s.effective);
+    // The add box can outlive this render (render keeps the box you type in), and a second Enter can come before the
+    // first save answers: its keys build on the list last sent, else the list as saved now.
+    const now = () => sending.get(s.name) ?? split((last?.settings?.find((x) => x.name === s.name) ?? s).effective);
+    const save = (list) => {
+      sending.set(s.name, list);
+      post(s.name, list.join(",")).finally(() => sending.get(s.name) === list && sending.delete(s.name));
+    };
     const add = el("input", { id, placeholder: items.length ? "Add…" : s.effective === "" ? "None: add one" : meta.empty ?? "Built-in defaults: add to replace them", spellcheck: false });
     add.onkeydown = (e) => {
       if ((e.key === "Enter" || e.key === ",") && add.value.trim()) {
         e.preventDefault();
         ui.focus = id;
-        save([...items, ...add.value.split(",").map((x) => x.trim()).filter(Boolean)]);
-      } else if (e.key === "Backspace" && !add.value && items.length) save(items.slice(0, -1));
+        save([...now(), ...split(add.value)]);
+      } else if (e.key === "Backspace" && !add.value && now().length) save(now().slice(0, -1));
     };
-    add.onblur = () => add.value.trim() && save([...items, add.value.trim()]);
+    add.onblur = () => add.value.trim() && save([...now(), add.value.trim()]);
     return el("div", { className: `chips${meta.mono ? " mono" : ""}`, onclick: () => add.focus() },
       ...items.map((v, i) => {
         const x = el("button", { type: "button", className: "chip-x", ariaLabel: `Remove ${v}`, title: "Remove" }, "×");

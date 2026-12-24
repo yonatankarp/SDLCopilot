@@ -2,11 +2,10 @@ import { type Settings, whole } from "../../core/settings.ts";
 import fs from "node:fs";
 import path from "node:path";
 import type { FeatureFactory, StepContext } from "../../core/feature.ts";
-import { reviewStep } from "../../core/review-step.ts";
+import { renderRounds, reviewStep } from "../../core/review-step.ts";
 import { relativeInside } from "../../core/permissions.ts";
 import { status } from "../../core/statuses.ts";
 import type { Item, Ticket } from "../../core/store.ts";
-import { when } from "../../core/markdown.ts";
 import { parsePatterns, securityMatches, type PatternMatch } from "./patterns.ts";
 import { judgeSecurity, renderSecurity, SECURITY_SCHEMA, securityFixPrompt, securityPrompt, type SecurityFinding, type SecurityOutput, type Trigger } from "./prompts.ts";
 
@@ -116,13 +115,4 @@ export const security = (s: SecuritySettings): FeatureFactory => (core) => {
 };
 
 /** security.md: every security round, oldest first. */
-export function renderSecurityReviews(t: Ticket, items: Item[]): string | null {
-  const rounds = items.filter((i) => i.kind === "security");
-  if (!rounds.length) return null;
-  const out = [`# Security review: ${t.title}`, "", "| | |", "|---|---|", `| Ticket | \`${t.id}\` |`, `| Rounds | ${rounds.length} |`];
-  for (const r of rounds) {
-    const verdict = Number(r.meta.blocking) ? `${r.meta.blocking} blocking, sent back to the build` : "passed";
-    out.push("", `## Round ${r.meta.round}: ${verdict}`, "", `${when(r.ts)} · ${r.meta.tier} (${r.meta.effort}), ${r.meta.model}`, "", r.text);
-  }
-  return out.join("\n") + "\n";
-}
+export const renderSecurityReviews = (t: Ticket, items: Item[]): string | null => renderRounds(t, items, "security", "Security review");

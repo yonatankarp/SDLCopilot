@@ -483,11 +483,46 @@ test("Settings: what you type in the next box survives the save of the one you l
   }
 });
 
+test("Settings: a second item added to a list before the first save answers keeps the first", async ({ page }) => {
+  await home(page);
+  // Each save answers half a second late, so the second Enter comes while the first is on its way.
+  await page.route(/\/api\/settings$/, async (route) => {
+    if (route.request().method() === "POST") await new Promise((r) => setTimeout(r, 500));
+    return route.continue();
+  });
+  await page.getByRole("navigation", { name: "Screens" }).getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("searchbox", { name: "Search settings" }).fill("Risky paths");
+  const add = page.locator("#set-RISKY_PATHS");
+  const saved = () => page.evaluate(() => fetch("/api/settings", { headers: { "X-SDLCopilot-Token": localStorage.token } }).then((r) => r.json()).then((d) => d.settings.find((s: { name: string }) => s.name === "RISKY_PATHS").saved));
+  try {
+    await add.fill("first/**");
+    await add.press("Enter");
+    await page.keyboard.type("second/**");
+    await page.keyboard.press("Enter");
+    await expect.poll(saved, { timeout: 10_000 }).toMatch(/(^|,)first\/\*\*,.*second\/\*\*$/);
+    await expect(page.locator(".setting", { hasText: "RISKY_PATHS" }).locator(".chip")).toContainText(["first/**", "second/**"]);
+  } finally {
+    await page.evaluate(() => fetch("/api/settings", { method: "POST", headers: { "X-SDLCopilot-Token": localStorage.token, "Content-Type": "application/json" }, body: JSON.stringify({ name: "RISKY_PATHS", value: null }) }));
+  }
+});
+
 test("live updates open again after the stream is refused (a 401)", async ({ page }) => {
   let calls = 0;
   await page.route(/\/api\/events/, (route) => (++calls === 1 ? route.fulfill({ status: 401, contentType: "application/json", body: "{}" }) : route.continue()));
   await home(page);
   await expect.poll(() => calls, { timeout: 10_000 }).toBeGreaterThan(1);
+});
+
+test("live updates retry with the page's current key, after a new link changed it while the page was open", async ({ page }) => {
+  const keys: string[] = [];
+  await page.route(/\/api\/events/, (route) => {
+    keys.push(new URL(route.request().url()).searchParams.get("token") ?? "");
+    return route.fulfill({ status: 401, contentType: "application/json", body: "{}" });
+  });
+  await home(page);
+  await expect.poll(() => keys.length, { timeout: 10_000 }).toBeGreaterThan(0);
+  await page.evaluate(() => localStorage.setItem("token", "rotated-key")); // as npm run link's page does in another tab
+  await expect.poll(() => keys.at(-1), { timeout: 15_000 }).toBe("rotated-key");
 });
 
 test("Bug form without the spec: the answers are the request, and it goes straight to the plan", async ({ page }) => {

@@ -37,7 +37,8 @@ if (fromLink) {
   localStorage.setItem("token", fromLink);
   history.replaceState(null, "", location.pathname);
 }
-export const TOKEN = localStorage.getItem("token") ?? "";
+// Read at each request: a new link (npm run link) opened in another tab changes the key while this page is open.
+export const token = () => localStorage.getItem("token") ?? "";
 
 // The button you just pressed (or the one that sent a form): the request it starts locks it, and the buttons beside it,
 // until the lab answers, so a slow answer can't be sent twice. Set while the click or submit is handled, then cleared.
@@ -66,7 +67,7 @@ export async function api(method, url, body) {
   try {
     const res = await fetch(url, {
       method,
-      headers: { "X-SDLCopilot-Token": TOKEN, ...(body ? { "Content-Type": "application/json" } : {}) },
+      headers: { "X-SDLCopilot-Token": token(), ...(body ? { "Content-Type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
     const data = await res.json().catch(() => ({}));
