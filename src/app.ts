@@ -26,6 +26,7 @@ import { testPatternsOf } from "./features/checks/tests.ts";
 import { debug } from "./features/debug/index.ts";
 import { context } from "./features/context/index.ts";
 import { gates } from "./features/gates/index.ts";
+import { LOOP_SETTINGS, loopLimit, loops } from "./features/loops/index.ts";
 import { autoStartSettings, ISSUE_SETTINGS } from "./features/issues/auto.ts";
 import { issues } from "./features/issues/index.ts";
 import { report } from "./features/report/index.ts";
@@ -82,7 +83,7 @@ export interface AppDeps {
  * Every setting the server has, declared by the core and the features that read them (the Settings screen lists
  * them in this order; the page groups them). DATA_DIR is not here: it says where saved settings are.
  */
-export const SETTINGS = settingsFrom(REPO_SETTINGS, CORE_SETTINGS, CHECK_SETTINGS, REVIEW_SETTINGS, SECURITY_SETTINGS, SHIP_SETTINGS, ISSUE_SETTINGS, RETRO_SETTINGS, MEMORY_SETTINGS, MODEL_SETTINGS);
+export const SETTINGS = settingsFrom(REPO_SETTINGS, CORE_SETTINGS, LOOP_SETTINGS, CHECK_SETTINGS, REVIEW_SETTINGS, SECURITY_SETTINGS, SHIP_SETTINGS, ISSUE_SETTINGS, RETRO_SETTINGS, MEMORY_SETTINGS, MODEL_SETTINGS);
 
 /** Every setting's value, checked: throws the first problem, naming the setting. Used at start and before a save. */
 export function checkSettings(env: NodeJS.ProcessEnv, phases: { name: string; model: { tier: string; effort: string } }[]): void {
@@ -224,6 +225,8 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
       ticketForms(repos),
       // Tickets from GitHub issues you pick; only for the repos the lab offers.
       issues({ gh, query, autoStart: { get enabled() { return autoStartSettings(env).enabled; }, get pollMin() { return autoStartSettings(env).pollMin; }, get maxParallel() { return Number(setting("MAX_PARALLEL")); }, offered: () => listRepos(repos).map((r) => r.path), start: (b) => begin(b) }, allowed: (repo) => { try { return !!resolveRepo(repo, repos); } catch { return false; } } }),
+      // Stops a run that goes in circles (LOOP_LIMIT, read at each run's start).
+      loops({ get limit() { return loopLimit(setting("LOOP_LIMIT")); } }),
       debug(),
       report(),
       // The Claude Code sessions running on this machine, read-only (CLAUDE_CONFIG_DIR, as Claude Code reads it).

@@ -118,6 +118,7 @@ export function buildTree(items) {
 
 /** A few words on what the run is notable for: its error, its phase's verdict, its asks, its skills (the first two). */
 export function outcome(run) {
+  if (run.meta.stop) return `stopped: ${run.meta.stop.reason}`;
   if (isFailed(run)) return [run.meta.subtype, run.meta.errors?.[0]].filter(Boolean).join(": ");
   const all = flat(run.calls);
   const asks = all.filter((n) => n.ask).length;

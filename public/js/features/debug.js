@@ -103,15 +103,31 @@ const callBody = (n) => [
   div("label", "Result"), n.result ? el("pre", {}, n.result.text || "(empty)") : div("muted", n.tool === "AskUserQuestion" ? String(n.decision ?? "pending") : "no result yet"),
 ];
 
-function callRow(n, force) {
+function callRow(n, force, looped = new Set()) {
+  const hit = looped.has(n.id);
   const kind = n.error ? "err" : n.ask ? "ask" : n.tool === "Skill" ? "skill" : n.agent ? "agent" : "";
   const note = n.error ? n.error : n.ask ? [n.ask.reason, n.ask.detail].filter(Boolean).join(": ") : n.tool === "Skill" ? String(n.input?.skill ?? "") : n.agent
     ? [n.agent.description, n.agent.recorded ? `${n.agent.calls} calls` : "subagent calls not recorded", secs(n.agent.ms), n.agent.tokens != null && `${kilo(n.agent.tokens)} tokens`].filter(Boolean).join(" · ") : "";
-  return details(`call:${n.id}`, force, `call ${kind}`,
-    [span("at", clock(n.ts)), span("tool", n.tool), span("text", oneLine(n.text)), span("how", n.decision ?? ""), span("took", n.result ? secs(n.result.ts - n.ts) : ""), note && span("note", note)],
-    ...callBody(n), ...(n.children.length ? [div("label", `Subagent calls (${n.children.length})`), callList(n.children, force)] : []));
+  const shownNote = [hit && "counted by the loop breaker", note].filter(Boolean).join(" · ");
+  return details(`call:${n.id}`, force, `call ${kind}${hit ? " looped" : ""}`,
+    [span("at", clock(n.ts)), span("tool", n.tool), span("text", oneLine(n.text)), span("how", n.decision ?? ""), span("took", n.result ? secs(n.result.ts - n.ts) : ""), shownNote && span("note", shownNote)],
+    ...callBody(n), ...(n.children.length ? [div("label", `Subagent calls (${n.children.length})`), callList(n.children, force, looped)] : []));
 }
-const callList = (nodes, force) => div("calls", ...nodes.map((n) => callRow(n, force)));
+const callList = (nodes, force, looped = new Set()) => div("calls", ...nodes.map((n) => callRow(n, force, looped)));
+
+/** Why the loop breaker stopped the run: what looped, on what, how many times. */
+function stopBox(s) {
+  const command = s.loop === "command";
+  return div("stop-box",
+    el("h4", {}, "Stopped by the loop breaker"),
+    div("muted", "The run repeated itself, so the lab stopped it before it spent more."),
+    div("line", span("grow", "What"), span("", command ? "The same failing command" : "The same edit undone")),
+    ...(command
+      ? [div("line", span("grow", "Command"), el("code", {}, oneLine(s.command))),
+         div("line", span("grow", "Exit code"), span("", String(s.exitCode ?? "unknown")))]
+      : [div("line", span("grow", "File"), el("code", {}, s.file))]),
+    div("line", span("grow", "Times"), span("", `${s.count} (limit ${s.limit})`)));
+}
 
 function ctxBox(run) {
   const c = contextOf(run);
@@ -135,10 +151,11 @@ function runRow(run, force) {
   const m = run.meta;
   const running = m.turns == null && !m.subtype;
   const shown = filterCalls(filter, run.calls);
+  const looped = new Set(m.stop?.toolUseIds ?? []);
   return details(`run:${run.id}`, force, "run",
     [span("name", m.run), span("outcome", run.outcome), span("model", modelOf(m)), span("n", `${flat(run.calls).length} calls`),
       span("n", running ? secs(Date.now() - run.start) : secs(m.durationMs)), span("n", running ? "running" : m.costUsd == null ? "" : money(m.costUsd))],
-    ctxBox(run), shown.length ? callList(shown, force) : div("muted", "No tool calls"));
+    ...(m.stop ? [stopBox(m.stop)] : []), ctxBox(run), shown.length ? callList(shown, force, looped) : div("muted", "No tool calls"));
 }
 
 function checksRow(p, force) {
