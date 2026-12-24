@@ -3,6 +3,8 @@
 | # | Time | Check | Round | Result | Exit | Duration |
 |---|---|---|---|---|---|---|
 | 1 | 2026-12-24 11:04:52 UTC | item 1 | build | passed | 0 | 2.1s |
+| 2 | 2026-12-24 11:05:36 UTC | item 2 | build | failed | 1 | 1.1s |
+| 3 | 2026-12-24 11:05:47 UTC | item 2 | after fix 1 | passed | 0 | 1.0s |
 
 ## Run 1
 
@@ -59,6 +61,73 @@ End of the output:
 ℹ skipped 0
 ℹ todo 0
 ℹ duration_ms 1075.77875
+```
+
+## Run 2
+
+Command: `npx tsc && node --import ./test/tmp.ts --test test/features/review/review.test.ts`
+
+End of the output:
+
+```
+src/core/review-step.ts(34,63): error TS2344: Type 'Round' does not satisfy the constraint 'Counts'.
+  Property 'escalated' is incompatible with index signature.
+    Type 'boolean' is not assignable to type 'number'.
+src/core/review-step.ts(40,127): error TS2345: Argument of type '{ escalated?: boolean; round: number; }' is not assignable to parameter of type 'Counts'.
+  Property 'escalated' is incompatible with index signature.
+    Type 'boolean' is not assignable to type 'number'.
+src/core/review-step.ts(40,146): error TS2344: Type 'Round' does not satisfy the constraint 'Counts'.
+  Property 'escalated' is incompatible with index signature.
+    Type 'boolean' is not assignable to type 'number'.
+src/core/review-step.ts(58,42): error TS2344: Type 'Round' does not satisfy the constraint 'Counts'.
+  Property 'escalated' is incompatible with index signature.
+    Type 'boolean' is not assignable to type 'number'.
+src/core/review-step.ts(63,160): error TS2322: Type 'boolean' is not assignable to type 'number'.
+```
+
+## Run 3
+
+Command: `npx tsc && node --import ./test/tmp.ts --test test/features/review/review.test.ts`
+
+End of the output:
+
+```
+✔ a passing build is reviewed in a new session, read-only, on the review tier; no blocking findings: done (11.407041ms)
+✔ blocking findings go back to the build's session; a fix may change a test only with your approval; then it waits (32.46275ms)
+✔ a stuck review after a balanced fix tries one fix on the strong tier with the same findings; stuck again, it stops for you (ticket 1a22) (26.951667ms)
+✔ a stuck review after a fix on a strong build stops for you, as today: no strong round (9.126917ms)
+✔ a stuck review with less budget left than one build run stops for you and says it didn't try strong (8.997333ms)
+✔ a stuck review at the round limit fails as today: no strong round (8.0855ms)
+✔ after a strong round that made progress, the next fix runs on the build tier again (15.762ms)
+✔ a new cycle (a follow-up after the review) follows up on the last review and reads what changed since it (10.9265ms)
+✔ on an open PR, a run that changed no code since the last passing review isn't reviewed or pushed: it goes back to watching (fbd2) (11.228833ms)
+✔ a build that changed nothing isn't reviewed and waits for you, on auto-approve too; a reviewer without a findings list stops the ticket for you (8.978375ms)
+✔ rowFindings: a criterion or planned test missing or changed blocks, and so does a criterion the review skipped (0.128ms)
+✔ a review that says 'nothing blocking' in prose still blocks on a missing criterion, and the build gets it to fix (3.068708ms)
+✔ a fix run that leaves something for you stops at Needs you, instead of going round the checks and review again (ticket #67) (4.881958ms)
+✔ visual text and blocking rule in prompt (0.080958ms)
+✔ rowFindings: a planned test the previous round had and this one left out blocks (0.07725ms)
+✔ followUp: severity keeps unless a reason is given; silence keeps it open (0.143792ms)
+✔ followUp: a follow-up matches its finding by id, whatever the title (0.032334ms)
+✔ judge: a planned test that is missing blocks even when reported or followed up as a suggestion, and a previous finding appears once (0.118125ms)
+✔ renderReview: the previous round's follow-ups are shown with reasons and kept severities (0.093166ms)
+✔ ticket #67 replayed: a planned test dropped from the rows and turned into a suggestion still blocks the next round (5.59475ms)
+✔ rowFindings: an AC number mentioned in prose is not a criterion; only lines that define one are (0.210667ms)
+✔ the reviewer's security flag is stored in meta.security (3.851208ms)
+✔ the review's schema asks for security relevance with a reason (0.037958ms)
+✔ every fix prompt has the run check a blocker again before listing it under Needs you (0.099375ms)
+✔ ticket 7629: a decision you send after the spec reaches the next code review and the security review, and wins over the spec (4.917292ms)
+✔ re-roll#294: the linked issue as GitHub has it now reaches the code and security reviews, and a failed read is said, not fatal (10.64825ms)
+✔ proof: a previous finding the reviewer reports again in other words is one finding, and a fix that fixed nothing is stuck (0.141917ms)
+✔ the reviewer's context comes from the features (reviewContext): the docs, the issue and the screens land in the prompt as before; the first feature to give a part wins (4.900666ms)
+ℹ tests 28
+ℹ suites 0
+ℹ pass 28
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 347.708958
 ```
 
 ## CI only
