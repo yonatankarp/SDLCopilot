@@ -1,35 +1,37 @@
 # Report: Repo memory: give a ticket the findings and friction from past tickets that touched the same files
 
-As of 2026-12-24 11:04:58 UTC (in progress)
+As of 2026-12-24 11:06:45 UTC (in progress)
 
 ## Time in each status
 
 | Status | Time | Entries |
 |---|---|---|
-| Queued | 4.1s | 5 |
-| Running | 9m 19s | 3 |
+| Queued | 4.2s | 5 |
+| Running | 10m 59s | 4 |
 | Checking the plan | 2m 31s | 1 |
 | Approve plan | 9m 56s | 1 |
-| Running checks | 5.7s | 1 |
+| Running checks | 11.9s | 2 |
 
 ## Where the time went
 
 |  | Time | Share |
 |---|---|---|
-| Agent working | 11m 49s | 54% |
-| SDLCopilot working | 5.7s | 0% |
-| Waiting for you | 9m 56s | 45% |
+| Agent working | 13m 30s | 57% |
+| SDLCopilot working | 11.9s | 1% |
+| Waiting for you | 9m 56s | 42% |
 | Waiting for CI | 0s | 0% |
-| Queued | 4.1s | 0% |
-| Total | 21m 55s | 100% |
+| Queued | 4.2s | 0% |
+| Total | 23m 42s | 100% |
 
 ## Asks
 
-Needed you 1 times: 0 tool asks, 1 gates.
+Needed you 5 times: 4 tool asks, 1 gates.
 
 ### Tool asks
 
-No tool asks.
+| Reason | Count |
+|---|---|
+| Sandboxed Bash the SDK flagged | 4 |
 
 ### Gates
 
@@ -44,6 +46,6 @@ No tool asks.
 | spec | 1 | 0 | strong (high), opus | $0.50 |
 | plan | 1 | 0 | strong (high), opus | $2.31 |
 | plancheck | 1 | 1 | strong (high), opus | $1.09 |
-| build | 1 | 0 | balanced (medium), sonnet | $0.16 |
+| build | 2 | 0 | balanced (medium), sonnet | $0.63 |
 
-Total: 4 runs, $4.05
+Total: 5 runs, $4.52
