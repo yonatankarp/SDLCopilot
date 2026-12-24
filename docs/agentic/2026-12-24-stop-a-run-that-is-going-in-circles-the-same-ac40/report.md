@@ -1,52 +1,54 @@
 # Report: Stop a run that is going in circles: the same failing command, or the same file edited back and forth
 
-As of 2026-12-24 11:13:47 UTC (in progress)
+As of 2026-12-24 15:37:04 UTC (in progress)
 
 ## Time in each status
 
 | Status | Time | Entries |
 |---|---|---|
-| Queued | 5.3s | 8 |
-| Running | 10m 17s | 6 |
-| Answer needed | 1m 27s | 1 |
+| Queued | 5.7s | 11 |
+| Running | 10m 37s | 9 |
+| Answer needed | 19m 33s | 3 |
 | Approve spec | 26.8s | 1 |
 | Checking the plan | 2m 13s | 1 |
 | Approve plan | 15m 1s | 1 |
-| Running checks | 2m 50s | 3 |
-| Reviewing | 2m 15s | 1 |
-| Security review | 25.4s | 1 |
-| Ready to merge | 22ms | 1 |
-| Shipping | 3ms | 1 |
+| Running checks | 5m 22s | 4 |
+| Reviewing | 2m 52s | 2 |
+| Security review | 49.9s | 2 |
+| Ready to merge | 35ms | 2 |
+| Shipping | 10.8s | 4 |
+| PR open | 4h 1m | 2 |
 
 ## Where the time went
 
 |  | Time | Share |
 |---|---|---|
-| Agent working | 15m 11s | 43% |
-| SDLCopilot working | 2m 50s | 8% |
-| Waiting for you | 16m 55s | 48% |
-| Waiting for CI | 0s | 0% |
-| Queued | 5.3s | 0% |
-| Total | 35m 1s | 100% |
+| Agent working | 16m 33s | 6% |
+| SDLCopilot working | 5m 33s | 2% |
+| Waiting for you | 35m 1s | 12% |
+| Waiting for CI | 4h 1m | 81% |
+| Queued | 5.7s | 0% |
+| Total | 4h 58m | 100% |
 
 ## Asks
 
-Needed you 12 times: 9 tool asks, 3 gates.
+Needed you 16 times: 12 tool asks, 4 gates.
 
 ### Tool asks
 
 | Reason | Count |
 |---|---|
-| Sandboxed Bash the SDK flagged | 8 |
+| Sandboxed Bash the SDK flagged | 9 |
+| asked you (test change) | 2 |
 | The agent asked a question | 1 |
 
 ### Gates
 
 | Reason | Count |
 |---|---|
+| Ready to merge | 2 |
 | Approve spec | 1 |
 | Approve plan | 1 |
-| Ready to merge | 1 |
 
 ## Runs and cost per phase
 
@@ -55,8 +57,8 @@ Needed you 12 times: 9 tool asks, 3 gates.
 | spec | 1 | 0 | strong (high), opus | $0.52 |
 | plan | 1 | 0 | strong (high), opus | $1.86 |
 | plancheck | 1 | 1 | strong (high), opus | $1.10 |
-| build | 3 | 0 | balanced (medium), sonnet | $1.19 |
-| review | 1 | 0 | strong (high), opus | $0.79 |
-| security | 1 | 0 | strong (high), opus | $0.33 |
+| build | 4 | 0 | balanced (medium), sonnet | $1.47 |
+| review | 2 | 0 | strong (high), opus | $1.50 |
+| security | 2 | 0 | strong (high), opus | $0.73 |
 
-Total: 8 runs, $5.80
+Total: 11 runs, $7.19
