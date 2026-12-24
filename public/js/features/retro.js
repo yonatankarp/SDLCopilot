@@ -1,4 +1,4 @@
-import { api, el, report, stylesheet } from "../core/dom.js";
+import { api, el, money, report, stylesheet } from "../core/dom.js";
 import { registerItem } from "../core/conversation.js";
 import { activityNow, registerNow } from "../core/drawer.js";
 import { md } from "../core/markdown.js";
@@ -45,5 +45,5 @@ registerNow("proposing", activityNow("Revising the proposal"));
 // The retro's note on the merged ticket: what it concluded, and what it cost.
 registerItem("retro", (it) => {
   const cost = Number(it.meta.costUsd ?? 0);
-  return el("div", { className: "item retro" }, el("strong", {}, "Retro"), `: ${it.text}`, cost ? ` ($${cost.toFixed(3)})` : "");
+  return el("div", { className: "item retro" }, el("strong", {}, "Retro"), `: ${it.text}`, cost ? ` (${money(cost)})` : "");
 });

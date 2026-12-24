@@ -13,9 +13,9 @@
 .row.backlog:hover { box-shadow: var(--shadow); }
 /* What an issue waits for: Ready, Blocked by #x (links), or a cycle to untangle. */
 .row.backlog .dep { display: inline-block; margin-right: 6px; padding: 0 8px; border-radius: var(--r-pill); background: var(--fill); color: var(--label-2); }
-.row.backlog .dep.ready { color: var(--tone-success); }
-.row.backlog .dep.cycle { color: var(--tone-danger); }
-.row.backlog .dep.blocked { background: color-mix(in srgb, var(--tone-danger) 12%, transparent); color: var(--tone-danger); }
+.row.backlog .dep.ready { color: color-mix(in srgb, var(--tone-success) 75%, var(--label)); } /* the tone alone on the fill is under 4.5:1 */
+.row.backlog .dep.cycle { color: color-mix(in srgb, var(--tone-danger) 75%, var(--label)); }
+.row.backlog .dep.blocked { background: color-mix(in srgb, var(--tone-danger) 12%, transparent); color: color-mix(in srgb, var(--tone-danger) 75%, var(--label)); }
 /* The Backlog screen: its bar (count, List | Graph, Suggest dependencies), the suggestions, then the list or graph. */
 #backlog { flex: 1; min-height: 0; overflow: auto; padding: var(--space-4) var(--space-5) var(--space-5); }
 #backlog[hidden] { display: none; }

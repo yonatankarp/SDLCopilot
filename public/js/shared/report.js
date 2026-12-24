@@ -1,12 +1,11 @@
 // The report's data (kept with the Debug tab's functions it is built on, runs.js, so the two can't disagree): one
 // calculation for the server's report.md and (through runs.js) the Debug tab. No DOM: the server imports it.
 import { askGroups, buildTree, costByPhase, isFailed, timeSplit } from "./runs.js";
-import { duration } from "../core/format.js";
+import { duration, money } from "../core/format.js";
 
 export const NOT_COUNTED = new Set(["Done", "Stopped"]);
 export const TOOL_ASK_STATUS = "needs_input";
 
-const money = (n) => `$${(n || 0).toFixed(2)}`;
 
 /** One row per status the ticket passed through, in the order it first entered it. */
 export function statusRows(timeline, statuses, now) {

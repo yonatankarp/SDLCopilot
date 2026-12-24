@@ -49,6 +49,33 @@ export function keepFocus(root, draw) {
   same?.focus({ preventScroll: true });
 }
 
+/**
+ * Arrow keys (down and up in a vertical list), Home and End move between a tablist's tabs and open the one they
+ * reach; only the open tab is in the Tab order. Returns sync(), to call after the selected tab changes.
+ */
+export function roveTabs(list) {
+  const all = () => [...list.querySelectorAll('[role="tab"]')];
+  const usable = () => all().filter((t) => !t.hidden && !t.disabled);
+  const sync = () => {
+    const on = usable().find((t) => t.ariaSelected === "true") ?? usable()[0];
+    for (const t of all()) t.tabIndex = t === on ? 0 : -1;
+  };
+  list.addEventListener("keydown", (e) => {
+    const tabs = usable();
+    const i = tabs.indexOf(document.activeElement);
+    if (i < 0) return;
+    const [next, prev] = list.ariaOrientation === "vertical" ? ["ArrowDown", "ArrowUp"] : ["ArrowRight", "ArrowLeft"];
+    const j = { [next]: i + 1, [prev]: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (j === undefined) return;
+    e.preventDefault();
+    const t = tabs[(j + tabs.length) % tabs.length];
+    t.focus();
+    t.click();
+  });
+  sync();
+  return sync;
+}
+
 /** How long ago, in plain words. */
 export const ago = (ts) => {
   const m = Math.floor((Date.now() - ts) / 60_000);

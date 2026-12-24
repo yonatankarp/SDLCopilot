@@ -35,6 +35,7 @@ async function open(page: Page, title: string) {
   await expect(page.locator("#d-title")).toHaveText(title);
 }
 // The tests share one board: a title of its own per run finds this run's card.
+const home = (page: Page) => page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
 const unique = (title: string) => `${title} ${Math.random().toString(36).slice(2, 7)}`;
 // A redraw, as an item event makes one: a harmless item (a tool call, not shown on Now) arrives, so the screen's
 // signature changes and Now is built again, through the page's own modules.
@@ -169,6 +170,7 @@ test("Blank, spec first: approve the spec and the plan, the ticket ends as an op
   await expect(page.locator("#now-body")).toContainText("math.js");
   await page.getByRole("button", { name: "Open diff" }).click();
   await expect(page.locator("#diff-dialog pre")).toContainText("+export const add = (a, b) => a + b;");
+  expect((await new AxeBuilder({ page }).include("#diff-dialog").withTags(["wcag2a", "wcag2aa"]).analyze()).violations.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => `${n.target.join(" ")} ${n.any.map((c) => c.message).join(" ")}`).join(", ")})`)).toEqual([]);
   await page.locator("#diff-close").click(); // the diff's own Close (the drawer has one too)
   await page.getByRole("tab", { name: "Debug" }).click();
   await expect(page.getByRole("tabpanel")).toContainText("build");
@@ -350,10 +352,29 @@ test("keyboard only: Enter on a row's title opens the ticket; its button, with S
   await page.keyboard.press("Enter");
   await expect(page.locator("#drawer")).toBeVisible();
   await expect(page.locator("#d-title")).toHaveText(title);
+  await expect(page.locator("#d-title")).toBeFocused(); // the focus goes into the drawer
 
-  await page.getByRole("button", { name: "Close" }).click();
+  // The tabs: arrow keys move between them and open the one they reach; only the open one is a Tab stop.
+  const conversation = page.getByRole("tab", { name: "Conversation" });
+  const debug = page.getByRole("tab", { name: "Debug" });
+  await conversation.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(debug).toBeFocused();
+  await expect(debug).toHaveAttribute("aria-selected", "true");
+  await expect(debug).toHaveAttribute("tabindex", "0");
+  await expect(conversation).toHaveAttribute("tabindex", "-1");
+  await page.keyboard.press("Home");
+  await expect(conversation).toBeFocused();
+  await expect(conversation).toHaveAttribute("aria-selected", "true");
+
+  // Escape closes the menu first, then the drawer, and the focus goes back to the row it was opened from.
+  await page.locator("#d-menu summary").click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#d-menu")).not.toHaveAttribute("open", "");
+  await expect(page.locator("#drawer")).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(page.locator("#drawer")).toBeHidden();
-  await row.locator(".row-title").focus();
+  await expect(row.locator(".row-title")).toBeFocused();
   await page.keyboard.press("Tab"); // the next stop in the row is its button
   await expect(row.getByRole("button", { name: "Approve spec" })).toBeFocused();
   await page.keyboard.press("Space");
@@ -395,6 +416,78 @@ test("accessibility: the board, the dialog, the drawer (Debug too) and the Repor
     await page.emulateMedia({ colorScheme: scheme });
     expect(await scan("#report")).toEqual([]);
   }
+});
+
+test("accessibility: the nav, the header, the Backlog (both modes) and Settings in dark mode pass axe's WCAG A/AA rules", async ({ page }) => {
+  const scan = async (include: string) => (await new AxeBuilder({ page }).include(include).withTags(["wcag2a", "wcag2aa"]).analyze()).violations.map((v) => `${v.id}: ${v.help} (${v.nodes.map((n) => n.target.join(" ")).join(", ")})`);
+  await home(page);
+  await expect(page.locator("#nav-items a").first()).toBeVisible();
+  expect(await scan("#nav")).toEqual([]);
+  expect(await scan("main > header")).toEqual([]);
+  await page.getByRole("navigation", { name: "Screens" }).getByRole("link", { name: /^Backlog/ }).click();
+  await expect(page.locator("#backlog")).toBeVisible();
+  await expect(page.locator("#backlog")).not.toContainText("Loading");
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    expect(await scan("#backlog"), `backlog ${scheme}`).toEqual([]);
+    expect(await scan("#nav"), `nav ${scheme}`).toEqual([]);
+  }
+  await page.getByRole("navigation", { name: "Screens" }).getByRole("link", { name: "Settings" }).click();
+  await expect(page.locator("#settings .settings-layout")).toBeVisible();
+  expect(await scan("#settings"), "settings dark").toEqual([]);
+});
+
+test("conversation: an item event keeps the drawn cards, and an open Thinking stays open", async ({ page }) => {
+  await open(page, "Long ticket");
+  // A thinking item arrives, as an item event brings it; you open it.
+  await page.evaluate((s) => import(s).then((st) => st.setItem({ id: `thinking-${Date.now()}`, ticketId: st.state.selectedId, kind: "thinking", ts: Date.now(), text: "pondering", meta: {} })), stateModule);
+  const thinking = page.locator("#items details.thinking").last();
+  await thinking.locator("summary").click();
+  await expect(thinking).toHaveAttribute("open", "");
+  const first = await page.locator("#items > .item").first().elementHandle();
+  await redraw(page); // a tool call arrives: nothing new to show in the conversation
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  expect(await first!.evaluate((n) => n.isConnected), "the first message is still the node in the page").toBe(true);
+  await expect(thinking).toHaveAttribute("open", "");
+  await page.locator("#d-close").click();
+});
+
+test("board: a redraw (the minute tick, a ticket event) keeps the keyboard focus", async ({ page }) => {
+  await home(page);
+  const title = card(page, "Seed queued").locator(".row-title");
+  await title.focus();
+  await page.evaluate((s) => import(s).then((m) => (m.redraw("board"), new Promise(requestAnimationFrame))), stateModule);
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  await expect(title).toBeFocused();
+});
+
+test("Settings: what you type in the next box survives the save of the one you left", async ({ page }) => {
+  await home(page);
+  await page.getByRole("navigation", { name: "Screens" }).getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("navigation", { name: "Settings sections" }).getByRole("tab", { name: /Budget/ }).click();
+  const a = page.getByLabel("Per run", { exact: true });
+  const b = page.getByLabel("Per build run", { exact: true });
+  try {
+    await a.fill("2");
+    await b.click(); // leaving the first box saves it; you type in the next one at once
+    await expect(b).toBeFocused();
+    await page.keyboard.type("3", { delay: 50 });
+    await expect(page.locator(".setting", { hasText: "MAX_BUDGET_USD" }).locator(".saved-note")).toBeVisible();
+    await expect(page.locator(".saved-note")).toHaveCount(0); // the render 1.6 s later, when "Saved" goes
+    await expect(b).toHaveValue("3");
+    await expect(b).toBeFocused();
+    await expect(page.locator(".setting", { hasText: "MAX_BUILD_BUDGET_USD" })).not.toContainText("Saved"); // not saved half-typed
+  } finally {
+    for (const name of ["MAX_BUDGET_USD", "MAX_BUILD_BUDGET_USD"]) // leave the server as it was found
+      await page.evaluate((n) => fetch("/api/settings", { method: "POST", headers: { "X-SDLCopilot-Token": localStorage.token, "Content-Type": "application/json" }, body: JSON.stringify({ name: n, value: null }) }), name);
+  }
+});
+
+test("live updates open again after the stream is refused (a 401)", async ({ page }) => {
+  let calls = 0;
+  await page.route(/\/api\/events/, (route) => (++calls === 1 ? route.fulfill({ status: 401, contentType: "application/json", body: "{}" }) : route.continue()));
+  await home(page);
+  await expect.poll(() => calls, { timeout: 10_000 }).toBeGreaterThan(1);
 });
 
 test("Bug form without the spec: the answers are the request, and it goes straight to the plan", async ({ page }) => {

@@ -20,8 +20,35 @@ let pagedId = null;
 let hidden = null; // the item the Now screen shows: left out here
 /** Another ticket opened: one page again (a reload of the same ticket keeps the pages you opened). */
 export function resetPages() {
-  if (state.selectedId !== pagedId) [pagedId, limit] = [state.selectedId, PAGE];
+  if (state.selectedId !== pagedId) [pagedId, limit, drawn] = [state.selectedId, PAGE, new Map()];
 }
+
+// Each item's card is drawn once and kept while the item reads the same at the same place among its kind (a spec
+// card folds when a newer spec comes), also across a reload of the detail. So an open Thinking or output, and the
+// focus, survive a redraw, and the live region hears only the new cards.
+let drawn = new Map(); // item id → { sig, node }
+function cardOf(it, at, of) {
+  const sig = JSON.stringify([it, at, of]);
+  const prev = drawn.get(it.id);
+  if (prev?.sig === sig) return prev.node;
+  const node = (cards.get(it.kind) ?? plain)(it);
+  drawn.set(it.id, { sig, node });
+  return node;
+}
+
+/** Puts `nodes` in `box` in order, moving and removing as little as it can: nodes already there stay put. */
+function patch(box, nodes) {
+  const keep = new Set(nodes);
+  for (const n of [...box.childNodes]) if (!keep.has(n)) n.remove();
+  let at = box.firstChild;
+  for (const n of nodes) {
+    if (n === at) at = at.nextSibling;
+    else box.insertBefore(n, at);
+  }
+}
+
+const more = el("button", { type: "button", className: "link earlier-page" });
+let live = null; // the streamed text's block
 
 /** Draws the conversation, less `nowItem` (the id of the item the Now screen shows). */
 export function renderConversation(nowItem = hidden) {
@@ -35,10 +62,18 @@ export function renderConversation(nowItem = hidden) {
   // Only the latest messages are drawn: a long ticket has hundreds, and drawing them all made it slow to open.
   const cut = Math.max(0, shown.length - limit);
   messages = shown.length;
-  const more = cut ? [el("button", { type: "button", className: "link earlier-page", onclick: showEarlier }, `Show ${Math.min(PAGE, cut)} earlier of ${cut}`)] : [];
-  box.replaceChildren(...(state.detail || shown.length ? [...more, ...shown.slice(cut).map((it) => (cards.get(it.kind) ?? plain)(it))] : [detailPlaceholder("the conversation")]));
+  more.textContent = `Show ${Math.min(PAGE, cut)} earlier of ${cut}`;
+  const of = new Map(); // how many items of each kind; at: this one's place among them
+  const at = new Map(state.items.map((it) => [it, of.set(it.kind, (of.get(it.kind) ?? 0) + 1).get(it.kind) - 1]));
+  const nodes = state.detail || shown.length ? [...(cut ? [more] : []), ...shown.slice(cut).map((it) => cardOf(it, at.get(it), of.get(it.kind)))] : [detailPlaceholder("the conversation")];
   // Streamed text is hidden from screen readers: the finished item replaces it and is read once.
-  if (state.live) box.append(el("div", { className: `item ${state.live.kind} live`, ariaHidden: "true" }, state.live.text));
+  if (!state.live) live = null;
+  else {
+    if (live?.dataset.kind !== state.live.kind) (live = el("div", { className: `item ${state.live.kind} live`, ariaHidden: "true" })), (live.dataset.kind = state.live.kind);
+    live.textContent = state.live.text;
+    nodes.push(live);
+  }
+  patch(box, nodes);
   if (nearBottom) scroller.scrollTop = scroller.scrollHeight;
   placeEarlier();
 }
@@ -55,6 +90,7 @@ export function growLive() {
 }
 
 /** The next page of earlier messages, above what shows; the view stays on the message you were reading. */
+more.onclick = showEarlier;
 function showEarlier() {
   const chat = $("chat");
   const below = chat.scrollHeight - chat.scrollTop;

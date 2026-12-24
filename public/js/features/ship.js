@@ -1,4 +1,4 @@
-import { api, ask, el, loadFailed, loading, report, stylesheet, $ } from "../core/dom.js";
+import { api, ask, el, githubLink, loadFailed, loading, report, stylesheet, $ } from "../core/dom.js";
 import { registerItem } from "../core/conversation.js";
 import { activityNow, costLine, registerHead, registerNow, select } from "../core/drawer.js";
 import { ago } from "../core/ui.js";
@@ -11,11 +11,9 @@ stylesheet("/css/features/ship.css");
 document.body.append(el("dialog", { id: "diff-dialog", ariaLabel: "Changes" }, el("pre"), el("button", { type: "button", id: "diff-close" }, "Close")));
 $("diff-close").onclick = () => $("diff-dialog").close();
 
-const prLink = (url, text = url) => (/^https:\/\/github\.com\//.test(url ?? "") ? el("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, text) : null);
+registerHead((t) => [githubLink(t.prUrl, "Pull request ↗")].filter(Boolean));
 
-registerHead((t) => [prLink(t.prUrl, "Pull request ↗")].filter(Boolean));
-
-registerItem("ship", (it) => el("div", { className: "item ship" }, it.text, ...(it.meta.url ? [" ", prLink(it.meta.url) ?? it.meta.url] : [])));
+registerItem("ship", (it) => el("div", { className: "item ship" }, it.text, ...(it.meta.url ? [" ", githubLink(it.meta.url) ?? it.meta.url] : [])));
 
 async function openDiff() {
   const box = $("diff-dialog").querySelector("pre");
@@ -44,7 +42,7 @@ function changesList(t) {
     box.replaceChildren();
     if (changes) box.append(changes.length ? el("ul", { className: "changes-list" }, ...changes.map((c) => el("li", {}, el("code", {}, c.file), " ", el("span", { className: "add" }, `+${c.added}`), " ", el("span", { className: "del" }, `−${c.removed}`)))) : el("p", { className: "muted" }, "No changes."));
     if (changesError) box.append(el("p", { className: "muted" }, `The changes can't be loaded: ${changesError}`));
-    const links = el("p", {}, ...[prLink(t.prUrl ? `${t.prUrl}/files` : null, "Open on GitHub ↗")].filter(Boolean));
+    const links = el("p", {}, ...[githubLink(t.prUrl ? `${t.prUrl}/files` : null, "Open on GitHub ↗")].filter(Boolean));
     if (changes) {
       const open = el("button", { type: "button", className: "link" }, "Open diff");
       open.onclick = openDiff;
@@ -145,6 +143,6 @@ registerNow(["pr_held"], (t) => {
 registerNow("shipping", activityNow("Ship"));
 
 for (const [s, text, label] of [["merged", "Merged.", "merged"], ["pr_closed", "The pull request was closed without merging.", "closed"]])
-  registerNow(s, (t) => ({ turn: "lab", say: label, next: "", body: [el("p", {}, text, " ", ...[prLink(t.prUrl, "Pull request ↗")].filter(Boolean)), changesList(t), costLine(t)] }), { reads: ["run"] });
+  registerNow(s, (t) => ({ turn: "lab", say: label, next: "", body: [el("p", {}, text, " ", ...[githubLink(t.prUrl, "Pull request ↗")].filter(Boolean)), changesList(t), costLine(t)] }), { reads: ["run"] });
 
 $("drawer").addEventListener("select", () => $("diff-dialog").open && $("diff-dialog").close());

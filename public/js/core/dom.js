@@ -1,3 +1,4 @@
+import { money } from "./format.js";
 // Everything the agent produces is untrusted (it can echo repo files, web pages, prompt injections),
 // and this page can approve shell commands. So agent text is set via textContent, never as HTML, with one
 // exception: md() (markdown.js) renders Markdown through DOMPurify, which keeps only formatting tags and https links.
@@ -19,6 +20,9 @@ export function icon(paths) {
   }
   return svg;
 }
+
+/** A link to GitHub that opens in a new tab; null for any other address (a URL the server stored, not ours to trust). */
+export const githubLink = (url, text = url, props = {}) => (/^https:\/\/github\.com\//.test(url ?? "") ? el("a", { href: url, target: "_blank", rel: "noopener noreferrer", ...props }, text) : null);
 
 export function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -135,14 +139,13 @@ export function ask(after, { title, text, yes, no = "Keep it", run, danger = tru
       }
     };
     keep.onclick = () => end(false);
-    box.onkeydown = (e) => e.key === "Escape" && (e.stopPropagation(), end(false));
+    box.onkeydown = (e) => void (e.key === "Escape" && (e.stopPropagation(), end(false))); // void: a false return would cancel every other key
     after.after(box);
     keep.focus();
   });
 }
-export const money = (n) => `$${(n || 0).toFixed(2)}`;
+export { duration, money } from "./format.js"; // the one formatter of each, for the modules that draw
 /** A ticket's cost, against the cost cap when there is one; attention styling at or over it. */
 export const costSpan = (t) =>
   el("span", { className: t.capUsd != null && t.costUsd >= t.capUsd ? "cost over" : "cost" },
     t.capUsd != null ? `${money(t.costUsd)} / ${money(t.capUsd)}` : money(t.costUsd));
-export const duration = (ms) => (ms == null ? "" : ms < 60_000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.floor(ms / 60_000)}m ${Math.round((ms % 60_000) / 1000)}s`);

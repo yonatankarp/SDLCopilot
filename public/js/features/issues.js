@@ -1,4 +1,4 @@
-import { $, api, el, loadFailed, loading, money, report, stylesheet } from "../core/dom.js";
+import { $, api, el, githubLink, loadFailed, loading, money, report, stylesheet } from "../core/dom.js";
 import { current, registerScreen } from "../core/screens.js";
 import { registerHead } from "../core/drawer.js";
 import { openNewTicket, prefillTicket, registerTicketPart } from "../core/new-ticket.js";
@@ -130,7 +130,7 @@ registerTicketPart({
 });
 
 // The drawer links the ticket's issue.
-registerHead((t) => (t.issue ? [el("a", { href: t.issue.url, target: "_blank", rel: "noopener noreferrer", title: "The issue this ticket came from" }, `${t.issue.repo}#${t.issue.number} ↗`)] : []));
+registerHead((t) => [t.issue && githubLink(t.issue.url, `${t.issue.repo}#${t.issue.number} ↗`, { title: "The issue this ticket came from" })].filter(Boolean));
 
 // The backlog: the open issues of the repos you have tickets in, less those a ticket came from, each after the issues
 // it waits for (deps.js). Read from GitHub when those repos change and each time you open it; nothing is stored or

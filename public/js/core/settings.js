@@ -1,24 +1,13 @@
-import { $, api, el, loadFailed, loading, stylesheet } from "./dom.js";
+import { $, api, el, icon, loadFailed, loading, stylesheet } from "./dom.js";
 import { registerScreen } from "./screens.js";
 import { stepLabel } from "./state.js";
+import { keepFocus, roveTabs } from "./ui.js";
 
 // The Settings screen: a value saved here beats an npm start flag, which beats the environment variable. Changes
 // apply at once, except PORT and OPEN_BROWSER, which show "Restart to apply".
 // Sections down the side, a short title and the right control for each setting; the server's list says which exist,
 // what they mean and where each value comes from. A setting not described here still shows, as text, under Other.
 stylesheet("/css/core/settings.css");
-
-const svg = (d) => {
-  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  s.setAttribute("viewBox", "0 0 20 20");
-  s.setAttribute("aria-hidden", "true");
-  for (const p of d) {
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", p);
-    s.append(path);
-  }
-  return s;
-};
 
 // kind: text, number (unit), money, list (comma-separated), toggle (on/off values), choice (options), model, tier.
 const SECTIONS = [
@@ -158,7 +147,7 @@ function control(s, meta) {
   if (meta.kind === "number" || meta.kind === "money") Object.assign(input, { type: "number", min: 0, step: meta.kind === "money" ? "0.5" : "1", inputMode: "decimal" });
   if (meta.kind === "model") input.setAttribute("list", "settings-models");
   input.onchange = () => (input.value.trim() === current ? null : post(s.name, input.value.trim() === "" ? null : input.value));
-  input.onkeydown = (e) => e.key === "Enter" && input.blur();
+  input.onkeydown = (e) => void (e.key === "Enter" && input.blur()); // void: a false return would cancel every other key
   return el("div", { className: `field ${meta.kind}` },
     ...(meta.kind === "money" ? [el("span", { className: "affix" }, "$")] : []),
     input,
@@ -195,6 +184,20 @@ const matches = (s, q) => {
   return [s.name, s.meaning, meta.title, meta.hint ?? "", sec.title].join(" ").toLowerCase().includes(q);
 };
 
+/** `root` drawn as `fresh`'s tree, except `old` and its parents, which stay in place where `fresh` and its parents are. */
+function graft(root, old, fresh) {
+  for (let o = old, n = fresh; o.parentNode !== root; o = o.parentNode, n = n.parentNode) {
+    const kids = [...n.parentNode.childNodes];
+    const at = kids.indexOf(n);
+    for (const c of [...o.parentNode.childNodes]) if (c !== o) c.remove();
+    o.before(...kids.slice(0, at));
+    o.after(...kids.slice(at + 1));
+    const [op, np] = [o.parentNode, n.parentNode];
+    for (const { name } of [...op.attributes]) if (!np.hasAttribute(name)) op.removeAttribute(name);
+    for (const { name, value } of np.attributes) op.setAttribute(name, value);
+  }
+}
+
 function render(data) {
   last = data;
   const { file, settings } = data;
@@ -212,8 +215,8 @@ function render(data) {
   const tabs = sections.map(({ sec, list }) => {
     const changed = list.filter((s) => s.saved !== null).length;
     const hits = q ? list.filter((s) => matches(s, q)).length : null;
-    const b = el("button", { type: "button", role: "tab", className: "settings-tab", ariaSelected: String(!q && ui.tab === sec.id), disabled: q && !hits },
-      el("span", { className: "tab-icon", style: `--tab: var(${sec.tone})` }, svg(sec.icon)),
+    const b = el("button", { type: "button", role: "tab", id: `settings-tab-${sec.id}`, className: "settings-tab", ariaSelected: String(!q && ui.tab === sec.id), disabled: q && !hits },
+      el("span", { className: "tab-icon", style: `--tab: var(${sec.tone})` }, icon(sec.icon)),
       el("span", { className: "tab-title" }, sec.title),
       q ? el("span", { className: "tab-count" }, String(hits)) : changed ? el("span", { className: "tab-count changed", title: `${changed} saved here` }, String(changed)) : null);
     b.onclick = () => ((ui.tab = sec.id), (ui.query = ""), render(last));
@@ -226,19 +229,28 @@ function render(data) {
     ...(restart.length ? [el("div", { className: "settings-banner", role: "status" }, el("strong", {}, "Restart SDLCopilot to apply "), restart.join(" and "), ". The rest of your changes already apply.")] : []),
     ...(shown.length ? shown.map(({ sec, list }) => el("section", { className: "settings-section", ariaLabel: sec.title, style: `--tab: var(${sec.tone})` },
       el("div", { className: "section-head" },
-        el("span", { className: "tab-icon large" }, svg(sec.icon)),
+        el("span", { className: "tab-icon large" }, icon(sec.icon)),
         el("div", {}, el("h2", {}, sec.title), el("p", {}, sec.blurb))),
       el("div", { className: "settings-card" }, ...list.map(row)))) : [el("p", { className: "settings-empty" }, `No setting matches \u201c${ui.query}\u201d.`)]));
 
-  $("settings").replaceChildren(el("div", { className: "settings-layout" },
+  const tablist = el("div", { role: "tablist", ariaOrientation: "vertical", ariaLabel: "Sections", className: "settings-tabs" }, ...tabs);
+  roveTabs(tablist);
+  const layout = el("div", { className: "settings-layout" },
     el("nav", { className: "settings-nav", ariaLabel: "Settings sections" },
       el("h1", {}, "Settings"),
       search,
-      el("div", { role: "tablist", ariaOrientation: "vertical", className: "settings-tabs" }, ...tabs),
+      tablist,
       el("p", { className: "settings-order" }, "Saved here beats an ", el("code", {}, "npm start"), " flag, which beats the environment. A ticket's own tier and effort beat them all."),
       el("p", { className: "settings-file", title: file }, "Saved in ", el("code", {}, file))),
     body,
-    el("datalist", { id: "settings-models" }, ...["opus", "sonnet", "haiku"].map((m) => el("option", { value: m })))));
+    el("datalist", { id: "settings-models" }, ...["opus", "sonnet", "haiku"].map((m) => el("option", { value: m }))));
+  // A save draws the screen again, and again when "Saved" goes. The box you are typing in (the next one) is not
+  // drawn again: it and the boxes around it stay in the page and the rest is new, so the focus and every key you
+  // press stay with it (moving it would blur it, and the blur would save what you have typed so far).
+  const a = $("settings").contains(document.activeElement) && !ui.focus ? document.activeElement : null;
+  const fresh = a?.id && a.matches("input:not([type=checkbox]), textarea") ? layout.querySelector(`#${CSS.escape(a.id)}`) : null;
+  if (fresh && fresh.tagName === a.tagName) graft($("settings"), a, fresh);
+  else keepFocus($("settings"), () => $("settings").replaceChildren(layout));
   if (ui.focus) {
     const f = $(ui.focus);
     ui.focus = null;
