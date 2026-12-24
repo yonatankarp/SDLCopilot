@@ -14,6 +14,7 @@ After the review passes.
 - A GitHub repo gets a pull request on its own.
 - Any other repo gets a **Merge** button, which merges locally into a clean checkout on the branch the ticket started from.
 - When the pull request is merged or closed, or after a local merge, the worktree is removed. A merged ticket's branch is deleted too, locally and on GitHub; a closed one's stays.
+- A ticket that stopped and waits for you (Failed, Interrupted, a plan to approve) is still checked: if you merge its pull request on GitHub, it ends as **Merged** the same way. If the pull request is closed without merging, the ticket stays as it is.
 
 ## While the pull request is open
 
