@@ -6,7 +6,7 @@ As of 2026-12-24 11:04:29 UTC (in progress)
 
 | Status | Time | Entries |
 |---|---|---|
-| Queued | 4.6s | 4 |
+| Queued | 4.8s | 4 |
 | Running | 5m 6s | 3 |
 | Answer needed | 1m 34s | 1 |
 | Split the ticket? | 49.8s | 1 |
@@ -22,7 +22,7 @@ As of 2026-12-24 11:04:29 UTC (in progress)
 | SDLCopilot working | 0s | 0% |
 | Waiting for you | 17m 6s | 68% |
 | Waiting for CI | 0s | 0% |
-| Queued | 4.6s | 0% |
+| Queued | 4.8s | 0% |
 | Total | 25m 3s | 100% |
 
 ## Asks
