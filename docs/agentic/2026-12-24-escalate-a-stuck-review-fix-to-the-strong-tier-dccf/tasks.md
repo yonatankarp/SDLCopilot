@@ -6,7 +6,7 @@ Progress: 2 of 3 done
 |---|---|---|---|---|
 | 1 | Core: a job's own model, modelOf and buildRunFits | done | a905139 | passed |
 | 2 | Escalate a stuck review fix to strong in reviewStep, with tests | done | d742cc5 | passed |
-| 3 | Describe the escalation in the review guide | pending | - | - |
+| 3 | Describe the escalation in the review guide | in progress | - | - |
 
 ## Notes
 
