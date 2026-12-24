@@ -7,7 +7,7 @@ import type { StatusInfo } from "../../core/statuses.ts";
 import type { Ticket } from "../../core/store.ts";
 import { READY_LABEL, autoInFlight } from "./auto.ts";
 import { type BacklogIssue, formSections, getIssue, issueNow, listIssues, renderIssue, TRUSTED } from "./github.ts";
-import { prefillFrom, type PrefillForm } from "./prefill.ts";
+import { prefillFrom } from "./prefill.ts";
 import { fingerprint, type Link as Suggestion, SUGGEST_SCHEMA, type SuggestIssue, suggestPrompt, validLinks } from "./suggest.ts";
 
 /** The step a status shows on the issue, as a label; null: none (merged, the issue is closed). */

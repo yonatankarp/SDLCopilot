@@ -1,6 +1,7 @@
 import type { SDKResultSuccess } from "@anthropic-ai/claude-agent-sdk";
 import type { Core, Job, Run } from "./feature.ts";
-import type { Ticket } from "./store.ts";
+import { when } from "./markdown.ts";
+import type { Item, Ticket } from "./store.ts";
 
 /**
  * The round loop a review-like step shares (the review, the security review): queue the reviewer with its round,
@@ -58,4 +59,16 @@ export function reviewStep<Out extends { summary: string; findings: unknown[] },
       enqueue(ticket.id, step.fixPrompt(v.blocking), { resume: true, fix: true, label: `fix after ${step.label} ${r + 1}`, counters: core.withCounters(job, { round: r + 1 }) });
     },
   };
+}
+
+/** The audit file of a review-like step: every round of `kind`, oldest first, with its verdict and findings; null with no round. */
+export function renderRounds(t: Ticket, items: Item[], kind: string, heading: string, extra?: (round: Item) => string[]): string | null {
+  const rounds = items.filter((i) => i.kind === kind);
+  if (!rounds.length) return null;
+  const out = [`# ${heading}: ${t.title}`, "", "| | |", "|---|---|", `| Ticket | \`${t.id}\` |`, `| Rounds | ${rounds.length} |`];
+  for (const r of rounds) {
+    const verdict = Number(r.meta.blocking) ? `${r.meta.blocking} blocking, sent back to the build` : "passed";
+    out.push("", `## Round ${r.meta.round}: ${verdict}`, "", `${when(r.ts)} · ${r.meta.tier} (${r.meta.effort}), ${r.meta.model}`, "", r.text, ...(extra?.(r) ?? []));
+  }
+  return out.join("\n") + "\n";
 }

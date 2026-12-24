@@ -335,7 +335,7 @@ test("the reviewer's security flag is stored in meta.security", async () => {
     [{ relevant: true, reason: "builds a shell command" }, { relevant: true, reason: "builds a shell command" }],
     [undefined, { relevant: false, reason: "" }],
   ] as const) {
-    const { store, runner, statusIs, core } = setup(async function* (o) {
+    const { store, runner, statusIs } = setup(async function* (o) {
       yield isReview(o) ? flagged(security) : result(0.01);
     }, "build", { review: { maxRounds: 1, diff: () => "+x" } }) as any;
     const done = statusIs("done");

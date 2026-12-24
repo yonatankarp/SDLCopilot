@@ -125,7 +125,6 @@ function setup(opts: { github?: boolean; issue?: number; query?: QueryFn; maxPrR
     ...(opts.more ?? []),
   ] });
   if (opts.issue) lab.created(store.getTicket("t-1")!, { baseBranch: ticket.baseBranch!, body: { issue: opts.issue } });
-  type Shipper = { hold: (id: string, on: boolean) => Promise<void>; ciOf: (id: string) => { checks: unknown[]; readAt: number; draft: boolean } | null; afterDone: (id: string) => void; ship: (id: string) => Promise<void>; poll: () => Promise<void>; mergeHeld: (id: string) => Promise<void>; heldOf: (id: string) => { sha: string | null; files: string[]; pausedBy: string | null } | null };
   const shipper = lab.feature("ship")!;
   let runLog = "Run npm test\n  not ok 1 - add\n  Error: expected 5, got -1\n";
   const settled = async () => {

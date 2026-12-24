@@ -2,7 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import fs from "node:fs";
-import path from "node:path";
 import { openStore } from "../../../src/core/store.ts";
 import { formSections } from "../../../src/features/issues/github.ts";
 import { issues } from "../../../src/features/issues/index.ts";
