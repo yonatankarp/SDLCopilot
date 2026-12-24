@@ -67,14 +67,20 @@ export function ciRows(rollup: Check[]): { name: string; state: "pending" | "pas
   });
 }
 
-/** Where the checks stand on the PR's head commit. "none": no checks at all (then the lab never merges). */
-export function checksOf(rollup: Check[]): { state: "none" | "pending" | "failed" | "passed"; failed: Check[] } {
+/**
+ * Where the checks stand on the PR's head commit. "none": no checks at all (then the lab never merges).
+ * `required`: the checks GitHub's rules require to merge, when it requires some. Then only those are waited for, as
+ * GitHub's own auto-merge does: a check it doesn't require (a reminder status, an optional scan) may stay pending.
+ * A failed check counts, required or not.
+ */
+export function checksOf(rollup: Check[], required?: string[] | null): { state: "none" | "pending" | "failed" | "passed"; failed: Check[] } {
   if (!rollup.length) return { state: "none", failed: [] };
   const failed = rollup.filter((c) => done(c) && !ok(c));
-  if (rollup.some((c) => !done(c))) return { state: "pending", failed };
+  const waitFor = required?.length ? rollup.filter((c) => required.includes(c.name ?? c.context ?? "")) : rollup;
+  if (!waitFor.length || waitFor.some((c) => !done(c))) return { state: "pending", failed };
   if (failed.length) return { state: "failed", failed };
   // Skipped or neutral checks alone (a dependabot job, before the real CI registers) prove nothing: no merge on them.
-  const ran = rollup.some((c) => (c.__typename === "StatusContext" ? c.state : c.conclusion) === "SUCCESS");
+  const ran = waitFor.some((c) => (c.__typename === "StatusContext" ? c.state : c.conclusion) === "SUCCESS");
   return { state: ran ? "passed" : "none", failed };
 }
 
