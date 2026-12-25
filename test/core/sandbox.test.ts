@@ -119,7 +119,7 @@ test("proof: a check whose grandchild left its process group (setsid) still ends
   assert.ok(r.durationMs < 5_000, `the check timed out at 300 ms but returned after ${r.durationMs} ms`);
 });
 
-test("proof: cancelling a visual capture lets the driver stop the app server it started (no SIGKILL first)", { skip: sbx.skip || (win && "the visual check isn't supported on Windows, and this proof needs POSIX process groups and SIGTERM") }, async () => {
+test("proof: cancelling a visual capture lets the driver stop the app server it started (no SIGKILL first)", sbx, async () => {
   const { run, probe, p } = fixture();
   const pidFile = path.join(p.worktree, "server.pid");
   // As driver.ts does: the app server in its own process group (detached, piped stdio), stopped by the driver's SIGTERM handler.
