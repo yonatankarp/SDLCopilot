@@ -5,7 +5,7 @@ Progress: 1 of 3 done
 | # | Item | Status | Commit | Check |
 |---|---|---|---|---|
 | 1 | Record which fix round each run is | done | e65ecfc | passed |
-| 2 | Phase outcomes and the tier table in the report model | pending | - | - |
+| 2 | Phase outcomes and the tier table in the report model | in progress | - | - |
 | 3 | Tiers per phase section on the Report screen, docs | pending | - | - |
 
 ## Notes
