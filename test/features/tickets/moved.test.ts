@@ -50,6 +50,8 @@ test("a renamed folder: the ticket list names it, and moving puts its tickets an
 });
 
 test("the server answers while git is slow: creating a ticket doesn't hold up other requests", async () => {
+  // In Git for Windows' sh a backslash escapes, so the hook and hooksPath get forward slashes.
+  const sh = (p: string) => p.replaceAll("\\", "/");
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "sdlcopilot-slowgit-")));
   const repo = path.join(dir, "repos", "big");
   fs.mkdirSync(repo, { recursive: true });
@@ -58,8 +60,8 @@ test("the server answers while git is slow: creating a ticket doesn't hold up ot
   git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "first");
   // A checkout that takes a second, as a big repo's worktree add does (re-roll: about 2 s).
   fs.mkdirSync(path.join(dir, "hooks"));
-  fs.writeFileSync(path.join(dir, "hooks", "post-checkout"), `#!/bin/sh\ntouch ${path.join(dir, "checkout-started")}\nsleep 1\n`, { mode: 0o755 });
-  git("config", "core.hooksPath", path.join(dir, "hooks"));
+  fs.writeFileSync(path.join(dir, "hooks", "post-checkout"), `#!/bin/sh\ntouch '${sh(path.join(dir, "checkout-started"))}'\nsleep 1\n`, { mode: 0o755 });
+  git("config", "core.hooksPath", sh(path.join(dir, "hooks")));
   const env = { DATA_DIR: path.join(dir, "data"), REPO_ROOTS: path.join(dir, "repos"), PORT: "", PR_POLL_MIN: "60" };
   fs.mkdirSync(env.DATA_DIR);
   const { server, call } = await serve(env);
@@ -330,7 +332,8 @@ test("proof: two follow-ups sent at once start one run, not two", async () => {
     a.send();
     b.send();
     const statuses = (await Promise.all([a.status, b.status])).sort();
-    // A second run would start right after its 202: give it 300 ms to show (a negative wait, so it has to be a time).
+    await until(() => prompts.length > 0, "run started for the accepted follow-up (no run started)");
+    // Then give a second run 300 ms to show (a negative wait, so it has to be a time).
     for (let i = 0; i < 30 && prompts.length < 2; i++) await new Promise((r) => setTimeout(r, 10));
     assert.deepEqual(statuses, [202, 409], `answers ${statuses}; runs started: ${prompts.length}`);
     assert.equal(prompts.length, 1);
