@@ -6,7 +6,7 @@ As of 2026-12-25 00:15:54 UTC (in progress)
 
 | Status | Time | Entries |
 |---|---|---|
-| Queued | 4.5s | 4 |
+| Queued | 4.7s | 4 |
 | Running | 7m 36s | 3 |
 | Answer needed | 1m 54s | 1 |
 | Approve spec | 2.7s | 1 |
@@ -21,7 +21,7 @@ As of 2026-12-25 00:15:54 UTC (in progress)
 | SDLCopilot working | 0s | 0% |
 | Waiting for you | 7h 52m | 98% |
 | Waiting for CI | 0s | 0% |
-| Queued | 4.5s | 0% |
+| Queued | 4.7s | 0% |
 | Total | 8h 4m | 100% |
 
 ## Asks
