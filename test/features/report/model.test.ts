@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 // @ts-ignore: browser module, plain JS
 import { askGroups, buildTree, costByPhase, timeSplit } from "../../../public/js/shared/runs.js";
 // @ts-ignore: browser module, plain JS
-import { aggregate, matchesFilter, renderReportMarkdown, rowOf, statusRows, ticketReport } from "../../../public/js/shared/report.js";
+import { aggregate, matchesFilter, phaseOutcomes, renderReportMarkdown, rowOf, statusRows, tierCells, tierTable, ticketReport } from "../../../public/js/shared/report.js";
 
 const M = 60_000;
 const STATUSES: Record<string, { column: string; label: string }> = {
@@ -162,4 +162,113 @@ test("matchesFilter: AC9", () => {
   assert.equal(matchesFilter(t, { from: "2026-12-02" }), false);
   assert.equal(matchesFilter(t, { from: "2026-12-01" }), true);
   assert.equal(matchesFilter(t, { to: "2026-11-30" }), false);
+});
+
+const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`);
+const outcome = (r: any, phase: string, tier?: string) => r.outcomes.find((o: any) => o.phase === phase && (tier === undefined || o.tier === tier));
+const trow = (reports: any[], phase: string, tier: string) => tierTable(reports).find((g: any) => g.phase === phase)?.rows.find((r: any) => r.tier === tier);
+
+test("phase outcomes: spec approved first time, plan revised once (AC1)", () => {
+  const items = [
+    run(0, { phase: "spec", tier: "strong", effort: "high", model: "opus", costUsd: 0.2, fixKind: null }), item("spec", 150, { state: "approved" }),
+    run(200, { phase: "plan", costUsd: 0.3, fixKind: null }), item("plan", 350, { state: "changes_requested" }),
+    run(400, { phase: "plan", costUsd: 0.1, fixKind: "revision" }), item("plan", 550, { state: "approved" }),
+  ];
+  const r = make({ items });
+  const spec = outcome(r, "spec");
+  assert.deepEqual({ tier: spec.tier, effort: spec.effort, model: spec.model, runs: spec.runs, firstPass: spec.firstPass, fixRounds: spec.fixRounds, cost: spec.cost },
+    { tier: "strong", effort: "high", model: "opus", runs: 1, firstPass: "yes", fixRounds: 0, cost: 0.2 });
+  const plan = outcome(r, "plan");
+  assert.equal(plan.firstPass, "no");
+  assert.equal(plan.fixRounds, 1);
+  near(plan.cost, 0.4);
+});
+
+test("build outcomes: check fix, clean pass, PR comments and conflicts, still running (AC2, AC3, AC4)", () => {
+  const ac2 = make({ items: [run(0, { costUsd: 0.4, fixKind: null }), run(10, { costUsd: 0.1, fixKind: "checks" }), run(20, { phase: "review", costUsd: 0.05, fixKind: null })], t: { status: "merged" } });
+  const b2 = outcome(ac2, "build");
+  assert.deepEqual([b2.firstPass, b2.fixRounds], ["no", 1]);
+  near(b2.cost, 0.5);
+  const ac3 = make({ items: [run(0, { fixKind: null })], t: { status: "done" } });
+  assert.deepEqual([outcome(ac3, "build").firstPass, outcome(ac3, "build").fixRounds], ["yes", 0]);
+  const ac4 = make({ items: [run(0, { fixKind: null }), run(10, { fixKind: null, label: "PR comments" }), run(20, { fixKind: null, label: "resolve conflicts" })], t: { status: "merged" } });
+  const b4 = outcome(ac4, "build");
+  assert.deepEqual([b4.firstPass, b4.fixRounds], ["yes", 0]);
+  near(b4.cost, 1.2);
+  const open = make({ items: [run(0, { fixKind: null })], t: { status: "running" } });
+  assert.equal(outcome(open, "build").firstPass, "undecided");
+});
+
+test("an escalated fix counts under strong; a CI fix is a fix round (AC5)", () => {
+  const one = make({ items: [run(0, { fixKind: null }), run(10, { phase: "build", fixKind: "review" }), run(20, { tier: "strong", costUsd: 0.7, fixKind: "review" })], t: { status: "running" } });
+  const bal = trow([one], "build", "balanced");
+  assert.deepEqual([bal.runs, bal.failed, bal.fixRounds], [1, 1, 1]);
+  const strong = trow([one], "build", "strong");
+  assert.deepEqual([strong.runs, strong.fixRounds, strong.avgFixRounds], [0, 1, null]);
+  near(strong.cost, 0.7);
+  assert.equal(tierCells(strong).fixRounds, "— (1 in all)");
+  const ci = make({ items: [run(0, { fixKind: null }), run(10, { fixKind: "ci" })], t: { status: "running" } });
+  assert.equal(outcome(ci, "build").fixRounds, 1);
+});
+
+test("reviewer phases show runs and cost, not first pass (AC6)", () => {
+  const items = [run(0, { phase: "review", tier: "strong", fixKind: null }), run(10, { phase: "review", tier: "strong", fixKind: null }), run(20, { phase: "security", tier: "strong", fixKind: null }), run(30, { phase: "plancheck", tier: "strong", fixKind: null })];
+  const reports = [make({ items })];
+  const review = trow(reports, "review", "strong");
+  assert.deepEqual([review.tracked, review.runs], [false, 2]);
+  near(review.cost, 0.8);
+  assert.equal(trow(reports, "security", "strong").runs, 1);
+  assert.equal(trow(reports, "plancheck", "strong").runs, 1);
+  const c = tierCells(review);
+  assert.equal(c.firstPass, "not applicable");
+  assert.equal(c.fixRounds, "not applicable");
+  assert.doesNotMatch(c.firstPass + c.fixRounds, /0/);
+});
+
+test("first-pass rate leaves out open runs (AC7)", () => {
+  const reports = [
+    make({ items: [run(0, { fixKind: null })], t: { status: "done" } }),
+    make({ items: [run(0, { fixKind: null }), run(10, { fixKind: "checks", costUsd: 0.1 })], t: { status: "done" } }),
+    make({ items: [run(0, { fixKind: null })], t: { status: "running" } }),
+  ];
+  const row = trow(reports, "build", "balanced");
+  assert.deepEqual([row.runs, row.firstPassRate, row.open], [3, 0.5, 1]);
+  const c = tierCells(row);
+  assert.equal(c.firstPass, "50%");
+  assert.ok(c.notes.includes("1 still open"));
+  near(row.avgFixRounds, 1 / 3);
+});
+
+test("tickets from before outcomes load as unknown (AC9)", () => {
+  const items = [run(0, { phase: "plan" }), run(10, { tier: undefined })];
+  const r = make({ items, t: { status: "merged" } });
+  assert.doesNotThrow(() => renderReportMarkdown(r, when));
+  const none = trow([r], "build", "");
+  assert.equal(none.tierLabel, "tier not recorded");
+  assert.deepEqual([none.unknown, none.withData], [1, 0]);
+  const c = tierCells(none);
+  assert.deepEqual([c.firstPass, c.fixRounds], ["unknown", "unknown"]);
+  const plan = trow([r], "plan", "balanced");
+  assert.deepEqual([plan.unknown, plan.withData, plan.runs], [1, 0, 1]);
+  assert.equal(tierCells(plan).firstPass, "unknown");
+});
+
+test("tier costs add up to the runs' cost (AC10)", () => {
+  const reports = [
+    make({ items: [run(0, { fixKind: null }), run(10, { tier: "strong", costUsd: 0.7, fixKind: "review" }), run(20, { phase: "review", fixKind: null })] }),
+    make({ items: [run(0, { phase: "spec" }), run(10, { tier: undefined })] }),
+  ];
+  const total = tierTable(reports).reduce((s: number, g: any) => s + g.rows.reduce((t: number, r: any) => t + r.cost, 0), 0);
+  near(total, aggregate(reports).totals.cost);
+  near(total, aggregate(reports).tiers.reduce((s: number, g: any) => s + g.rows.reduce((t: number, r: any) => t + r.cost, 0), 0));
+});
+
+test("tier groups come in phase order", () => {
+  const phases = ["build", "custom", "spec", "security", "plancheck", "plan", "review"];
+  const items: any[] = [];
+  phases.forEach((phase, i) => ["", "fast", "balanced", "strong"].forEach((tier, j) => items.push(run(i * 100 + j * 10, { phase, tier: tier || undefined, fixKind: null }))));
+  const groups = tierTable([make({ items })]);
+  assert.deepEqual(groups.map((g: any) => g.phase), ["spec", "plan", "plancheck", "build", "review", "security", "custom"]);
+  assert.deepEqual(groups[0].rows.map((r: any) => r.tier), ["strong", "balanced", "fast", ""]);
+  assert.equal(phaseOutcomes({ runs: [], items: [], ticket: ticket(), statuses: STATUSES }).length, 0);
 });

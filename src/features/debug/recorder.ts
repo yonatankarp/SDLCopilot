@@ -11,7 +11,7 @@ export function startRecording(core: Core, run: Run) {
   const decisions = new Map<string, string>();
   const runId = randomUUID();
   const ticketId = run.ticket.id;
-  const meta: Record<string, unknown> = { phase: run.phase.name, run: run.job.label ?? run.phase.name, fresh: run.fresh, ...run.model, startedAt: Date.now() };
+  const meta: Record<string, unknown> = { phase: run.phase.name, run: run.job.label ?? run.phase.name, fresh: run.fresh, fixKind: run.job.fixKind ?? null, ...run.model, startedAt: Date.now() };
   const save = () => core.addItem(ticketId, { kind: "run", text: String(meta.run), meta }, runId);
   return {
     decided: (toolUseId: string, how: string) => decisions.set(toolUseId, how),

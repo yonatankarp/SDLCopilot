@@ -1,12 +1,14 @@
 import type { SDKResultSuccess } from "@anthropic-ai/claude-agent-sdk";
-import type { Core, Job, Run } from "./feature.ts";
+import type { Core, FixKind, Job, Run } from "./feature.ts";
 import { when } from "./markdown.ts";
 import type { Item, Ticket } from "./store.ts";
 
 /**
  * The round loop a review-like step shares (the review, the security review): queue the reviewer with its round,
  * check its findings list, keep its verdict, then go on, stop at maxRounds, or send the blocking findings to a fix
- * run in the build's session. Each feature keeps its own prompts, statuses, settings and what it judges.
+ * run in the build's session. A stuck verdict (the fix fixed none of them) first gets one fix run on the strong tier,
+ * unless the fix just ran on strong, the round limit is reached, or the budget left is under one build run.
+ * Each feature keeps its own prompts, statuses, settings and what it judges.
  */
 export interface ReviewStep<Out, F> {
   /** The phase, the item kind of its verdicts, and the step continueAfter goes on from. */
@@ -25,7 +27,7 @@ export interface ReviewStep<Out, F> {
 }
 
 /** The review round of this cycle: the feature's own counter (core.counters). */
-type Round = { round: number };
+type Round = { round: number; escalated?: number };
 
 export function reviewStep<Out extends { summary: string; findings: unknown[] }, F>(core: Core, step: ReviewStep<Out, F>) {
   const { addItem, setStatus, enqueue, store } = core;
@@ -35,7 +37,7 @@ export function reviewStep<Out extends { summary: string; findings: unknown[] },
     /** Queues the reviewer on the ticket with this round's count. */
     queue(ticket: Ticket, job: Job, prompt: string): void {
       const r = round(job);
-      enqueue(ticket.id, prompt, { phase: step.name, label: `${step.label}, round ${r + 1}`, counters: core.withCounters(job, { round: r }) });
+      enqueue(ticket.id, prompt, { phase: step.name, label: `${step.label}, round ${r + 1}`, counters: core.withCounters(job, { ...core.counters<Round>(job), round: r }) });
     },
     /** The phase's onSuccess: the reviewer's verdict. */
     reviewed(run: Run, msg: SDKResultSuccess): void | Promise<void> {
@@ -52,11 +54,20 @@ export function reviewStep<Out extends { summary: string; findings: unknown[] },
       if (!v.blocking.length) return core.continueAfter(step.name, { ticket: store.getTicket(ticket.id)!, job, signal: run.signal });
       if (r >= step.maxRounds()) return void setStatus(ticket.id, step.failed);
       if (v.stuck) {
-        addItem(ticket.id, { kind: "error", text: v.stuck, meta: {} });
+        const build = core.modelOf(store.getTicket(ticket.id)!, "build");
+        const onStrong = !!core.counters<Round>(job).escalated || build.tier === "strong";
+        if (!onStrong && core.buildRunFits(ticket.id)) {
+          const model = { tier: "strong" as const, effort: build.effort, model: core.models.tiers.strong };
+          const label = `fix after ${step.label} ${r + 1}, escalated to strong`;
+          addItem(ticket.id, { kind: "setup", text: `The last fix fixed none of the blocking findings, so the lab is trying one round on the strong tier (${model.model}, ${model.effort} effort) before it stops for you: ${label}.`, meta: { escalated: true, from: build.tier, ...model, label } });
+          return void enqueue(ticket.id, step.fixPrompt(v.blocking), { resume: true, fix: true, fixKind: step.name as FixKind, label, model, counters: core.withCounters(job, { round: r + 1, escalated: 1 }) });
+        }
+        const why = onStrong ? "" : " The lab didn't try the strong tier first: what is left of the ticket's cost cap wouldn't cover another full run.";
+        addItem(ticket.id, { kind: "error", text: v.stuck + why, meta: {} });
         return void setStatus(ticket.id, step.failed);
       }
       // Only this step's count carries over (withCounters): the steps before it start fresh after the fix.
-      enqueue(ticket.id, step.fixPrompt(v.blocking), { resume: true, fix: true, label: `fix after ${step.label} ${r + 1}`, counters: core.withCounters(job, { round: r + 1 }) });
+      enqueue(ticket.id, step.fixPrompt(v.blocking), { resume: true, fix: true, fixKind: step.name as FixKind, label: `fix after ${step.label} ${r + 1}`, counters: core.withCounters(job, { round: r + 1 }) });
     },
   };
 }
