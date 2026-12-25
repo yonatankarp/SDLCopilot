@@ -43,3 +43,11 @@
 
 ## Test data
 - When the plan describes a test's data (for example "two follow-ups that match by keywords only"), build data that really has that property. Check that no other field makes it match another way (for example the ticket's changed files). Also assert the source reference the AC names, not only the ticket id.
+
+
+## UI text
+- Text a feature or the server writes for a card (for example a stop reason) can contain markdown backticks. Render it with `md()` like user and assistant cards, not as plain text, so the backticks do not show.
+
+
+## Test strength
+- When a fake reports a running total (for example `total_cost_usd` for the whole session), do not assert only the final value. Also assert an intermediate value that fails if the earlier step were dropped (for example `costUsd >= 0.02` right after the trip).
