@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-my1rgqo0-0207` |
-| Rounds | 2 |
+| Rounds | 3 |
 
 ## Round 1: 2 blocking, sent back to the build
 
@@ -64,6 +64,36 @@ The test code does what the plan asks. The cancel proof is skipped on Windows us
 
 - **AC4 not shown yet: no manual run of the test workflow on the branch**: AC4 asks for a workflow_dispatch run of test.yml on this branch. In that run the Windows job must pass the two moved.test.ts tests, report the cancel proof as skipped with the Windows reason, and Linux must stay green. Nothing in the change or on issue #222 shows such a run, and the sandboxed checks only ran on macOS. Run `gh workflow run test.yml --ref agent/the-nightly-test-run-is-red-0207` and record the result in the handoff. If macOS fails only with 'not acquired by Runner', say so. If Windows shows the order ["created","listed"], R3 applies and the server needs fixing, not the test.
 - **AC4 is missing**: I see no evidence of a workflow_dispatch run of test.yml on the branch (the Windows/Linux results). This needs CI on GitHub.
+
+### Suggestions
+
+- **A wrong status pair now shows up as 'no run started' instead of the status message** (`test/features/tickets/moved.test.ts`): The new `until` runs before `assert.deepEqual(statuses, [202, 409], …)`. If both replies came back 409, the test would fail after 10 s with 'no run started…' and would never print the more useful 'answers 409,409' message. The plan put the wait in this order, so this isn't a departure. Checking the statuses before the wait would give a clearer failure, and both claims would still be checked.
+
+## Round 1: passed
+
+2026-12-25 11:10:03 UTC · strong (high), opus
+
+This round's diff is mainly the merge from main (#233 and other main work). The only test changes against main are the two moved.test.ts edits in the plan. The visual-capture cancel proof in test/core/sandbox.test.ts is back to `sbx` with no Windows skip, as the decision asked, and the run the decision links shows it passing on Windows. The decision also records the manual test.yml run that AC4 needs, so the earlier AC4 findings are resolved and I found nothing new that blocks.
+
+### Acceptance criteria
+
+- ✓ **AC1**: The decision replaced R1's Windows skip. test/core/sandbox.test.ts:122 now uses `sbx` (the same as main after #233, so the diff has no change there). The decision's run 51697420677 shows the proof passing on Windows. On Linux and macOS it runs with its assertions unchanged.
+- ✓ **AC2**: moved.test.ts:53-64: the local `sh()` turns paths into forward slashes, the touch path is quoted, mode 0o755 is kept and core.hooksPath is converted. The 200/201/≥1000 ms/["listed","created"] assertions are unchanged. The decision's run 51695032255 shows it passing on Windows.
+- ✓ **AC3**: moved.test.ts:335-339: a 10 s `until` waits for the first run, so a run that starts about 2 s late is caught. The 300 ms window for a second run comes after it, so two runs fail `prompts.length === 1`. If no run starts, the timeout message says 'no run started'.
+- ✓ **AC4**: The decision records a manual test.yml run on the branch (51695032255). On Windows the two moved.test.ts tests pass, and the cancel proof was skipped as it was then. ubuntu-24.04, macos-15-intel, e2e and audit pass. The loops.test.ts failures came from main and were fixed by #233. Run 51697420677 shows the proof passing on Windows with no skip.
+- ✓ **AC5**: Against main, only the two planned tests in moved.test.ts change in the diff, and no Windows skip is added anywhere. The decision dropped the one skip R1 had allowed.
+
+### Planned tests
+
+- ✓ **sandbox.test.ts: proof: cancelling a visual capture … (Windows skip)**: The decision replaced the planned skip: the test goes back to `sbx` at test/core/sandbox.test.ts:122, matching main after #233. The decision's run shows it passing on Windows, so it is met as decided.
+- ✓ **moved.test.ts: the server answers while git is slow … (sh() forward-slash paths)**: moved.test.ts:53-64: local sh(), quoted touch path, mode 0o755 kept, core.hooksPath converted. The wait and the assertions are unchanged.
+- ✓ **moved.test.ts: proof: two follow-ups sent at once start one run, not two (wait for first run)**: moved.test.ts:335-339: `until` added with the planned message and the 10 s default bound. The 300 ms loop is kept with its updated comment, and both assertions are kept.
+
+### Previous round
+
+- ✓ fixed: **AC4 not shown yet: no manual run of the test workflow on the branch**: The decision records the manual test.yml run 51695032255 on the branch: the Windows tests pass, Linux and macOS-intel are green, and the loops failures came from main and are fixed by #233. The order on Windows was not reversed, so R3 did not apply.
+- ● still open (suggestion): **A wrong status pair now shows up as 'no run started' instead of the status message**
+- ✓ fixed: **AC4 is missing**: Same as F1: the decision supplies the workflow_dispatch run evidence that AC4 needs.
 
 ### Suggestions
 
