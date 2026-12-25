@@ -6,7 +6,7 @@ Progress: 2 of 3 done
 |---|---|---|---|---|
 | 1 | Record which fix round each run is | done | e65ecfc | passed |
 | 2 | Phase outcomes and the tier table in the report model | done | f3e931a | passed |
-| 3 | Tiers per phase section on the Report screen, docs | pending | - | - |
+| 3 | Tiers per phase section on the Report screen, docs | in progress | - | - |
 
 ## Notes
 
