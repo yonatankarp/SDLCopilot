@@ -18,4 +18,4 @@ Evidence:
 
 From ticket `t-my1fnuc8-e742`: Repo memory: give a ticket the findings and friction from past tickets that touched the same files
 
-State: pending
+State: approved
