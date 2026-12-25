@@ -39,3 +39,11 @@
 
 ## Docs
 - When you replace or rename a function, grep `docs/` for its old name and update design notes that still name it (for example `docs/design-notes/steps/09-autonomy.md`).
+
+
+## UI text
+- Text a feature or the server writes for a card (for example a stop reason) can contain markdown backticks. Render it with `md()` like user and assistant cards, not as plain text, so the backticks do not show.
+
+
+## Test strength
+- When a fake reports a running total (for example `total_cost_usd` for the whole session), do not assert only the final value. Also assert an intermediate value that fails if the earlier step were dropped (for example `costUsd >= 0.02` right after the trip).
