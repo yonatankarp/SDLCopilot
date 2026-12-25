@@ -11,7 +11,7 @@ import { blockedHosts, cantStart, type RunCheck } from "../../../src/features/ch
 import type { CheckResult } from "../../../src/core/sandbox.ts";
 import { openStore } from "../../../src/core/store.ts";
 import { mergeBaseInto } from "../../../src/core/worktree.ts";
-import { createTicket, makeLab, PASS, FAIL, setup, result } from "../../lab.ts";
+import { createTicket, makeLab, MODELS, PASS, FAIL, setup, result } from "../../lab.ts";
 
 test("no agreed command: the build finishes without checks", async () => {
   const { runner, checkCalls, statusIs } = setup(async function* () {
@@ -41,12 +41,15 @@ test("failing checks go back to the agent, which fixes them in the same session"
 });
 
 test("only the last fix round escalates to the plan model", async () => {
-  const { calls, runner, statusIs } = setup(async function* () {
+  const { calls, runner, statusIs, store } = setup(async function* () {
     yield result(0.01);
   }, "build", { checkCommand: "npm test", checks: [FAIL], maxFixRounds: 2 });
   const waiting = statusIs("checks_failed");
   runner.enqueue("t-1", "build");
   await waiting;
+  const buildRuns = store.listItems("t-1").filter((i) => i.kind === "run" && i.meta.phase === "build");
+  assert.deepEqual(buildRuns.map((i) => i.meta.fixKind), [null, "checks", "checks"]);
+  assert.equal(buildRuns.at(-1)!.meta.tier, MODELS.plan.tier, "the last fix round counts under the plan's tier");
   assert.deepEqual(calls.map((c) => c.model), ["sonnet", "sonnet", "opus"], "build, fix 1, fix 2 (the last)");
   assert.deepEqual(calls.map((c) => c.resume), [undefined, "s-1", "s-1"], "fixes stay in the build's session");
 });

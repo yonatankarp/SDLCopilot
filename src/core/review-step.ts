@@ -1,5 +1,5 @@
 import type { SDKResultSuccess } from "@anthropic-ai/claude-agent-sdk";
-import type { Core, Job, Run } from "./feature.ts";
+import type { Core, FixKind, Job, Run } from "./feature.ts";
 import { when } from "./markdown.ts";
 import type { Item, Ticket } from "./store.ts";
 
@@ -60,14 +60,14 @@ export function reviewStep<Out extends { summary: string; findings: unknown[] },
           const model = { tier: "strong" as const, effort: build.effort, model: core.models.tiers.strong };
           const label = `fix after ${step.label} ${r + 1}, escalated to strong`;
           addItem(ticket.id, { kind: "setup", text: `The last fix fixed none of the blocking findings, so the lab is trying one round on the strong tier (${model.model}, ${model.effort} effort) before it stops for you: ${label}.`, meta: { escalated: true, from: build.tier, ...model, label } });
-          return void enqueue(ticket.id, step.fixPrompt(v.blocking), { resume: true, fix: true, label, model, counters: core.withCounters(job, { round: r + 1, escalated: 1 }) });
+          return void enqueue(ticket.id, step.fixPrompt(v.blocking), { resume: true, fix: true, fixKind: step.name as FixKind, label, model, counters: core.withCounters(job, { round: r + 1, escalated: 1 }) });
         }
         const why = onStrong ? "" : " The lab didn't try the strong tier first: what is left of the ticket's cost cap wouldn't cover another full run.";
         addItem(ticket.id, { kind: "error", text: v.stuck + why, meta: {} });
         return void setStatus(ticket.id, step.failed);
       }
       // Only this step's count carries over (withCounters): the steps before it start fresh after the fix.
-      enqueue(ticket.id, step.fixPrompt(v.blocking), { resume: true, fix: true, label: `fix after ${step.label} ${r + 1}`, counters: core.withCounters(job, { round: r + 1 }) });
+      enqueue(ticket.id, step.fixPrompt(v.blocking), { resume: true, fix: true, fixKind: step.name as FixKind, label: `fix after ${step.label} ${r + 1}`, counters: core.withCounters(job, { round: r + 1 }) });
     },
   };
 }
