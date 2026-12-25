@@ -6,6 +6,120 @@ import { duration, money } from "../core/format.js";
 export const NOT_COUNTED = new Set(["Done", "Stopped"]);
 export const TOOL_ASK_STATUS = "needs_input";
 
+export const OUTCOME_PHASES = new Set(["spec", "plan", "build"]);
+export const PHASE_ORDER = ["spec", "plan", "plancheck", "build", "review", "security", "retro"];
+export const PHASE_LABELS = { spec: "Spec", plan: "Plan", plancheck: "Plan check", build: "Build", review: "Review", security: "Security review", retro: "Retro" };
+export const TIER_ORDER = ["strong", "balanced", "fast"];
+
+const phaseLabel = (phase) => (phase == null ? "no phase recorded" : (PHASE_LABELS[phase] ?? phase));
+const tierLabel = (tier) => (tier === "" ? "tier not recorded" : tier);
+const uniq = (list) => [...new Set(list.filter(Boolean))];
+
+/** Sorts by a known order, then unknown names in the order first seen; `last` always at the end. */
+function orderBy(entries, key, order, last) {
+  const seen = [];
+  for (const e of entries) if (!seen.includes(key(e))) seen.push(key(e));
+  const rank = (k) => (k === last ? 1e9 : order.includes(k) ? order.indexOf(k) : order.length + seen.indexOf(k));
+  return [...entries].sort((a, b) => rank(key(a)) - rank(key(b)));
+}
+
+/** One entry per phase and tier for a ticket: runs, first pass, fix rounds and cost. */
+export function phaseOutcomes({ runs, items, ticket, statuses }) {
+  const phases = new Map();
+  for (const r of runs) {
+    const phase = r.meta.phase ?? null;
+    if (!phases.has(phase)) phases.set(phase, []);
+    phases.get(phase).push(r);
+  }
+  const out = [];
+  for (const [phase, list] of phases) {
+    const first = list[0];
+    const tracked = OUTCOME_PHASES.has(phase);
+    const known = tracked && "fixKind" in first.meta;
+    let firstPass = "n/a";
+    if (tracked) {
+      if (!known) firstPass = "unknown";
+      else if (list.some((r) => r.meta.fixKind)) firstPass = "no";
+      else if ((phase === "spec" || phase === "plan") && items.some((i) => i.kind === phase && i.meta.state === "approved")) firstPass = "yes";
+      else if (phase === "build" && statuses[ticket.status]?.column === "Done") firstPass = "yes";
+      else firstPass = "undecided";
+    }
+    const tiers = new Map();
+    for (const r of list) {
+      const tier = r.meta.tier ?? "";
+      if (!tiers.has(tier)) tiers.set(tier, []);
+      tiers.get(tier).push(r);
+    }
+    const firstTier = first.meta.tier ?? "";
+    for (const [tier, rs] of tiers) {
+      const own = tier === firstTier;
+      out.push({
+        phase, tier, effort: rs[0].meta.effort ?? null, model: rs[0].meta.model ?? null,
+        efforts: uniq(rs.map((r) => r.meta.effort)), models: uniq(rs.map((r) => r.meta.model)),
+        runs: tracked ? (own ? 1 : 0) : rs.length,
+        firstPass: tracked ? (own ? firstPass : null) : "n/a",
+        fixRounds: known ? rs.filter((r) => r.meta.fixKind).length : null,
+        cost: rs.reduce((t, r) => t + (r.meta.costUsd ?? 0), 0),
+      });
+    }
+  }
+  return orderBy(orderBy(out, (e) => e.tier, TIER_ORDER, ""), (e) => e.phase, PHASE_ORDER, undefined);
+}
+
+/** Every report's outcomes merged: one group per phase, one row per tier. */
+export function tierTable(reports) {
+  const groups = new Map();
+  for (const rep of reports) {
+    for (const o of rep.outcomes ?? []) {
+      const tracked = OUTCOME_PHASES.has(o.phase);
+      if (!groups.has(o.phase)) groups.set(o.phase, { phase: o.phase, label: phaseLabel(o.phase), tracked, rows: new Map() });
+      const g = groups.get(o.phase);
+      if (!g.rows.has(o.tier)) g.rows.set(o.tier, { tier: o.tier, tierLabel: tierLabel(o.tier), tracked, runs: 0, passed: 0, failed: 0, open: 0, unknown: 0, withData: 0, fixRounds: 0, cost: 0, efforts: [], models: [] });
+      const row = g.rows.get(o.tier);
+      row.runs += o.runs;
+      row.cost += o.cost;
+      for (const e of o.efforts) if (!row.efforts.includes(e)) row.efforts.push(e);
+      for (const m of o.models) if (!row.models.includes(m)) row.models.push(m);
+      if (!tracked) continue;
+      if (o.firstPass === "yes") row.passed++;
+      else if (o.firstPass === "no") row.failed++;
+      else if (o.firstPass === "undecided") row.open++;
+      else if (o.firstPass === "unknown") row.unknown++;
+      if (o.fixRounds != null) row.fixRounds += o.fixRounds;
+      if (o.runs === 1 && o.fixRounds != null) row.withData++;
+    }
+  }
+  const list = orderBy([...groups.values()], (g) => g.phase, PHASE_ORDER, undefined);
+  return list.map((g) => ({
+    phase: g.phase, label: g.label, tracked: g.tracked,
+    rows: orderBy([...g.rows.values()], (r) => r.tier, TIER_ORDER, "").map((r) => ({
+      ...r,
+      firstPassRate: r.passed + r.failed ? r.passed / (r.passed + r.failed) : null,
+      avgFixRounds: r.withData ? r.fixRounds / r.withData : null,
+      costPerRun: r.runs ? r.cost / r.runs : null,
+    })),
+  }));
+}
+
+/** The display text of one tier row. */
+export function tierCells(row) {
+  const notes = [];
+  if (row.open > 0) notes.push(`${row.open} still open`);
+  if (row.unknown > 0) notes.push(`${row.unknown} not recorded`);
+  let fixRounds = "unknown";
+  if (!row.tracked) fixRounds = "not applicable";
+  else if (row.withData) fixRounds = row.avgFixRounds.toFixed(1) + (row.fixRounds > 0 ? ` (${row.fixRounds} in all)` : "");
+  else if (row.fixRounds) fixRounds = `— (${row.fixRounds} in all)`;
+  return {
+    firstPass: !row.tracked ? "not applicable" : row.firstPassRate == null ? "unknown" : `${Math.round(row.firstPassRate * 100)}%`,
+    notes: row.tracked ? notes : [],
+    fixRounds,
+    cost: money(row.cost),
+    perRun: row.costPerRun == null ? "—" : money(row.costPerRun),
+    detail: [row.efforts.join(", "), row.models.join(", ")].filter(Boolean).join(" · ") || "model not recorded",
+  };
+}
+
 
 /** One row per status the ticket passed through, in the order it first entered it. */
 export function statusRows(timeline, statuses, now) {
@@ -52,6 +166,7 @@ export function ticketReport({ ticket, items, timeline, statuses, now }) {
     split: timeSplit(timeline, statuses, now),
     asks: { tool, gates, total: tool.total + gates.total },
     phases: cost.rows,
+    outcomes: phaseOutcomes({ runs: tree.runs, items, ticket, statuses }),
     runs: tree.runs.length,
     failedRuns: tree.runs.filter(isFailed).length,
     cost: cost.total,
@@ -143,6 +258,7 @@ export function aggregate(reports) {
     split: { total, rows: rows.map((r) => ({ ...r, share: total > 0 ? r.ms / total : 0 })) },
     asks: { tool: merge(reports.map((r) => r.asks.tool.groups)), gates: merge(reports.map((r) => r.asks.gates.groups)), total: totals.asks },
     phases,
+    tiers: tierTable(reports),
   };
 }
 
