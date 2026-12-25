@@ -1,29 +1,29 @@
 # Report: Record each phase's outcome per tier and show it on the Report
 
-As of 2026-12-25 00:22:30 UTC (in progress)
+As of 2026-12-25 00:22:49 UTC (in progress)
 
 ## Time in each status
 
 | Status | Time | Entries |
 |---|---|---|
-| Queued | 5s | 6 |
-| Running | 12m 43s | 5 |
+| Queued | 5.1s | 6 |
+| Running | 13m 2s | 6 |
 | Answer needed | 1m 54s | 1 |
 | Approve spec | 2.7s | 1 |
 | Checking the plan | 3m 46s | 1 |
 | Approve plan | 7h 50m | 1 |
-| Running checks | 1m 27s | 2 |
+| Running checks | 1m 28s | 3 |
 
 ## Where the time went
 
 |  | Time | Share |
 |---|---|---|
-| Agent working | 16m 29s | 3% |
-| SDLCopilot working | 1m 27s | 0% |
+| Agent working | 16m 48s | 3% |
+| SDLCopilot working | 1m 28s | 0% |
 | Waiting for you | 7h 52m | 96% |
 | Waiting for CI | 0s | 0% |
-| Queued | 5s | 0% |
-| Total | 8h 10m | 100% |
+| Queued | 5.1s | 0% |
+| Total | 8h 11m | 100% |
 
 ## Asks
 
@@ -50,6 +50,6 @@ Needed you 5 times: 3 tool asks, 2 gates.
 | spec | 1 | 0 | strong (high), opus | $0.71 |
 | plan | 1 | 0 | strong (high), opus | $1.68 |
 | plancheck | 1 | 0 | strong (high), opus | $1.26 |
-| build | 2 | 0 | balanced (medium), sonnet | $0.57 |
+| build | 3 | 0 | balanced (medium), sonnet | $0.73 |
 
-Total: 5 runs, $4.22
+Total: 6 runs, $4.37

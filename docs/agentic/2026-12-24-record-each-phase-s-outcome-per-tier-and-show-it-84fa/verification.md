@@ -4,6 +4,7 @@
 |---|---|---|---|---|---|---|
 | 1 | 2026-12-25 00:21:28 UTC | item 1 | build | passed | 0 | 85.8s |
 | 2 | 2026-12-25 00:22:29 UTC | item 2 | build | passed | 0 | 0.8s |
+| 3 | 2026-12-25 00:22:49 UTC | item 3 | build | passed | 0 | 1.0s |
 
 ## Run 1
 
@@ -228,6 +229,72 @@ End of the output:
 ℹ skipped 0
 ℹ todo 0
 ℹ duration_ms 172.559375
+```
+
+## Run 3
+
+Command: `npx tsc && node --import ./test/tmp.ts --test --test-timeout=300000 test/features/report/model.test.ts test/features/report/route.test.ts test/docs/docs.test.ts test/core/ui-style.test.ts`
+
+End of the output:
+
+```
+✔ feature and core stylesheets use tokens, not raw colours (2.812791ms)
+✔ no decorative gradients or glows (1.309292ms)
+✔ no emoji in the page chrome (4.880458ms)
+✔ no remote assets (0.6455ms)
+✔ the Settings screen's styles stay on it: every selector starts with #settings (0.675333ms)
+✔ relative links in Markdown point at existing files (31.611ms)
+✔ the old name appears only in the design notes, the upgrade note, eval results and audit trails (91.039625ms)
+✔ LICENSE is MIT and package metadata declares it (0.4ms)
+✔ README: sections in order, badges, screenshots, no developer content (0.825834ms)
+✔ testing doc: four layers in order, what each catches and misses, #51 and links (0.21ms)
+✔ eval guide: task layout, adding a task, results and cost (0.189375ms)
+✔ architecture doc: pipeline diagram and one paragraph per problem, each linked to a design note (0.219958ms)
+✔ the user guide covers every topic (18.440459ms)
+✔ memory guide covers what is remembered and where it shows (0.196458ms)
+✔ the configuration guide has a table row for every setting the code reads (200.438375ms)
+✔ the budget defaults in the configuration guide and the Settings screen are the code's (0.323458ms)
+✔ visual-check guide covers R25 (0.125ms)
+✔ the upgrade note covers the rename (0.057083ms)
+✔ developer doc has layout, commands and screenshots (0.085958ms)
+✔ demo segments: idle sped up to fit, too much normal time is an error (0.842458ms)
+✔ the configuration guide states the priority order, the flag syntax and the restart-only settings (0.094833ms)
+✔ statusRows and split: AC2 (1.529958ms)
+✔ asks: AC3 (0.550125ms)
+✔ phases: AC4 (0.296541ms)
+✔ partial timing: AC5 (0.378292ms)
+✔ an incomplete status log never reads as 'never needed you' or 'No gates.' (0.174375ms)
+✔ table cells escape backslashes before pipes (0.129417ms)
+✔ a retro's cost on the ticket is not missing run data; cost nothing explains still is (0.333167ms)
+✔ partial runs (0.120042ms)
+✔ no asks: AC6 (0.164583ms)
+✔ markdown sections: AC1 content (0.305792ms)
+✔ same numbers as the Debug tab: AC8 (0.204666ms)
+✔ aggregate: AC10 (0.91125ms)
+✔ aggregate: empty: AC12 (0.066292ms)
+✔ matchesFilter: AC9 (0.972167ms)
+✔ phase outcomes: spec approved first time, plan revised once (AC1) (0.236959ms)
+✔ build outcomes: check fix, clean pass, PR comments and conflicts, still running (AC2, AC3, AC4) (0.178584ms)
+✔ an escalated fix counts under strong; a CI fix is a fix round (AC5) (0.228416ms)
+✔ reviewer phases show runs and cost, not first pass (AC6) (0.119417ms)
+✔ first-pass rate leaves out open runs (AC7) (0.110042ms)
+✔ tickets from before outcomes load as unknown (AC9) (0.17025ms)
+✔ tier costs add up to the runs' cost (AC10) (0.187875ms)
+✔ tier groups come in phase order (0.232541ms)
+✔ filters by repo and date: AC9 (4.981ms)
+✔ no match: AC12 (0.604083ms)
+✔ bad date gives 400 (0.601167ms)
+✔ a running ticket grows and is active: AC11 (0.648875ms)
+✔ artifacts gives report.md (0.750709ms)
+✔ tiers per phase follow the repo and date filters (AC8) (1.428208ms)
+ℹ tests 49
+ℹ suites 0
+ℹ pass 49
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 435.393709
 ```
 
 ## CI only
