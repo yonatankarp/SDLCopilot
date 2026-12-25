@@ -39,3 +39,7 @@
 
 ## Docs
 - When you replace or rename a function, grep `docs/` for its old name and update design notes that still name it (for example `docs/design-notes/steps/09-autonomy.md`).
+
+
+## Test data
+- When the plan describes a test's data (for example "two follow-ups that match by keywords only"), build data that really has that property. Check that no other field makes it match another way (for example the ticket's changed files). Also assert the source reference the AC names, not only the ticket id.
