@@ -67,7 +67,7 @@ The first start prints a `http://localhost:3457/#token=…` link, once. Open it;
 | `REPO_ROOTS` | `~/Projects` | Folders searched for git repos you can pick |
 | `DATA_DIR` | `~/.sdlcopilot` | Database, worktrees, the token's hash |
 | `PORT` | `3457` | Bound to 127.0.0.1 only |
-| `MAX_BUDGET_USD` | `1` | Per agent run |
+| `MAX_BUDGET_USD` | `5` | Per agent run, except the build (`MAX_BUILD_BUDGET_USD`) |
 | `MAX_PARALLEL` | `3` | Tickets whose agent runs at once |
 | `VERIFY_ALLOWED_DOMAINS` | (none) | Hosts checks may reach; none means no network |
 
