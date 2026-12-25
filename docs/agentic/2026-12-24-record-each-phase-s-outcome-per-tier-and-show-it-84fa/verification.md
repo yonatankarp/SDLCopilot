@@ -3,6 +3,7 @@
 | # | Time | Check | Round | Result | Exit | Duration |
 |---|---|---|---|---|---|---|
 | 1 | 2026-12-25 00:21:28 UTC | item 1 | build | passed | 0 | 85.8s |
+| 2 | 2026-12-25 00:22:29 UTC | item 2 | build | passed | 0 | 0.8s |
 
 ## Run 1
 
@@ -182,6 +183,51 @@ Updating the branch of ticket t-1: spawn git ENOENT
 ℹ skipped 0
 ℹ todo 0
 ℹ duration_ms 84980.880416
+```
+
+## Run 2
+
+Command: `npx tsc && node --import ./test/tmp.ts --test --test-timeout=300000 test/features/report/model.test.ts test/features/report/route.test.ts`
+
+End of the output:
+
+```
+✔ statusRows and split: AC2 (1.465959ms)
+✔ asks: AC3 (0.5665ms)
+✔ phases: AC4 (0.29325ms)
+✔ partial timing: AC5 (0.386167ms)
+✔ an incomplete status log never reads as 'never needed you' or 'No gates.' (0.169ms)
+✔ table cells escape backslashes before pipes (0.1475ms)
+✔ a retro's cost on the ticket is not missing run data; cost nothing explains still is (0.365542ms)
+✔ partial runs (0.12375ms)
+✔ no asks: AC6 (0.1125ms)
+✔ markdown sections: AC1 content (0.32775ms)
+✔ same numbers as the Debug tab: AC8 (0.214166ms)
+✔ aggregate: AC10 (0.472334ms)
+✔ aggregate: empty: AC12 (0.068292ms)
+✔ matchesFilter: AC9 (1.08375ms)
+✔ phase outcomes: spec approved first time, plan revised once (AC1) (0.22525ms)
+✔ build outcomes: check fix, clean pass, PR comments and conflicts, still running (AC2, AC3, AC4) (0.184666ms)
+✔ an escalated fix counts under strong; a CI fix is a fix round (AC5) (0.2985ms)
+✔ reviewer phases show runs and cost, not first pass (AC6) (0.135667ms)
+✔ first-pass rate leaves out open runs (AC7) (0.108333ms)
+✔ tickets from before outcomes load as unknown (AC9) (0.164125ms)
+✔ tier costs add up to the runs' cost (AC10) (0.216875ms)
+✔ tier groups come in phase order (0.384041ms)
+✔ filters by repo and date: AC9 (4.887792ms)
+✔ no match: AC12 (0.616625ms)
+✔ bad date gives 400 (0.611458ms)
+✔ a running ticket grows and is active: AC11 (0.895209ms)
+✔ artifacts gives report.md (0.928542ms)
+✔ tiers per phase follow the repo and date filters (AC8) (1.277709ms)
+ℹ tests 28
+ℹ suites 0
+ℹ pass 28
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 172.559375
 ```
 
 ## CI only
