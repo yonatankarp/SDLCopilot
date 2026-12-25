@@ -19,3 +19,5 @@ Chosen when the ticket is created; applied per phase.
 ## Settings
 
 `TIER_SPEC`, `TIER_PLAN`, `TIER_BUILD`, `TIER_REVIEW`, `MODEL_STRONG`, `MODEL_BALANCED`, `MODEL_FAST`.
+
+The Report screen's **Tiers per phase** section shows how each tier did, to help you choose these.
