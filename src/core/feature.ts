@@ -213,6 +213,8 @@ export interface Core {
 
 export type NewItem = { kind: string; text: string; meta: Record<string, unknown> };
 
+export type FixKind = "checks" | "review" | "security" | "ci" | "revision";
+
 export interface JobOptions {
   resume?: boolean;
   /** Its own phase; otherwise the ticket's. */
@@ -225,6 +227,8 @@ export interface JobOptions {
   model?: ModelChoice;
   /** A run fixing what a check or a review found: changing a test asks you. */
   fix?: boolean;
+  /** A counted fix round, for the Report's first-pass and fix-round numbers. Unset: not one (PR comments, conflicts, your follow-ups). */
+  fixKind?: FixKind;
   /** You started it (a reply, an approval, Continue): it runs over the cost cap, with the phase's full budget. */
   byYou?: boolean;
   /** Each feature's counts (by feature name), from core.withCounters. Reset when you start a run. */

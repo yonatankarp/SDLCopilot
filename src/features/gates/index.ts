@@ -149,7 +149,7 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
     if (next === "revise") {
       const feedback = `A fresh reader checked the plan against the approved spec and found this:\n\n${text}`;
       setDocState(ticketId, "plan", "changes_requested", feedback, { auto: true });
-      return void enqueue(ticketId, revisePrompt("plan", feedback), { resume: true });
+      return void enqueue(ticketId, revisePrompt("plan", feedback), { resume: true, fixKind: "revision" });
     }
     if (!passed && !auto) return toYou(ticketId);
     if (!auto) setStatus(ticketId, "plan_review"); // auto-approve never passes through Needs you (no notification, no issue label)
@@ -173,7 +173,7 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
     if (!approve) {
       setDocState(ticketId, kind, "changes_requested", feedback);
       addItem(ticketId, { kind: "user", text: feedback, meta: {} });
-      enqueue(ticketId, revisePrompt(kind, feedback), { resume: true, byYou: true });
+      enqueue(ticketId, revisePrompt(kind, feedback), { resume: true, byYou: true, fixKind: "revision" });
       return true;
     }
     const approved = feedback ? `Approved the ${kind}.\n\n${feedback}` : `Approved the ${kind}.`;

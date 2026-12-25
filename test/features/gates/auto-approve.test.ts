@@ -68,6 +68,7 @@ test("auto-approve: a plan the check flags goes back to the planner, then is bui
   assert.equal(calls[prompts.indexOf(revisions[0])].resume, "s-1", "in the planner's session");
   assert.ok(!(calls[prompts.indexOf(revisions[0])].tools as string[]).includes("AskUserQuestion"), "a revision can't ask");
   const plans = items.filter((i) => i.kind === "plan");
+  assert.deepEqual(items.filter((i) => i.kind === "run" && i.meta.phase === "plan").map((i) => i.meta.fixKind), [null, "revision", "revision"]);
   assert.deepEqual(plans.map((p) => p.meta.state), ["changes_requested", "changes_requested", "approved"]);
   assert.match(items.findLast((i) => i.kind === "auto")!.text, /after 2 revisions/);
   assert.deepEqual(seen.filter((s) => NEEDS_YOU.includes(s)), []);

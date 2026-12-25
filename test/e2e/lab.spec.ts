@@ -412,6 +412,7 @@ test("accessibility: the board, the dialog, the drawer (Debug too) and the Repor
   await page.locator("#d-close").click();
   await page.getByRole("navigation", { name: "Screens" }).getByRole("link", { name: "Report" }).click();
   await expect(page.locator("#report .viz-tiles")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tiers per phase" })).toBeVisible();
   for (const scheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     expect(await scan("#report")).toEqual([]);
