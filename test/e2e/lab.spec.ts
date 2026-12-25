@@ -323,7 +323,8 @@ test("Mark done on a ticket whose build changed nothing closes it as done, not c
   await card(page, title).locator(".row-title").click();
   const done = page.getByRole("button", { name: "Mark done" });
   await expect(done).toBeVisible();
-  await page.unroute(/\/api\/tickets\/[^/?]+$/);
+  // Wait for a detail fetch still in the handler (a live update can start one): a bare unroute lets it through, and its fulfill then throws.
+  await page.unrouteAll({ behavior: "wait" });
   await done.click();
   await expect(card(page, title)).not.toHaveClass(/stopped/);
   await expect(page.getByRole("button", { name: "Mark done" })).toHaveCount(0);

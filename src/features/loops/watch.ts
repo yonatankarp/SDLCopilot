@@ -111,7 +111,7 @@ export function describeTrip(t: Trip, worktree: string): { text: string; reason:
     return { reason, text: `Stopped: ${reason}. Reply to send it back to work with new directions, or cancel.` };
   }
   const rel = path.relative(worktree, t.file);
-  const shown = rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel : t.file;
+  const shown = rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel.split(path.sep).join("/") : t.file;
   const reason = `undid the same change to \`${shown}\` ${t.count} times`;
   return { reason, text: `Stopped: ${reason}. Reply to send it back to work, or cancel.` };
 }
