@@ -1,41 +1,43 @@
 # Report: The nightly test run is red
 
-As of 2026-12-24 16:20:39 UTC (in progress)
+As of 2026-12-25 00:19:02 UTC (in progress)
 
 ## Time in each status
 
 | Status | Time | Entries |
 |---|---|---|
-| Queued | 4.9s | 6 |
-| Running | 2m 23s | 5 |
-| Answer needed | 53.1s | 1 |
+| Queued | 5.2s | 8 |
+| Running | 2m 37s | 7 |
+| Answer needed | 59.2s | 2 |
 | Approve spec | 22s | 1 |
 | Checking the plan | 52.3s | 1 |
 | Approve plan | 5.6s | 1 |
-| Running checks | 1m 52s | 1 |
-| Reviewing | 38.6s | 1 |
-| Decision needed | 3ms | 1 |
+| Running checks | 3m 44s | 2 |
+| Reviewing | 1m 9s | 2 |
+| Decision needed | 7h 56m | 1 |
+| Review failed | 2ms | 1 |
 
 ## Where the time went
 
 |  | Time | Share |
 |---|---|---|
-| Agent working | 3m 54s | 54% |
-| SDLCopilot working | 1m 52s | 26% |
-| Waiting for you | 1m 21s | 19% |
+| Agent working | 4m 39s | 1% |
+| SDLCopilot working | 3m 44s | 1% |
+| Waiting for you | 7h 57m | 98% |
 | Waiting for CI | 0s | 0% |
-| Queued | 4.9s | 1% |
-| Total | 7m 11s | 100% |
+| Queued | 5.2s | 0% |
+| Total | 8h 6m | 100% |
 
 ## Asks
 
-Needed you 4 times: 1 tool asks, 3 gates.
+Needed you 6 times: 2 tool asks, 4 gates.
 
 ### Tool asks
 
 | Reason | Count |
 |---|---|
 | The agent asked a question | 1 |
+| Not covered by SDLCopilot's rules | 1 |
 
 ### Gates
 
@@ -44,6 +46,7 @@ Needed you 4 times: 1 tool asks, 3 gates.
 | Approve spec | 1 |
 | Approve plan | 1 |
 | Decision needed | 1 |
+| Review failed | 1 |
 
 ## Runs and cost per phase
 
@@ -52,7 +55,7 @@ Needed you 4 times: 1 tool asks, 3 gates.
 | spec | 1 | 0 | strong (high), opus | $0.37 |
 | plan | 1 | 0 | strong (high), opus | $0.46 |
 | plancheck | 1 | 0 | strong (high), opus | $0.34 |
-| build | 2 | 0 | balanced (medium), sonnet | $0.15 |
-| review | 1 | 0 | strong (high), opus | $0.20 |
+| build | 3 | 0 | balanced (medium), sonnet | $0.30 |
+| review | 2 | 0 | strong (high), opus | $0.41 |
 
-Total: 6 runs, $1.52
+Total: 8 runs, $1.88
