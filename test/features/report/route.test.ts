@@ -85,3 +85,18 @@ test("artifacts gives report.md", () => {
   const files = feature.artifacts!(store.getTicket("a1")!, []);
   assert.match(files["report.md"]!, /^# Report:/);
 });
+
+test("tiers per phase follow the repo and date filters (AC8)", () => {
+  const { store, add, get } = setup();
+  add("a1", "/r/a", day(1)); add("a2", "/r/a", day(5)); add("b1", "/r/b", day(5)); add("a3", "/r/a", day(6));
+  let n = 0;
+  const build = (id: string, createdAt: number, tier: string) =>
+    store.saveItem({ id: `t${++n}`, ticketId: id, kind: "run", text: "", ts: createdAt + 1000, meta: { phase: "build", run: "build", tier, effort: "high", model: "m", startedAt: createdAt + 1000, turns: 1, costUsd: 0.5, fixKind: null } });
+  build("a1", day(1), "strong"); build("a2", day(5), "balanced"); build("b1", day(5), "fast");
+  const filtered = get(`repo=${encodeURIComponent("/r/a")}&from=2026-12-05`);
+  const groups = filtered.summary.tiers;
+  assert.deepEqual(groups.map((g: any) => g.phase), ["build"]);
+  assert.deepEqual(groups[0].rows.map((r: any) => r.tier), ["balanced"]);
+  assert.deepEqual(get("").summary.tiers[0].rows.map((r: any) => r.tier), ["strong", "balanced", "fast"]);
+  assert.deepEqual(get(`repo=${encodeURIComponent("/r/a")}&from=2026-12-06`).summary.tiers, []);
+});

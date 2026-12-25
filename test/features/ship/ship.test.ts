@@ -470,6 +470,7 @@ test("a conflict with main: the agent resolves the files, the lab commits the me
   await s.shipper.poll();
   assert.equal(await s.rested(), "pr_open");
   assert.match(a.prompts[0], /`main`[\s\S]*- `math.js`/, "the base branch and the conflicted files");
+  assert.equal(s.store.listItems("t-1").filter((i) => i.kind === "run").at(-1)!.meta.fixKind, null, "a conflict run is not a fix round");
   assert.equal(git(s.bare, "rev-list", "--parents", "-n", "1", s.branch).split(" ").length, 3, "a merge commit");
   assert.equal(git(s.bare, "show", `${s.branch}:math.js`), "export const add = (a, b) => a + b; // both");
 });
@@ -572,6 +573,7 @@ test("CI failed: a fix run with the failed job's log; once per commit, then it w
   assert.equal(await s.rested(), "pr_open");
   assert.ok(s.calls.some((c) => c.join(" ") === "run view --job 22 --log-failed"));
   assert.match(a.prompts[0], /<job name="windows-latest">[\s\S]*expected 5, got -1/, "the failed job's name and log");
+  assert.equal(s.store.listItems("t-1").filter((i) => i.kind === "run").at(-1)!.meta.fixKind, "ci", "a CI fix is a counted fix round");
   await s.shipper.poll(); // same commit, still red
   assert.equal(s.store.getTicket("t-1")!.status, "pr_needs_you");
   assert.equal(a.prompts.length, 1, "no second run on the same commit");
@@ -678,6 +680,7 @@ test("review comments: only people with write access, not bots, each comment onc
   assert.equal(a.prompts.length, 1);
   assert.match(a.prompts[0], /octo on `math.js` line 1:\n  Call it sum/);
   assert.doesNotMatch(a.prompts[0], /push my code|Coverage|LGTM/, "not a stranger's, a bot's or an approval's");
+  assert.equal(s.store.listItems("t-1").filter((i) => i.kind === "run").at(-1)!.meta.fixKind, null, "a comments run is not a fix round");
   assert.equal(merges(s).length, 0, "comments come before merging");
   await s.shipper.poll();
   assert.equal(a.prompts.length, 1, "each comment once");

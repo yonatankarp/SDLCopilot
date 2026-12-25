@@ -128,8 +128,10 @@ require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(c.pid));
 process.on("SIGTERM", () => { try { process.kill(-c.pid, "SIGTERM"); } catch {} process.exit(1); });
 setTimeout(() => {}, 30000)`;
   const abort = new AbortController();
-  setTimeout(() => abort.abort(), 500);
-  await run(probe(driver), { signal: abort.signal });
+  const done = run(probe(driver), { signal: abort.signal });
+  // Cancel once the app server runs: a fixed delay can come before a slow sandbox has started the driver.
+  await until(() => fs.existsSync(pidFile), "app server's pid file").finally(() => abort.abort());
+  await done;
   const pid = Number(fs.readFileSync(pidFile, "utf8"));
   const isAlive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
   const alive = await until(() => !isAlive(), "the app server's exit", 5000).then(() => false, () => true);

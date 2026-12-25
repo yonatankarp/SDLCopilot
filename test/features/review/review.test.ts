@@ -95,6 +95,9 @@ test("a stuck review after a balanced fix tries one fix on the strong tier with 
     assert.equal(calls[4].effort, MODELS.build.effort);
     assert.equal(calls[4].resume, "s-1");
     assert.equal(prompts[4], prompts[2], "the same findings");
+    const buildRuns = store.listItems("t-1").filter((i) => i.kind === "run" && i.meta.phase === "build");
+    assert.deepEqual(buildRuns.map((i) => i.meta.fixKind), [null, "review", "review"]);
+    assert.deepEqual(buildRuns.map((i) => i.meta.tier), [MODELS.build.tier, MODELS.build.tier, "strong"]);
     const esc = escalations(store);
     assert.equal(esc.length, 1);
     assert.match(esc[0].text, /trying one round on the strong tier \(opus/);

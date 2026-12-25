@@ -4,6 +4,7 @@ import { duration } from "../core/format.js";
 import { columns, hbars, legend, stack, tiles } from "../core/charts.js";
 import { repoName } from "../core/state.js";
 import { registerScreen } from "../core/screens.js";
+import { tierCells } from "../shared/report.js";
 
 // The Report screen: the same measures as each ticket's report.md, totalled across tickets.
 stylesheet("/css/features/report.css");
@@ -29,6 +30,21 @@ function costPerDay(rows) {
   const out = [];
   for (let t = Date.parse(days[0]); t <= Date.parse(days.at(-1)); t += 86_400_000) out.push({ label: day(t), value: by.get(day(t)) ?? 0, text: money(by.get(day(t)) ?? 0) });
   return out;
+}
+
+/** The "Tiers per phase" section: one card per phase, one row per tier. */
+function tierSection(groups) {
+  const heading = el("h3", { className: "report-heading" }, "Tiers per phase");
+  const note = el("p", { className: "muted" }, "How each tier's work went, so you can set the TIER_* defaults on the Settings screen from data.");
+  if (!groups?.length) return [heading, note, none("No agent runs match these filters.")];
+  const cell = (text) => (text === "not applicable" ? el("td", { className: "muted" }, text) : td(text));
+  const table = (g) => el("table", {}, el("thead", {}, el("tr", {}, ...["Tier", "Runs", "First pass", "Fix rounds (avg)", "Cost", "Per run"].map(th))),
+    el("tbody", {}, ...g.rows.map((row) => {
+      const c = tierCells(row);
+      return el("tr", {}, td(el("strong", {}, row.tierLabel), el("div", { className: "report-tier-detail" }, c.detail)), td(String(row.runs)),
+        el("td", { className: c.firstPass === "not applicable" ? "muted" : "" }, c.firstPass, ...c.notes.map((n) => pill(n))), cell(c.fixRounds), td(c.cost), td(c.perRun));
+    })));
+  return [heading, note, el("div", { className: "report-cards report-tiers" }, ...groups.map((g) => card(g.label, table(g))))];
 }
 
 function render(data) {
@@ -81,6 +97,7 @@ function render(data) {
         : none("No agent runs recorded.")),
       card("Cost by day created", days.length > 1 ? columns(days, "Cost by day created") : none(`All on ${days[0]?.label}: ${money(t.cost)}.`)),
       card("Asks", el("h4", {}, "Tool asks"), countBars(s.asks.tool), el("h4", {}, "Gates"), countBars(s.asks.gates))),
+    ...tierSection(s.tiers),
     el("h3", { className: "report-heading" }, "Tickets"), main, ...(note ? [note] : []));
 }
 
