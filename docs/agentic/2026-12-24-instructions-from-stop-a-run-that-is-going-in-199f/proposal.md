@@ -32,4 +32,4 @@ Evidence:
 
 From ticket `t-my1fib20-ac40`: Stop a run that is going in circles: the same failing command, or the same file edited back and forth
 
-State: pending
+State: approved
