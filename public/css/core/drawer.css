@@ -73,6 +73,7 @@ form#followup[hidden] { display: none; }
 .item.tool { padding: 4px 10px; background: var(--fill); box-shadow: none; border-radius: var(--r-sm); font: var(--text-sm)/1.4 var(--mono); color: var(--label-2); }
 .item.tool summary { cursor: pointer; }
 .item.result { box-shadow: var(--shadow), inset 3px 0 0 var(--tone-success); }
+.item.stopped { box-shadow: var(--shadow), inset 3px 0 0 var(--tone-attention); }
 .item.error { box-shadow: var(--shadow), inset 3px 0 0 var(--tone-danger); color: var(--tone-danger); }
 .item.live { opacity: .75; }
 .item pre { margin: 6px 0 0; white-space: pre-wrap; font-size: var(--text-sm); }

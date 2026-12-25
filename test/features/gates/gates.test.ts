@@ -217,6 +217,9 @@ test("spec first: spec → changes → approved spec → plan (same session) →
   const specs = store.listItems("t-1").filter((i) => i.kind === "spec");
   assert.deepEqual(specs.map((s) => s.meta.state), ["changes_requested", "approved"]);
   assert.equal(specs[0].meta.feedback, "Cover negatives too.");
+  const runsOf = (phase: string) => store.listItems("t-1").filter((i) => i.kind === "run" && i.meta.phase === phase);
+  assert.deepEqual(runsOf("spec").map((i) => i.meta.fixKind), [null, "revision"], "the revision is a fix round, the first run is not");
+  assert.equal(runsOf("plan")[0].meta.fixKind, null);
   assert.equal(store.getTicket("t-1")!.phase, "build");
   assert.deepEqual(recorded, ["spec approved", "plan approved", "done"]);
   assert.equal(calls[4].resume, undefined);

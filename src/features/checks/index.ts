@@ -106,7 +106,7 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
     }
     const round = fixRound + 1;
     enqueue(ticket.id, fixPrompt(command, r), {
-      resume: true, fix: true, label: `fix after checks, round ${round}`, counters: core.withCounters(job, { ...counts, fixRound: round }), ...(round >= maxFixRounds() && lastRoundModel && { modelOf: lastRoundModel }),
+      resume: true, fix: true, fixKind: "checks", label: `fix after checks, round ${round}`, counters: core.withCounters(job, { ...counts, fixRound: round }), ...(round >= maxFixRounds() && lastRoundModel && { modelOf: lastRoundModel }),
     });
   }
 

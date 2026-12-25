@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { Core, NewItem, Run } from "../../core/feature.ts";
+import type { Core, NewItem, Run, RunStop } from "../../core/feature.ts";
 
 /**
  * The Debug tab's record of one run: one `run` item, written when the SDK's init arrives (what the run could use)
@@ -11,7 +11,7 @@ export function startRecording(core: Core, run: Run) {
   const decisions = new Map<string, string>();
   const runId = randomUUID();
   const ticketId = run.ticket.id;
-  const meta: Record<string, unknown> = { phase: run.phase.name, run: run.job.label ?? run.phase.name, fresh: run.fresh, ...run.model, startedAt: Date.now() };
+  const meta: Record<string, unknown> = { phase: run.phase.name, run: run.job.label ?? run.phase.name, fresh: run.fresh, fixKind: run.job.fixKind ?? null, ...run.model, startedAt: Date.now() };
   const save = () => core.addItem(ticketId, { kind: "run", text: String(meta.run), meta }, runId);
   return {
     decided: (toolUseId: string, how: string) => decisions.set(toolUseId, how),
@@ -31,6 +31,12 @@ export function startRecording(core: Core, run: Run) {
         });
         save();
       }
+    },
+
+    /** A feature stopped the run: the Debug record says why. */
+    stopped(why: RunStop): void {
+      meta.stop = why.meta;
+      save();
     },
 
     /** A tool's result learns how its call was allowed. */

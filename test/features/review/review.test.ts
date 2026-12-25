@@ -8,7 +8,7 @@ import { followUp, judge, renderReview, REVIEW_SCHEMA, reviewFixPrompt, reviewPr
 import { fixPrompt } from "../../../src/features/checks/prompts.ts";
 import type { CheckResult } from "../../../src/core/sandbox.ts";
 import { securityFixPrompt, type SecurityFinding } from "../../../src/features/security/prompts.ts";
-import { PASS, setup, msg, result, isReview, isSecurity, verdict, verdictFlag, secVerdict, BLOCKING, SUGGESTION } from "../../lab.ts";
+import { PASS, setup, msg, result, isReview, isSecurity, verdict, verdictFlag, secVerdict, BLOCKING, SUGGESTION, MODELS } from "../../lab.ts";
 import { SECURITY_PATTERNS } from "../../../src/features/security/patterns.ts";
 import { issues } from "../../../src/features/issues/index.ts";
 import type { Gh } from "../../../src/core/git.ts";
@@ -77,17 +77,98 @@ test("blocking findings go back to the build's session; a fix may change a test 
   assert.deepEqual(recorded, ["review failed"]);
 });
 
-test("a fix that changes none of the blocking findings stops for you, instead of sending the same list back again (ticket 1a22)", async () => {
-  const same = { summary: "s", findings: [{ ...BLOCKING, id: "F1" }], followUps: [{ id: "F1", status: "still open", severity: "blocking", reason: "" }] };
+const STUCK = { summary: "s", findings: [{ ...BLOCKING, id: "F1" }], followUps: [{ id: "F1", status: "still open", severity: "blocking", reason: "" }] };
+const reviewMsg = (out: unknown) => msg({ type: "result", subtype: "success", result: "", total_cost_usd: 0.03, num_turns: 3, session_id: "s-r", structured_output: out });
+const escalations = (store: ReturnType<typeof setup>["store"]) => store.listItems("t-1").filter((i) => i.kind === "setup" && i.meta.escalated);
+
+test("a stuck review after a balanced fix tries one fix on the strong tier with the same findings; stuck again, it stops for you (ticket 1a22)", async () => {
+  for (const autoApprove of [false, true]) {
+    const { store, calls, prompts, runner, statusIs } = setup(async function* (o) {
+      yield isReview(o) ? reviewMsg(STUCK) : result(0.01);
+    }, "build", { checkCommand: "npm test", checks: [PASS], review: { maxRounds: 5, diff: () => "+change" }, autoApprove });
+    const failed = statusIs("review_failed");
+    runner.enqueue("t-1", "build");
+    await failed;
+    assert.equal(calls.length, 6, "build, review, fix, review, strong fix, review: then it stops, rounds left or not");
+    assert.equal(calls[2].model, "sonnet");
+    assert.equal(calls[4].model, "opus");
+    assert.equal(calls[4].effort, MODELS.build.effort);
+    assert.equal(calls[4].resume, "s-1");
+    assert.equal(prompts[4], prompts[2], "the same findings");
+    const buildRuns = store.listItems("t-1").filter((i) => i.kind === "run" && i.meta.phase === "build");
+    assert.deepEqual(buildRuns.map((i) => i.meta.fixKind), [null, "review", "review"]);
+    assert.deepEqual(buildRuns.map((i) => i.meta.tier), [MODELS.build.tier, MODELS.build.tier, "strong"]);
+    const esc = escalations(store);
+    assert.equal(esc.length, 1);
+    assert.match(esc[0].text, /trying one round on the strong tier \(opus/);
+    assert.equal(esc[0].meta.label, "fix after review 2, escalated to strong");
+    const err = store.listItems("t-1").findLast((i) => i.kind === "error")!;
+    assert.match(err.text, /same blocking problems as the last one[\s\S]*Negatives not handled/);
+    assert.doesNotMatch(err.text, /didn't try the strong tier/);
+    assert.equal(store.getTicket("t-1")!.status, "review_failed");
+    const strong = store.listItems("t-1").filter((i) => i.kind === "result" && i.meta.tier === "strong");
+    assert.ok(strong.some((i) => i.meta.model === "opus"), "the escalated run's result says strong");
+    assert.deepEqual(store.getTicket("t-1")!.models.build, MODELS.build);
+  }
+});
+
+test("a stuck review after a fix on a strong build stops for you, as today: no strong round", async () => {
   const { store, calls, runner, statusIs } = setup(async function* (o) {
-    yield isReview(o) ? msg({ type: "result", subtype: "success", result: "", total_cost_usd: 0.03, num_turns: 3, session_id: "s-r", structured_output: same }) : result(0.01);
-  }, "build", { checkCommand: "npm test", checks: [PASS], review: { maxRounds: 5, diff: () => "+change" } });
+    yield isReview(o) ? reviewMsg(STUCK) : result(0.01);
+  }, "build", { checkCommand: "npm test", checks: [PASS], review: { maxRounds: 5, diff: () => "+change" }, models: { ...MODELS, build: { tier: "strong", effort: "medium", model: "opus" } } });
   const failed = statusIs("review_failed");
   runner.enqueue("t-1", "build");
   await failed;
-  assert.equal(calls.length, 4, "build, review, one fix, review again: then it stops, rounds left or not");
+  assert.equal(calls.length, 4, "no fix run queued");
+  assert.equal(store.getTicket("t-1")!.status, "review_failed");
+  assert.equal(escalations(store).length, 0);
   const err = store.listItems("t-1").findLast((i) => i.kind === "error")!;
-  assert.match(err.text, /same blocking problems as the last one[\s\S]*Negatives not handled/);
+  assert.match(err.text, /same blocking problems as the last one/);
+  assert.doesNotMatch(err.text, /didn't try the strong tier/);
+});
+
+test("a stuck review with less budget left than one build run stops for you and says it didn't try strong", async () => {
+  const { store, calls, runner, statusIs } = setup(async function* (o) {
+    yield isReview(o) ? reviewMsg(STUCK) : result(0.01);
+  }, "build", { checkCommand: "npm test", checks: [PASS], review: { maxRounds: 5, diff: () => "+change" }, maxTicketUsd: 1, maxBuildBudgetUsd: 0.95 });
+  const failed = statusIs("review_failed");
+  runner.enqueue("t-1", "build");
+  await failed;
+  assert.equal(calls.length, 4, "no fix run queued");
+  assert.equal(store.getTicket("t-1")!.status, "review_failed");
+  assert.equal(escalations(store).length, 0);
+  const err = store.listItems("t-1").findLast((i) => i.kind === "error")!;
+  assert.match(err.text, /same blocking problems[\s\S]*didn't try the strong tier first: what is left of the ticket's cost cap wouldn't cover another full run/);
+});
+
+test("a stuck review at the round limit fails as today: no strong round", async () => {
+  const { store, calls, runner, statusIs } = setup(async function* (o) {
+    yield isReview(o) ? reviewMsg(STUCK) : result(0.01);
+  }, "build", { checkCommand: "npm test", checks: [PASS], review: { maxRounds: 1, diff: () => "+change" } });
+  const failed = statusIs("review_failed");
+  runner.enqueue("t-1", "build");
+  await failed;
+  assert.equal(calls.length, 4, "no fix run queued");
+  assert.equal(store.getTicket("t-1")!.status, "review_failed");
+  assert.equal(escalations(store).length, 0);
+});
+
+test("after a strong round that made progress, the next fix runs on the build tier again", async () => {
+  let reviews = 0;
+  const progress = { summary: "s", findings: [{ ...BLOCKING, title: "Zero not handled" }], followUps: [{ id: "F1", status: "fixed", severity: "blocking", reason: "" }] };
+  const { store, calls, runner, statusIs } = setup(async function* (o) {
+    yield isReview(o) ? reviewMsg(++reviews <= 2 ? STUCK : progress) : result(0.01);
+  }, "build", { checkCommand: "npm test", checks: [PASS], review: { maxRounds: 3, diff: () => "+change" } });
+  const failed = statusIs("review_failed");
+  runner.enqueue("t-1", "build");
+  await failed;
+  assert.equal(calls.length, 8, "review 4 is at the round limit");
+  assert.equal(calls[4].model, "opus");
+  assert.equal(calls[6].model, "sonnet");
+  assert.equal(calls[6].effort, MODELS.build.effort);
+  assert.equal(calls[6].resume, "s-1");
+  assert.equal(escalations(store).length, 1);
+  assert.deepEqual(store.getTicket("t-1")!.models.build, MODELS.build);
 });
 
 test("a new cycle (a follow-up after the review) follows up on the last review and reads what changed since it", async () => {

@@ -106,6 +106,7 @@ test("blocking finding: the fix resumes the build; then review and security run 
   await done;
   assert.deepEqual(order, ["build", "review", "security", "build", "review", "security"]);
   assert.equal(calls[3].resume, "s-1");
+  assert.deepEqual(store.listItems("t-1").filter((i) => i.kind === "run" && i.meta.phase === "build").map((i) => i.meta.fixKind), [null, "security"]);
   assert.match(prompts[3], /Shell injection \(math\.js:3\)/);
   assert.match(prompts[3], /a branch name with ; runs a command/);
   assert.match(prompts[3], /use execFile/);
