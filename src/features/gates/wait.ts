@@ -1,4 +1,6 @@
-import type { BlockerRef, Unreadable } from "../issues/index.ts";
+// The shapes the issues feature's `blockersOf` returns: a feature may not import another, so they are written here.
+export type BlockerRef = { key: string; label: string; url: string; title: string };
+export type Unreadable = { key: string; label: string; why: string };
 
 /** "Waiting for #67 to merge", "…#67 and #68…", "…#67, #68 and #69…". */
 export function waitingText(labels: string[]): string {

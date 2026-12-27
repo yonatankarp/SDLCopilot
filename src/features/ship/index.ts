@@ -43,6 +43,14 @@ export const shipping = (s: ShipSettings): FeatureFactory => (core) => {
     get riskyPaths() { return s.riskyPaths; },
     get mergeMethod() { return s.mergeMethod; },
   });
+  // Every PR look, then the waiting tickets look at their blockers again (closed or merged outside the lab).
+  const lookThenRecheck = async () => {
+    try {
+      return await shipper.poll();
+    } finally {
+      await core.feature("gates")?.recheckBlocked().catch((e: Error) => console.error(`Blockers: ${e.message}`));
+    }
+  };
   const ticketOf = (id: string) => found(core.store.getTicket(id), "No such ticket");
   /** "Review passed · CI 3 of 4 · merges when green": what is known of the PR; unknown parts are left out. */
   const REVIEWS: Record<string, string> = { APPROVED: "Review passed", CHANGES_REQUESTED: "Changes requested", REVIEW_REQUIRED: "Review pending" };
@@ -159,13 +167,13 @@ export const shipping = (s: ShipSettings): FeatureFactory => (core) => {
     start() {
       if (!s.pollMin) return;
       // Open PRs: CI, conflicts, comments, merge (09c). Now, then every few minutes.
-      const poll = () => shipper.poll().catch((e) => console.error(`Checking pull requests: ${e.message}`));
+      const poll = () => lookThenRecheck().catch((e) => console.error(`Checking pull requests: ${e.message}`));
       // Each look schedules the next with the current PR_POLL_MIN.
       const again = () => setTimeout(() => { void poll().finally(again); }, (s.pollMin || 1) * 60_000).unref();
       void poll().finally(again);
     },
     api: {
-      setBase: shipper.started, ship: shipper.ship, hold: shipper.hold, mergeHeld: shipper.mergeHeld, heldOf: shipper.heldOf, ciOf: shipper.ciOf, afterDone: shipper.afterDone, poll: shipper.poll,
+      setBase: shipper.started, ship: shipper.ship, hold: shipper.hold, mergeHeld: shipper.mergeHeld, heldOf: shipper.heldOf, ciOf: shipper.ciOf, afterDone: shipper.afterDone, poll: lookThenRecheck,
       /** The open PR's change is unchanged (a run that edited nothing): back to pr_open, and the polling keeps watching. */
       watchAgain: (id: string) => core.setStatus(id, "pr_open"),
     } satisfies ShipApi,
