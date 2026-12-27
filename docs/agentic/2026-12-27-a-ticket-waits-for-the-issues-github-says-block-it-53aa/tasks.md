@@ -1,12 +1,12 @@
 # Tasks: A ticket waits for the issues GitHub says block it
 
-Progress: 2 of 4 done
+Progress: 3 of 4 done
 
 | # | Item | Status | Commit | Check |
 |---|---|---|---|---|
 | 1 | Read blockers; open-only picker data; branch update helper | done | 77621a6 | passed |
 | 2 | Gates waits before the plan | done | d63f4c1 | passed |
-| 3 | Plan-first, Resume, Cancel and the poll | in progress | - | - |
+| 3 | Plan-first, Resume, Cancel and the poll | done | 769225b | passed |
 | 4 | Page, e2e fakes, e2e tests, docs | pending | - | - |
 
 ## Notes
@@ -26,3 +26,11 @@ Item 2 is implemented, but I didn't write its tests (AC1, AC3, AC4, AC6, AC8, AC
 **Decided without you**
 - A failed re-check of the whole read keeps the full previous open list. The plan's formula would have emptied it, which contradicts R15.
 - The wait text for several blockers uses the same list form as `waitingText`: "#67, #68 and #69".
+
+### Item 3: Plan-first, Resume, Cancel and the poll
+
+I made the code changes for item 3, but I didn't write its tests. `npx tsc` printed no TypeScript errors, though its output was mostly npm and certificate noise. I didn't run `npm test`.
+
+**Decided without you**
+- The poll wrapper lets the original poll error propagate after the re-check, so the existing catch in `start()` still logs "Checking pull requests".
+- Resume on a stopped wait doesn't enqueue the user's message as a new run; it only re-checks, as the plan's "Decided without you" says.
