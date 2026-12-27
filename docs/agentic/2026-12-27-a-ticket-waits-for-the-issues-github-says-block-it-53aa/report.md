@@ -1,12 +1,12 @@
 # Report: A ticket waits for the issues GitHub says block it
 
-As of 2026-12-27 17:20:32 UTC (in progress)
+As of 2026-12-27 17:20:33 UTC (in progress)
 
 ## Time in each status
 
 | Status | Time | Entries |
 |---|---|---|
-| Queued | 4.8s | 6 |
+| Queued | 5s | 6 |
 | Running | 13m 10s | 3 |
 | Checking the plan | 9m 6s | 2 |
 | Approve plan | 11m 24s | 1 |
@@ -19,7 +19,7 @@ As of 2026-12-27 17:20:32 UTC (in progress)
 | SDLCopilot working | 0s | 0% |
 | Waiting for you | 11m 24s | 34% |
 | Waiting for CI | 0s | 0% |
-| Queued | 4.8s | 0% |
+| Queued | 5s | 0% |
 | Total | 33m 45s | 100% |
 
 ## Asks
