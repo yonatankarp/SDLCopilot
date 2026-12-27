@@ -6,7 +6,7 @@ import type { QueryFn } from "../../core/runner.ts";
 import { status, type StatusInfo } from "../../core/statuses.ts";
 import type { Ticket } from "../../core/store.ts";
 import { READY_LABEL, autoInFlight } from "./auto.ts";
-import { type BacklogIssue, formSections, getIssue, issueNow, listIssues, renderIssue, TRUSTED } from "./github.ts";
+import { type BacklogIssue, bodyBlockers, formSections, getIssue, issueBlockers, issueNow, listIssues, renderIssue, TRUSTED } from "./github.ts";
 import { prefillFrom } from "./prefill.ts";
 import { fingerprint, type Link as Suggestion, SUGGEST_SCHEMA, type SuggestIssue, suggestPrompt, validLinks } from "./suggest.ts";
 
@@ -49,6 +49,12 @@ interface Link {
   number: number;
   url: string;
 }
+
+/** An open blocker: label is `#67` in the ticket issue's own repo, `owner/name#67` in another. */
+export type BlockerRef = { key: string; label: string; url: string; title: string };
+export type Unreadable = { key: string; label: string; why: string };
+/** What blocks a ticket's issue now; error: the read failed as a whole. */
+export type Blockers = { open: BlockerRef[]; unreadable: Unreadable[]; error: string };
 
 /**
  * Step 07b: a ticket can start from a GitHub issue you pick in the new-ticket dialog. The server reads the issue with
@@ -174,6 +180,49 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
     return false;
   };
   const errText = (e: unknown) => String((e as any)?.stderr || (e as Error)?.message || e).trim();
+  // A lab ticket linked to the issue has had its PR merged: the blocker is done even if GitHub hasn't closed it yet.
+  const mergedInLab = (key: string): boolean => {
+    const [repo, n] = key.split("#");
+    return (store.db.prepare("SELECT ticket_id FROM ticket_issues WHERE lower(repo) = lower(?) AND number = ?").all(repo, Number(n)) as { ticket_id: string }[])
+      .some((r) => store.getTicket(r.ticket_id)?.status === "merged");
+  };
+  // The open blockers of the ticket's issue, read now from the three sources (GitHub links, body phrases, accepted lab
+  // suggestions). null: the ticket has no issue. The graph is never stored.
+  async function blockersOf(t: Ticket): Promise<Blockers | null> {
+    const l = linkOf(t.id);
+    if (!l) return null;
+    let read: Awaited<ReturnType<typeof issueBlockers>>;
+    try {
+      read = await issueBlockers(gh, l.repo, l.number, t.repo);
+    } catch (e) {
+      return { open: [], unreadable: [], error: errText(e) };
+    }
+    const ownKey = `${l.repo}#${l.number}`.toLowerCase();
+    const seen = new Set([ownKey]);
+    const labelOf = (key: string) => (key.toLowerCase().startsWith(`${l.repo.toLowerCase()}#`) ? `#${key.split("#")[1]}` : key);
+    const open: BlockerRef[] = [];
+    const unreadable: Unreadable[] = [];
+    for (const b of read.linked) {
+      const k = b.key.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      if (b.open && !mergedInLab(k)) open.push({ key: k, label: labelOf(b.key), url: b.url, title: b.title });
+    }
+    const others = [...bodyBlockers(l.repo, read.body), ...accepted().filter((a) => a.issue_key === ownKey).map((a) => a.blocker_key)];
+    for (const raw of others) {
+      const k = raw.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const [repo, n] = k.split("#");
+      try {
+        const v = JSON.parse(await gh(["issue", "view", n, "-R", repo, "--json", "state,title,url"], t.repo));
+        if (v.state !== "CLOSED" && !mergedInLab(k)) open.push({ key: k, label: labelOf(k), url: v.url ?? `https://github.com/${repo}/issues/${n}`, title: v.title ?? "" });
+      } catch (e) {
+        unreadable.push({ key: k, label: labelOf(k), why: errText(e) });
+      }
+    }
+    return { open, unreadable, error: "" };
+  }
   // A ticket waiting for you whose issue was closed as completed (fixed by hand, or by another PR): its work is done.
   // One with a pull request is ship's to read (merged on GitHub). Its own issue only, so this runs with auto-start off too.
   // shortcut: one gh call per waiting ticket each look; batch them if many tickets wait at once.
@@ -266,6 +315,22 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
         const extra = new Map<string, string[]>();
         for (const a of accepted()) extra.set(a.issue_key, [...(extra.get(a.issue_key) ?? []), a.blocker_key]);
         const list = (await listIssues(gh, name, repo)).map(({ body, ...i }) => ({ ...i, blockedBy: [...i.blockedBy, ...(extra.get(`${name}#${i.number}`.toLowerCase()) ?? [])] }));
+        // Only open blockers show (R17): the same repo's are open when they're in the open list; another repo's is looked up once.
+        const openHere = new Set(list.map((i) => `${name}#${i.number}`.toLowerCase()));
+        const lookups = new Map<string, Promise<boolean>>();
+        const stillOpen = (key: string): Promise<boolean> => {
+          const k = key.toLowerCase();
+          if (k.startsWith(`${name.toLowerCase()}#`)) return Promise.resolve(openHere.has(k));
+          if (!lookups.has(k)) {
+            const [r, n] = k.split("#");
+            lookups.set(k, gh(["issue", "view", n, "-R", r, "--json", "state"], repo).then((o) => JSON.parse(o).state !== "CLOSED", () => true));
+          }
+          return lookups.get(k)!;
+        };
+        for (const i of list) {
+          const keep = await Promise.all(i.blockedBy.map(stillOpen));
+          i.blockedBy = i.blockedBy.filter((_, x) => keep[x]);
+        }
         return { github: name, issues: list };
       },
     },
@@ -364,6 +429,8 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
       },
       pollReady,
       closeFinished,
+      blockersOf,
+      issueOf: (ticketId: string) => linkOf(ticketId),
       /** A part split off the ticket (the gates feature's split): a new issue that links back; null when the ticket has no issue. */
       splitOff: async (t: Ticket, part: { title: string; body: string }): Promise<{ ref: string; url: string } | null> => {
         const l = linkOf(t.id);
@@ -386,6 +453,10 @@ export interface IssuesApi {
   pollReady: () => Promise<{ started: string[] }>;
   /** Closes the waiting tickets whose issue was closed as completed (Done on GitHub); their ids. */
   closeFinished: () => Promise<string[]>;
+  /** The open blockers of the ticket's issue, read now; null when the ticket has no issue. */
+  blockersOf: (t: Ticket) => Promise<Blockers | null>;
+  /** The issue the ticket is linked to, if any. */
+  issueOf: (ticketId: string) => { repo: string; number: number; url: string } | undefined;
   splitOff: (t: Ticket, part: { title: string; body: string }) => Promise<{ ref: string; url: string } | null>;
   splitDone: (t: Ticket, kept: string, made: { title: string; ref: string }[]) => Promise<void>;
 }

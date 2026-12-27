@@ -577,3 +577,17 @@ test("a split whose second issue fails stays waiting; Split again makes only the
   assert.equal(await lab.reviewSplit("t-1", true), true);
   assert.deepEqual(titles, ["Bot --avoid-endings flag", "Store packing"], "the first issue isn't made twice");
 });
+
+test("the picker lists only open blockers", async () => {
+  const r = readyLab();
+  r.backlog["octo/demo"] = [
+    node(81, { body: "Depends on #4", blockedBy: { nodes: [{ number: 3, state: "CLOSED", repository: { nameWithOwner: "octo/demo" } }] } }),
+    node(82, { blockedBy: { nodes: [{ number: 81, state: "OPEN", repository: { nameWithOwner: "octo/demo" } }] } }),
+  ];
+  r.states["x/y#9"] = "CLOSED";
+  r.store.db.prepare("INSERT INTO issue_links (issue_key, blocker_key, reason, state) VALUES ('octo/demo#81', 'x/y#9', 'r', 'accepted')").run();
+  const route = r.lab.routes().find((x) => x.path === "/api/issues")!;
+  const out = (await route.handle({ url: new URL(`http://x/api/issues?repo=${encodeURIComponent(DIRS["octo/demo"])}`), params: [] } as never)) as { issues: { number: number; blockedBy: string[] }[] };
+  assert.deepEqual(out.issues.find((i) => i.number === 81)!.blockedBy, [], "closed link, body phrase for an issue not open, closed accepted blocker in another repo");
+  assert.deepEqual(out.issues.find((i) => i.number === 82)!.blockedBy, ["octo/demo#81"]);
+});
