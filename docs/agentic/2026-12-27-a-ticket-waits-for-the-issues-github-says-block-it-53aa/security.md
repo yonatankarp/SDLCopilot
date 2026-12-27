@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-my62z5ze-53aa` |
-| Rounds | 1 |
+| Rounds | 2 |
 
 ## Round 1: passed
 
@@ -19,3 +19,20 @@ I found nothing exploitable, so security-wise this is safe to ship. The new gh c
 - reviewer: It runs new gh commands (graphql and issue view, with repo and number taken from issue bodies and accepted links) and a git fetch/merge on the ticket's worktree, and it adds external links to the page.
 
 No findings.
+
+## Round 1: passed
+
+2026-12-27 18:09:13 UTC · strong (high), opus
+
+I found nothing that blocks this change. The new gh calls go through argument arrays, never a shell. In the GraphQL query, owner and name are sent as raw `-f` variables, and the issue number is a number from the stored issue link. Blocker references taken from issue bodies only match `[\w.-]+/[\w.-]+#\d+`, so a body can't inject flags or a path. The branch update runs the same `git fetch origin <base>` / merge that `mergeBaseInto` already runs, on a base branch name that `check-ref-format` has already checked.
+
+### Trigger
+
+- test/features/checks/checks.test.ts: +  const git = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a],
+- test/features/issues/issues.test.ts: +import { execFileSync } from "node:child_process";
+- test/features/issues/issues.test.ts: +    const git = (...a: string[]) => execFileSync("git", a, { cwd: repo, stdio: "pipe" });
+- reviewer: It runs new gh and git commands (graphql, issue view, git fetch/merge in the worktree) with repo and issue values taken from GitHub data and issue bodies.
+
+### Suggestions
+
+- **An issue body can set how many `gh issue view` calls run, and against which repos, on every PR poll** (`src/features/issues/index.ts:212`): Anyone who can write an issue body (or edit it later) can list many "depends on owner/name#n" references. `blockersOf` then runs one `gh issue view -R <repo>` per reference with the user's gh credentials. It does this at the first check and again on every PR poll look (and at every lab merge) while the ticket waits. It can also hold the ticket waiting forever by naming any open issue. The damage is limited: the lab reads only state, title and url, and shows them only to the local user. So this is wasted API quota and a held ticket, not data leaving the machine. — Fix: Cap how many body or suggestion blockers are read per check (for example 20, and name the rest as unreadable). Also consider reading only blockers in the ticket repo's own owner, or in repos the lab knows.

@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Ticket | `t-my62z5ze-53aa` |
-| Rounds | 4 |
+| Rounds | 5 |
 
 ## Round 1: 16 blocking, sent back to the build
 
@@ -547,6 +547,152 @@ This round fixes the three blocking test findings. The waiting tests are now in 
 - ✓ fixed: **waitLab helper is changed**: waitLab is now in issues.test.ts, the separate files are removed, and the tests reuse the file's hand/readyLab instead of copies.
 - ✓ fixed: **each way into the wait (AC2, 4 subtests) is changed**: The plan-first subtest now creates the ticket through startTicket with specFirst: false and asserts that no query runs.
 - ✓ fixed: **waiting tickets hold no auto-start slot (AC2) is changed**: It now uses readyLab({ maxParallel: 1 }) with a hand-made blocked_by auto ticket and asserts that the poll starts one issue.
+
+### Suggestions
+
+- **The history says "#67 closed." when the relationship was only removed** (`src/features/gates/index.ts`): release() writes `${labels of m.open} closed.` for whatever was open at the last wait, even when the blocker went away because the GitHub relationship or body phrase was removed (AC5), or its ticket merged in the lab while the issue stays open (AC4). A more accurate line would be "#67 no longer blocks it.", or the line could tell the cases apart.
+- **The picker drops same-repo blockers that are not in the fetched open list** (`src/features/issues/index.ts`): stillOpen() treats a same-repo blocker as open only when it is in `list` from listIssues. If listIssues returns only a page of open issues, an open blocker outside that page is hidden as if it were closed. The lookup for other repos keeps a blocker when unsure. Doing the same here (an `issue view` lookup when the number isn't in the list) would match that.
+
+### Screens captured
+
+Screenshots of the UI before and after the change (captured after the checks passed):
+- web · Issue picker with blocked by · light: could not be captured
+- web · Issue picker with blocked by · dark: could not be captured
+- web · Board · light: could not be captured
+- web · Board · dark: could not be captured
+
+Could not capture web view "Issue picker with blocked by" (light) on the branch: The capture driver failed (exit 1) and wrote no result.
+
+End of the app's output:
+
+```
+node:internal/modules/helpers:89
+    modulesBinding.getNearestParentPackageJSONType(checkPath),
+                   ^
+
+Error: Cannot read package config /Users/yonatankarp-rudin/Projects/SDLCopilot/package.json: operation not permitted.
+    at getNearestParentPackageJSONType (node:internal/modules/helpers:89:20)
+    at Object.loaderMethodWrapper [as getNearestParentPackageJSONType] (node:internal/modules/helpers:123:12)
+    at shouldUseESMLoader (node:internal/modules/run_main:77:30)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:164:20)
+    at node:internal/main/run_main_module:33:47 {
+  code: 'ERR_INVALID_PACKAGE_CONFIG'
+}
+
+Node.js v26.13.0
+```
+
+Could not capture web view "Issue picker with blocked by" (dark) on the branch: The capture driver failed (exit 1) and wrote no result.
+
+End of the app's output:
+
+```
+node:internal/modules/helpers:89
+    modulesBinding.getNearestParentPackageJSONType(checkPath),
+                   ^
+
+Error: Cannot read package config /Users/yonatankarp-rudin/Projects/SDLCopilot/package.json: operation not permitted.
+    at getNearestParentPackageJSONType (node:internal/modules/helpers:89:20)
+    at Object.loaderMethodWrapper [as getNearestParentPackageJSONType] (node:internal/modules/helpers:123:12)
+    at shouldUseESMLoader (node:internal/modules/run_main:77:30)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:164:20)
+    at node:internal/main/run_main_module:33:47 {
+  code: 'ERR_INVALID_PACKAGE_CONFIG'
+}
+
+Node.js v26.13.0
+```
+
+Could not capture web view "Board" (light) on the branch: The capture driver failed (exit 1) and wrote no result.
+
+End of the app's output:
+
+```
+node:internal/modules/helpers:89
+    modulesBinding.getNearestParentPackageJSONType(checkPath),
+                   ^
+
+Error: Cannot read package config /Users/yonatankarp-rudin/Projects/SDLCopilot/package.json: operation not permitted.
+    at getNearestParentPackageJSONType (node:internal/modules/helpers:89:20)
+    at Object.loaderMethodWrapper [as getNearestParentPackageJSONType] (node:internal/modules/helpers:123:12)
+    at shouldUseESMLoader (node:internal/modules/run_main:77:30)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:164:20)
+    at node:internal/main/run_main_module:33:47 {
+  code: 'ERR_INVALID_PACKAGE_CONFIG'
+}
+
+Node.js v26.13.0
+```
+
+Could not capture web view "Board" (dark) on the branch: The capture driver failed (exit 1) and wrote no result.
+
+End of the app's output:
+
+```
+node:internal/modules/helpers:89
+    modulesBinding.getNearestParentPackageJSONType(checkPath),
+                   ^
+
+Error: Cannot read package config /Users/yonatankarp-rudin/Projects/SDLCopilot/package.json: operation not permitted.
+    at getNearestParentPackageJSONType (node:internal/modules/helpers:89:20)
+    at Object.loaderMethodWrapper [as getNearestParentPackageJSONType] (node:internal/modules/helpers:123:12)
+    at shouldUseESMLoader (node:internal/modules/run_main:77:30)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:164:20)
+    at node:internal/main/run_main_module:33:47 {
+  code: 'ERR_INVALID_PACKAGE_CONFIG'
+}
+
+Node.js v26.13.0
+```
+
+## Round 1: passed
+
+2026-12-27 18:08:39 UTC · strong (high), opus
+
+The change does what the spec and plan ask. The latest update fixes the e2e helper: it now posts the ticket with the real demo repo path (`dir/repos/demo`, the repo `serve.ts` creates), not the data dir, so the issue link is made and the #7/#8 blocker flows can run. It also moves the wait tests into issues.test.ts with nothing removed from what they check, and adds the lab check section to CLAUDE.md. F2 and F3 were not changed and are still open as suggestions. No screenshots could be captured: the capture driver couldn't read package.json in its sandbox, which is a problem with the environment, not the layout.
+
+### Acceptance criteria
+
+- ✓ **AC1**: gates planWhenFree/run sets blocked_by with no enqueue. issues.test.ts 'a ticket from a blocked issue…' checks approved, milestone, no query, cost, column, summary, url and labels. The e2e board/Now test covers the screens.
+- ✓ **AC2**: issues.test.ts 'each way into the wait' (4 subtests, plan-first through startTicket) and 'waiting tickets hold no auto-start slot'. The code change is the autoInFlight waiting check.
+- ✓ **AC3**: waitingText in wait.ts. Tests 'waitingText: one, two and three blockers' and 'two blockers: …'.
+- ✓ **AC4**: gates on.status merged → recheckBlocked, and mergedInLab in blockersOf. Test 'a lab merge of the blocker's ticket starts the plan at once'.
+- ✓ **AC5**: ship lookThenRecheck, and blockers_checking afterRestart blocked_by. Test 'outside closes, removed links, new blockers and restarts…' with 4 subtests through poll().
+- ✓ **AC6**: release() calls updateBranch before enqueue with the pending prompt and resume. updateFromBase in worktree.ts. The 'unblocked: …' test and the checks.test.ts updateFromBase test.
+- ✓ **AC7**: release() catch → stopped, error item, failed, and resumeWait. Test 'a branch that can't be updated stops the ticket; Resume updates, then plans'.
+- ✓ **AC8**: run() first mode: error → note and release; unreadable → note, then continue. 3 subtests, and the e2e issue-8 drawer-head note.
+- ✓ **AC9**: run() again mode keeps m.open on error/unreadable. Test 'a failed check while waiting keeps the wait' (2 subtests).
+- ✓ **AC10**: planWhenFree returns false without an issue. A release that never waited skips the update. Test 'no issue, no open blockers, only closed blockers…' with never() checks and zero api calls.
+- ✓ **AC11**: blocked_by is resting and cancellable, on.cancelling sets the state to stopped, and the messages route calls resumeWait. The unit test covers all 4 steps, and the e2e test checks the 'Nothing is running' dialog.
+- ✓ **AC12**: GET /api/issues filters with stillOpen, and issues.js renders a blocked-by span with links. Unit 'the picker lists only open blockers' and the e2e picker test.
+
+### Planned tests
+
+- ✓ **waitLab helper**: test/features/issues/issues.test.ts waitLab(), next to readyLab/hand. No waiting*.test.ts files remain. It reuses makeLab, createTicket, specResult and shipping.
+- ✓ **a ticket from a blocked issue: the spec runs, approval is recorded, the plan waits for free (AC1)**: issues.test.ts, a test with this name, checking every part the plan lists
+- ✓ **each way into the wait (AC2, 4 subtests)**: issues.test.ts: auto-approve, plan-first through startTicket with specFirst false (phase plan, blocked_by, 0 queries, text and url), body phrase only, accepted row only
+- ✓ **waiting tickets hold no auto-start slot (AC2)**: issues.test.ts: autoInFlight(...) false, and readyLab({ maxParallel: 1 }) with a hand-made blocked_by auto ticket still starts node(1)
+- ✓ **waitingText with one, two and three labels**: issues.test.ts 'waitingText: one, two and three blockers'
+- ✓ **two blockers: the text follows what is still open; not planned unblocks (AC3)**: issues.test.ts, a test with this name
+- ✓ **a lab merge of the blocker's ticket starts the plan at once (AC4)**: issues.test.ts, a test with this name. GitHub still says OPEN, and no poll runs.
+- ✓ **outside closes, removed links, new blockers and restarts are seen on the next look (AC5)**: issues.test.ts, 4 subtests, each look through ship's poll()
+- ✓ **unblocked: the branch is updated before the plan, in the spec's session, with your note (AC6)**: issues.test.ts, a test with this name: order, resume s-1, the note, and the setup lines in order
+- ✓ **a branch that can't be updated stops the ticket; Resume updates, then plans (AC7)**: issues.test.ts, a test with this name: failed, the error reason, 202, callCount 2, then plan
+- ✓ **a Cancel during the branch update wins (R16)**: issues.test.ts: a gated update and a Cancel. The ticket stays cancelled, no plan runs, and the wait state is stopped.
+- ✓ **blockers that can't be read at the first check don't hold the ticket (AC8)**: issues.test.ts, 3 subtests
+- ✓ **a failed check while waiting keeps the wait (AC9)**: issues.test.ts, 2 subtests, each followed by a release once the failure clears
+- ✓ **no issue, no open blockers, only closed blockers: the plan starts at once (AC10)**: issues.test.ts, 3 subtests with never(), and zero api calls for the no-issue ticket
+- ✓ **Cancel on a waiting ticket: a later check doesn't start it; Resume checks again (AC11)**: issues.test.ts, a test with this name, covering all 4 steps
+- ✓ **the picker lists only open blockers (AC12)**: issues.test.ts: #81 has a closed link #3, a body phrase for #4 (not in the open list) and a CLOSED accepted x/y#9. #82 has an OPEN link to #81.
+- ✓ **updateFromBase fetches the base from origin and merges it; a fetch failure or conflict throws (checks.test.ts)**: checks.test.ts: a real bare origin and clones. Checks merge-base --is-ancestor, that a missing origin rejects, and that a conflict rejects /conflicted/ with a clean status.
+- ✓ **e2e: the issue picker shows what blocks an issue**: lab.spec.ts: routes /api/issues, checks the href of the #6 'blocked by #5' link, that #5 has no .blocked-by, and that picking #6 shows 'From #6'
+- ✓ **e2e: a ticket from a blocked issue waits on the board and its Now screen; Cancel asks first**: lab.spec.ts via issueTicket(…, "7"), which now posts repo path.join(dir, "repos", "demo") (the repo serve.ts creates). Checks the Now heading and #5 link, the card text and link, the Cancel dialog's 'Nothing is running', then stopped.
+- ✓ **e2e: blockers that can't be read: the plan starts and the Now screen says so**: lab.spec.ts issue 8 (the fake answers a GraphQL error): the drawer-head note, then the Approve and build button appears
+
+### Previous round
+
+- ● still open (suggestion): **The history says "#67 closed." when the relationship was only removed**: release() in src/features/gates/index.ts:251 still writes '<labels> closed.' whatever made the blocker go away. Nothing since the last review changed it, even though the person asked to apply the suggestions.
+- ● still open (suggestion): **The picker drops same-repo blockers that are not in the fetched open list**: stillOpen() in src/features/issues/index.ts:323 still decides same-repo blockers only by openHere. Unchanged since the last review.
 
 ### Suggestions
 
