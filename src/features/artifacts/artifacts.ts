@@ -65,6 +65,8 @@ export function renderApprovals(t: Ticket, items: Item[]): string | null {
 export async function recordArtifacts(store: Store, ticketId: string, milestone: string, sections: Section[] = []): Promise<boolean> {
   const t = store.getTicket(ticketId);
   if (!t) return false;
+  // mkdir below would make the folder again, as a leftover that is no worktree.
+  if (!fs.existsSync(t.worktree)) throw new Error(`The worktree is gone: ${t.worktree}`);
   const items = store.listItems(ticketId);
   const rel = artifactDir(t);
   const dir = path.join(t.worktree, rel);

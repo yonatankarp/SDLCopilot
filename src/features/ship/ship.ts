@@ -5,6 +5,7 @@ import type { Core, FixKind, PrPart } from "../../core/feature.ts";
 import { HttpError } from "../../core/http.ts";
 import type { Ticket } from "../../core/store.ts";
 import { type Gh, githubOrigin, labGit, labGitAsync } from "../../core/git.ts";
+import { removeWorktree } from "../../core/worktree.ts";
 import { createBaseWatch } from "./base-watch.ts";
 import { checkRunId, checksOf, ciCounts, ciRows, ciFixPrompt, commentsPrompt, conflictPrompt, findingsLog, jobId, message, newComments, onlyStopped, PR_FIELDS, prRef, type Check, type Comment, type PrView } from "./watch.ts";
 import { filesArgs, heldLine, parseFiles, parseRiskyPaths, riskyFiles } from "./risky.ts";
@@ -290,7 +291,7 @@ export function createShipper(deps: ShipDeps) {
       } catch {}
       throw new Error(`The merge stopped (${message(e).split("\n")[0]}); your checkout is as it was. Merge ${t.branch} yourself.`);
     }
-    removeWorktree(t);
+    removeWorktree(t.repo, t.worktree); // the branch stays: it holds the work and its audit trail
     dropImages(t);
     addItem(t.id, { kind: "ship", text: `Merged into ${current}.`, meta: { into: current } });
     setStatus(t.id, "merged");
@@ -546,7 +547,7 @@ export function createShipper(deps: ShipDeps) {
     await recorded(t);
     dropImages(t);
     try {
-      removeWorktree(t);
+      removeWorktree(t.repo, t.worktree);
     } catch (e) {
       return void addItem(t.id, { kind: "error", text: `Could not remove the worktree: ${message(e)}`, meta: {} });
     }
@@ -563,11 +564,6 @@ export function createShipper(deps: ShipDeps) {
 
   /** Tickets whose held PR the lab is merging now (Merge clicked twice). */
   const mergingHeld = new Set<string>();
-
-  /** The branch stays: it holds the work and its audit trail. */
-  function removeWorktree(t: ShipTicket): void {
-    if (fs.existsSync(t.worktree)) labGit(t.repo)("worktree", "remove", "--force", t.worktree);
-  }
 
   return {
     /**

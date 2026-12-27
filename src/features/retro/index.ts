@@ -3,7 +3,7 @@ import path from "node:path";
 import type { FeatureFactory } from "../../core/feature.ts";
 import { frictionOf, redact, type Signal } from "../../core/friction.ts";
 import { found, HttpError, readJson, reply, text } from "../../core/http.ts";
-import { labGit } from "../../core/git.ts";
+import { removeWorktree } from "../../core/worktree.ts";
 import type { QueryFn } from "../../core/runner.ts";
 import type { Settings } from "../../core/settings.ts";
 import { status } from "../../core/statuses.ts";
@@ -220,7 +220,7 @@ export const retro = (s: RetroSettings): FeatureFactory => (core) => {
           addItem(id, { kind: "user", text: "Rejected the proposal.", meta: {} });
           setStatus(id, "proposal_rejected");
           try {
-            if (fs.existsSync(t.worktree)) labGit(t.repo)("worktree", "remove", "--force", t.worktree);
+            removeWorktree(t.repo, t.worktree);
           } catch (e) {
             addItem(id, { kind: "error", text: `Could not remove the worktree: ${e instanceof Error ? e.message : String(e)}`, meta: {} });
           }

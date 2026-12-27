@@ -46,6 +46,21 @@ export async function addWorktree(repo: string, root: string, ticketId: string, 
 }
 
 /**
+ * Removes a ticket's worktree: its folder and git's record of it (a branch with a record left can't be deleted).
+ * Without a .git the folder is a leftover git may no longer know (you deleted the worktree, something wrote there
+ * since), which `git worktree remove` refuses.
+ */
+export function removeWorktree(repo: string, worktree: string): void {
+  if (!worktree) return;
+  const remove = () => labGit(repo)("worktree", "remove", "--force", worktree);
+  if (fs.existsSync(path.join(worktree, ".git"))) return void remove();
+  fs.rmSync(worktree, { recursive: true, force: true });
+  try {
+    remove();
+  } catch {} // no record left either
+}
+
+/**
  * Moves the ticket's own commits (those after `from`) onto `to`: the branch then starts from another base. Throws
  * with git's message, the branch left as it was, when they don't apply there.
  */

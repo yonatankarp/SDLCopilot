@@ -235,6 +235,29 @@ test("a merged or closed PR removes the worktree, unless a follow-up started mea
   assert.equal(git(s.bare, "branch", "--list", s.branch), "", "on GitHub too");
 });
 
+test("a merged PR cleans up when the worktree was deleted by hand, with or without files written there since", async () => {
+  for (const leftover of [false, true]) for (const pruned of [false, true]) {
+    const s = setup();
+    write(s.worktree, "math.js", "fixed\n");
+    s.shipper.afterDone("t-1");
+    await s.settled();
+    fs.rmSync(s.worktree, { recursive: true });
+    if (pruned) git(s.repo, "worktree", "prune");
+    if (leftover) {
+      fs.mkdirSync(s.worktree);
+      write(s.worktree, "report.md", "late\n");
+    }
+    s.setPrState("MERGED");
+    await s.shipper.poll();
+    const at = `leftover ${leftover}, pruned ${pruned}`;
+    assert.equal(s.store.getTicket("t-1")!.status, "merged", at);
+    assert.ok(!fs.existsSync(s.worktree), at);
+    assert.equal(git(s.repo, "worktree", "list", "--porcelain").match(/^worktree /gm)!.length, 1, at);
+    assert.equal(git(s.repo, "branch", "--list", s.branch), "", at);
+    assert.equal(git(s.bare, "branch", "--list", s.branch), "", at);
+  }
+});
+
 test("a closed PR keeps its branch: the work is nowhere else", async () => {
   const s = setup();
   write(s.worktree, "math.js", "fixed\n");
