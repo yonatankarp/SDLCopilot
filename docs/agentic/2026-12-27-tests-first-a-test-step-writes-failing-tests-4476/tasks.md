@@ -5,7 +5,7 @@ Progress: 1 of 4 done
 | # | Item | Status | Commit | Check |
 |---|---|---|---|---|
 | 1 | Core and feature plumbing | done | dc77b14 | passed |
-| 2 | The testsfirst feature and its flow tests | pending | - | - |
+| 2 | The testsfirst feature and its flow tests | in progress | - | - |
 | 3 | After check and the record | pending | - | - |
 | 4 | UI, e2e fakes and docs | pending | - | - |
 
