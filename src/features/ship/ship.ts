@@ -1,7 +1,7 @@
 import { PRODUCT_NAME } from "../../core/product.ts";
 import fs from "node:fs";
 import path from "node:path";
-import type { Core, FixKind, PrPart } from "../../core/feature.ts";
+import type { Core, JobOptions, PrPart } from "../../core/feature.ts";
 import { HttpError } from "../../core/http.ts";
 import type { Ticket } from "../../core/store.ts";
 import { type Gh, githubOrigin, labGit, labGitAsync } from "../../core/git.ts";
@@ -319,19 +319,19 @@ export function createShipper(deps: ShipDeps) {
   }
 
   /** An agent run for the PR: from pr_open, like your follow-up; it ends in done → checks, review, push. A fix run, like
-   * those after checks or review: changing an existing test asks you, and a `## Needs you` section stops for you. */
-  function run(t: ShipTicket, prompt: string, label: string, text: string, watch: Record<string, unknown>, fixKind?: FixKind): void {
+   * those after checks or review: changing an existing test asks you (unless it's in `conflicts`), and a `## Needs you` section stops for you. */
+  function run(t: ShipTicket, prompt: string, label: string, text: string, watch: Record<string, unknown>, opts: Pick<JobOptions, "fixKind" | "conflicts"> = {}): void {
     // Over the cap the run is held, so it never ran: it counts toward no limit (no `run` mark).
     if (core.capReached(t.id)) {
       note(t, text, watch);
-      return void core.enqueue(t.id, prompt, { resume: true, fix: true, label, fixKind });
+      return void core.enqueue(t.id, prompt, { resume: true, fix: true, label, ...opts });
     }
     if (!runsLeft(t)) {
       note(t, `${text} ${waitsForYou()}`, watch);
       return void setStatus(t.id, "pr_needs_you");
     }
     note(t, text, { ...watch, run: true });
-    core.enqueue(t.id, prompt, { resume: true, fix: true, label, fixKind });
+    core.enqueue(t.id, prompt, { resume: true, fix: true, label, ...opts });
   }
 
   /**
@@ -411,7 +411,7 @@ export function createShipper(deps: ShipDeps) {
       }
       const failed = await failedLogs(gh, ref, checks.failed);
       if (!still()) return;
-      return run(t, ciFixPrompt(failed), "fix CI", `CI failed (${failed.map((f) => f.name).join(", ")}): the agent fixes it.`, { watch: "ci", sha }, "ci");
+      return run(t, ciFixPrompt(failed), "fix CI", `CI failed (${failed.map((f) => f.name).join(", ")}): the agent fixes it.`, { watch: "ci", sha }, { fixKind: "ci" });
     }
 
     if (view.isDraft || view.mergeable !== "MERGEABLE") return; // a draft is yours to hold
@@ -536,7 +536,7 @@ export function createShipper(deps: ShipDeps) {
         }
         return void setStatus(t.id, "pr_needs_you");
       }
-      return run(t, conflictPrompt(base, files), "resolve conflicts", `Merging ${base} conflicted in ${files.length} file${files.length === 1 ? "" : "s"}: the agent resolves ${files.length === 1 ? "it" : "them"}.`, { watch: "conflict" });
+      return run(t, conflictPrompt(base, files), "resolve conflicts", `Merging ${base} conflicted in ${files.length} file${files.length === 1 ? "" : "s"}: the agent resolves ${files.length === 1 ? "it" : "them"}.`, { watch: "conflict" }, { conflicts: files });
     }
     note(t, `Merged ${base} into the branch to keep the pull request up to date.`, { watch: "update" });
     await pushToGitHub(t);

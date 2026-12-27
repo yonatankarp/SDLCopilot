@@ -183,6 +183,7 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
         writable: [...(box.checkHome && own ? [own, ...gradleShared(box.checkHome).writable] : []), ...git.writable],
         cwd: ticket.worktree,
         readable: [path.join(fs.realpathSync(ticket.repo), ".git")], // a worktree's git data lives in the repo's: git status works
+        // A run that resolves a merge conflict writes the conflicted files, tests included; every other test stays read-only.
         readOnly: [
           // The worktree's `.git` file says where its git data is, and the lab runs git there unsandboxed (the audit
           // commit, ship): pointed at a config of the agent's making, that would run anything (core.fsmonitor).
@@ -190,16 +191,18 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
           ...git.readOnly,
           ...(box.checkHome ? gradleShared(box.checkHome).readOnly : []),
           // A fix can't weaken a test from Bash either: the tests are read-only (leaving the sandbox asks you).
-          ...(job.fix ? testFiles(ticket.worktree, testPatterns()) : []),
-          // The tests the test step committed stay as they are in every run after it.
-          ...(core.feature("testsfirst")?.protectedFiles(ticket.id) ?? []).map((f) => path.join(ticket.worktree, f)),
+          ...[
+            ...(job.fix ? testFiles(ticket.worktree, testPatterns()) : []),
+            // The tests the test step committed stay as they are in every run after it.
+            ...(core.feature("testsfirst")?.protectedFiles(ticket.id) ?? []).map((f) => path.join(ticket.worktree, f)),
+          ].filter((f) => !job.conflicts?.some((c) => path.join(ticket.worktree, c) === f)),
         ],
         unsandboxed: true,
       }),
     }))(commitPaths(ticket.worktree, ticket.branch), box.checkHome && madeHome(ticketHome(box.checkHome, ticket.worktree))) : undefined,
     // A fix can't make a check pass by weakening it: changing a test asks you.
     decide: ({ tool, input, ticket, job }) =>
-      job.fix && changesTest(tool, input, ticket.worktree, testPatterns()) ? { ask: "A fix run wants to change a test", how: "asked you (test change)" } : undefined,
+      job.fix && changesTest(tool, input, ticket.worktree, testPatterns(), job.conflicts) ? { ask: "A fix run wants to change a test", how: "asked you (test change)" } : undefined,
     artifacts: (t, items) => ({ "verification.md": renderVerification(t, items, core.feature("testsfirst")?.record(items) ?? null) }),
   };
 };

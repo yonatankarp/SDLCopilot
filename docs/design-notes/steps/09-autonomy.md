@@ -119,7 +119,7 @@ It doesn't pass `--delete-branch`, which also switches branches in the folder gh
 
 ### Conflicts: the agent edits, the lab commits
 
-The agent's sandbox can't write the worktree's git data (it lives in the repo's `.git/worktrees/…`), so it can't `git add` or `git commit`. It doesn't need to: the resolve run's prompt says to edit the files only. When it's done, ship's commit sees `MERGE_HEAD` and commits the merge. If an added line still is a conflict marker, it refuses, and the ticket stops at "Ship failed".
+The agent's sandbox can't write the worktree's git data (it lives in the repo's `.git/worktrees/…`), so it can't `git add` or `git commit`. It doesn't need to: the resolve run's prompt says to edit the files only. It is a fix run, so tests are protected, except the ones in conflict: on auto-approve nobody could allow those edits, and the merge could never finish (ticket 53aa). When it's done, ship's commit sees `MERGE_HEAD` and commits the merge. If an added line still is a conflict marker, it refuses, and the ticket stops at "Ship failed".
 
 ### Two traps
 
