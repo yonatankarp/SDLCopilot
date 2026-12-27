@@ -1625,7 +1625,7 @@ test("the issue picker shows what blocks an issue", async ({ page }) => {
 /** A ticket from issue n, made through the API (the page's own client), its spec approved in the drawer. */
 async function issueTicket(page: Page, title: string, issue: string) {
   await home(page);
-  await page.evaluate(([repo, t, n]) => import("/js/core/dom.js" as string).then((m) => m.api("POST", "/api/tickets", { repo, title: t, prompt: "Document it.", issue: n })), [dir, title, issue]);
+  await page.evaluate(([repo, t, n]) => import("/js/core/dom.js" as string).then((m) => m.api("POST", "/api/tickets", { repo, title: t, prompt: "Document it.", issue: n })), [path.join(dir, "repos", "demo"), title, issue]);
   await open(page, title);
   await page.getByRole("button", { name: "Approve and plan" }).click();
 }
