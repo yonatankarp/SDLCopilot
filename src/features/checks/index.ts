@@ -12,7 +12,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { blockedHosts, buildToolEnv, cantStart, gradleShared, ticketHome, type RunCheck } from "./sandbox.ts";
-import { agentSandbox, commitPaths } from "../../core/sandbox.ts";
+import { agentSandbox, blockedHostsNote, cantStartNote, commitPaths } from "../../core/sandbox.ts";
+export { blockedHostsNote, cantStartNote } from "../../core/sandbox.ts";
 import { changesTest, TEST_PATTERNS, testPatternsOf } from "./tests.ts";
 
 export interface CheckSettings {
@@ -63,30 +64,46 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
   async function verify({ ticket, job, signal, next }: StepContext, retried = false): Promise<void> {
     // An item-by-item build (tasks) checks one item at a time, then the full command; otherwise the plan's, as you approved it.
     const scoped = core.feature("tasks")?.checkFor(ticket);
-    const command = scoped ? scoped.command : core.view(ticket).checkCommand; // agreed with the plan (gates); none: nothing to run
-    if (typeof command !== "string" || !command) return next();
+    const agreed = scoped ? scoped.command : core.view(ticket).checkCommand; // agreed with the plan (gates); none: nothing to run
+    if (typeof agreed !== "string" || !agreed) return next();
+    let command: string = agreed;
     const counts = core.counters<CheckCounts>(job);
     const fixRound = counts.fixRound ?? 0;
     setStatus(ticket.id, "checking");
-    const r = await runCheck(command, ticket.worktree, ticket.repo, signal);
+    let r = await runCheck(command, ticket.worktree, ticket.repo, signal);
     if (signal.aborted) return void setStatus(ticket.id, "cancelled");
-    const passed = r.exitCode === 0 && !r.timedOut;
+    let passed = r.exitCode === 0 && !r.timedOut;
     const tree = await treeOf(ticket.worktree);
     const last = core.store.listItems(ticket.id).findLast((i) => i.kind === "check");
     const meta = { command, passed, exitCode: r.exitCode, timedOut: r.timedOut, durationMs: r.durationMs, fixRound, tree, scope: scoped?.label ?? null };
     addItem(ticket.id, { kind: "check", text: r.output.slice(-16_000), meta });
+    // Tests first: when the checks pass, each test-first command runs again. A failure is a failed check (a fix round).
+    if (passed && !scoped) {
+      for (const extra of core.feature("testsfirst")?.commands(ticket.id) ?? []) {
+        if (extra === command) continue; // it just passed
+        const x = await runCheck(extra, ticket.worktree, ticket.repo, signal);
+        if (signal.aborted) return void setStatus(ticket.id, "cancelled");
+        const ok = x.exitCode === 0 && !x.timedOut;
+        addItem(ticket.id, { kind: "check", text: x.output.slice(-16_000), meta: { command: extra, passed: ok, exitCode: x.exitCode, timedOut: x.timedOut, durationMs: x.durationMs, fixRound, tree, scope: "tests first" } });
+        if (!ok) {
+          r = x;
+          command = extra;
+          passed = false;
+          break;
+        }
+      }
+    }
     if (passed) return next();
     // The sandbox refused a host: no change to the code fixes that (#274's ticket spent 4 fix rounds on it).
     const hosts = blockedHosts(r.output);
     if (hosts) {
-      const which = hosts.length ? `${hosts.join(", ")}, which ${hosts.length === 1 ? "isn't" : "aren't"}` : "a host that isn't";
-      addItem(ticket.id, { kind: "error", text: `The check failed because the sandbox blocked ${which} in VERIFY_ALLOWED_DOMAINS. This is the lab's setup, not the code, so no fix run started. Add the host${hosts.length === 1 ? "" : "s"} to VERIFY_ALLOWED_DOMAINS on the Settings screen, then retry the checks.`, meta: { hosts } });
+      addItem(ticket.id, { kind: "error", text: blockedHostsNote(hosts), meta: { hosts } });
       return void setStatus(ticket.id, "checks_failed");
     }
     // The command couldn't start (a34c: "kotlin does not contain a Gradle build"): the check command or the machine, so a fix run on the code is a guess.
     const start = cantStart(r.output, r.exitCode);
     if (start) {
-      addItem(ticket.id, { kind: "error", text: `The check command couldn't start, so no test ran and no fix run started: "${start}". This is usually the check command or the machine, not the code. Fix that and retry the checks, or reply to send it to the agent if the change caused it.`, meta: { cantStart: start } });
+      addItem(ticket.id, { kind: "error", text: cantStartNote(start), meta: { cantStart: start } });
       return void setStatus(ticket.id, "checks_failed");
     }
     if (fixRound >= maxFixRounds() && !retried) return void setStatus(ticket.id, "checks_failed");
@@ -174,6 +191,8 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
           ...(box.checkHome ? gradleShared(box.checkHome).readOnly : []),
           // A fix can't weaken a test from Bash either: the tests are read-only (leaving the sandbox asks you).
           ...(job.fix ? testFiles(ticket.worktree, testPatterns()) : []),
+          // The tests the test step committed stay as they are in every run after it.
+          ...(core.feature("testsfirst")?.protectedFiles(ticket.id) ?? []).map((f) => path.join(ticket.worktree, f)),
         ],
         unsandboxed: true,
       }),
@@ -181,7 +200,7 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
     // A fix can't make a check pass by weakening it: changing a test asks you.
     decide: ({ tool, input, ticket, job }) =>
       job.fix && changesTest(tool, input, ticket.worktree, testPatterns()) ? { ask: "A fix run wants to change a test", how: "asked you (test change)" } : undefined,
-    artifacts: (t, items) => ({ "verification.md": renderVerification(t, items) }),
+    artifacts: (t, items) => ({ "verification.md": renderVerification(t, items, core.feature("testsfirst")?.record(items) ?? null) }),
   };
 };
 
@@ -227,22 +246,24 @@ function testFiles(worktree: string, patterns: RegExp[]): string[] {
 }
 
 /** verification.md: every check run and its result. */
-export function renderVerification(t: Ticket, items: Item[]): string | null {
+export function renderVerification(t: Ticket, items: Item[], testsFirst: string | null = null): string | null {
   const checks = items.filter((i) => i.kind === "check");
   const approved = items.findLast((i) => i.kind === "plan" && i.meta.state === "approved");
   const ci = parseCiOnly(approved?.meta.ciOnly);
-  if (!checks.length && !ci.steps.length) return null;
+  if (!checks.length && !ci.steps.length && !testsFirst) return null;
   const section = ["## CI only", "", "Steps CI runs that the lab's checks can't:", "", ...ciStepLines(ci.steps)];
-  if (!checks.length) return [`# Verification: ${t.title}`, "", "No check ran for this ticket.", "", ...section].join("\n") + "\n";
+  if (!checks.length) return [`# Verification: ${t.title}`, "", "No check ran for this ticket.", "", ...(testsFirst ? [testsFirst.trimEnd(), ""] : []), ...(ci.steps.length ? section : [])].join("\n") + "\n";
   const out = [`# Verification: ${t.title}`, "", "| # | Time | Check | Round | Result | Exit | Duration |", "|---|---|---|---|---|---|---|"];
   checks.forEach((c, i) => {
     const m = c.meta;
     const result = m.passed ? "passed" : m.timedOut ? "timed out" : "failed";
     out.push(`| ${i + 1} | ${when(c.ts)} | ${m.scope ?? "full check"} | ${m.fixRound ? `after fix ${m.fixRound}` : "build"} | ${result} | ${m.exitCode ?? "-"} | ${(Number(m.durationMs) / 1000).toFixed(1)}s |`);
   });
+  if (testsFirst) out.push("", testsFirst.trimEnd());
   checks.forEach((c, i) => {
     out.push("", `## Run ${i + 1}`, "", `Command: \`${c.meta.command}\``, "", "End of the output:", "", fenced(c.text || "(no output)"));
   });
   if (ci.steps.length) out.push("", ...section);
   return out.join("\n") + "\n";
 }
+

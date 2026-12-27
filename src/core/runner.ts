@@ -388,6 +388,7 @@ export function createLab(deps: LabDeps) {
           canUseTool: (tool, input, { signal, toolUseID, decisionReason }) => {
             for (const f of features) {
               const d = f.decide?.({ tool, input, ticket, job });
+              if (d && "deny" in d) return Promise.resolve({ behavior: "deny" as const, message: d.deny }).then(decided(toolUseID, d.how));
               if (d) return ask(ticket.id, tool, input, signal, d.ask, toolUseID, said.get(toolUseID)).then(decided(toolUseID, d.how));
             }
             // A command that stays in the sandbox reaches us only when one of the SDK's own checks on its text flagged

@@ -155,7 +155,7 @@ The plan is the hand-off to the build, which may run on a smaller, cheaper model
 One or two sentences.
 
 ## Changes
-Each file to change or add, in the order to change them, and what changes in it: functions, types or signatures by name, and what each does. Name each test to add and the case it covers.
+Each file to change or add, in the order to change them, and what changes in it: functions, types or signatures by name, and what each does. Name each test to add and the case it covers. A separate test step writes the tests you name before the build, from the spec and this plan alone, and the lab checks that each one fails first: for each test, give its file, the case it covers and the acceptance criteria it proves.
 
 ## Verification
 How we will know it works: tests to add or run, commands, what to look at. If there is an approved spec, say which test or check proves each acceptance criterion (AC1, AC2, ...).

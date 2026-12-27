@@ -118,7 +118,7 @@ export const review = (s: ReviewSettings): FeatureFactory => (core) => {
     const visual = ctx.screens ?? "";
     const prev = previousReview(ticket.id, round);
     const head = s.head?.(ticket);
-    step.queue(ticket, job, reviewPrompt({ ...docs, issue }, change, checkCommand, prev, visual, await changedSince(ticket, prev)));
+    step.queue(ticket, job, reviewPrompt({ ...docs, issue }, change, checkCommand, prev, visual, await changedSince(ticket, prev), ctx.testsFirst ?? ""));
     reviewedAt.set(ticket.id, head);
   }
 

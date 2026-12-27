@@ -169,7 +169,7 @@ export function judge(spec: string | undefined, out: ReviewOutput, prev?: Previo
  * The reviewer starts fresh, like the build: the documents and the diff, nothing from the conversations that
  * produced them. A reviewer who watched the build would share its blind spots.
  */
-export function reviewPrompt(h: Handoff, diff: string, checkCommand: string, prev?: Previous, visual = "", since = ""): string {
+export function reviewPrompt(h: Handoff, diff: string, checkCommand: string, prev?: Previous, visual = "", since = "", testsFirst = ""): string {
   const source = h.spec ? "spec" : "request";
   const checks = checkCommand ? `The agreed checks (\`${checkCommand}\`) pass.` : "No automatic checks were agreed for this ticket.";
   return `You are reviewing a change before it counts as done. You did not write it. Compare it with the ${source} and the plan below, read the surrounding code where you need to, and report findings. You can't change anything.
@@ -181,7 +181,13 @@ Blocking: the change misses or breaks something the ${source} requires (an accep
 Also say whether the change is security-relevant (it touches permissions, the sandbox, shell commands, file paths, auth, secrets or network access), with a one-line reason: a separate security review then reads it.
 
 ${checks}
-${visual ? `
+${testsFirst ? `
+<tests-first>
+${testsFirst}
+</tests-first>
+
+These tests were written before the build. The lab ran each on the code before it (Before) and after it (After). A test that failed before and passes after proves its criteria.
+` : ""}${visual ? `
 <screenshots>
 ${visual}
 </screenshots>

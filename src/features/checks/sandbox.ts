@@ -4,11 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import { SandboxManager } from "@anthropic-ai/sandbox-runtime";
 import { ENV_KEEP, realpathOr, runInSandbox, startSandbox, toolchainDirs } from "../../core/sandbox.ts";
-import type { CheckResult } from "../../core/sandbox.ts";
+import type { RunCheck } from "../../core/sandbox.ts";
 
-/** Runs a ticket's check command in its worktree. Injected into the runner so tests can fake it. */
-/** Runs a ticket's check in its worktree. repo: the ticket's repository, whose .git stays read-only. */
-export type RunCheck = (command: string, worktree: string, repo: string, signal: AbortSignal) => Promise<CheckResult>;
+export type { RunCheck } from "../../core/sandbox.ts";
+export { blockedHosts, cantStart } from "../../core/sandbox.ts";
 
 /**
  * The agent's Bash uses the checks' home for build tools (#274 ticket: 22 Gradle runs left the sandbox, each asking
@@ -83,43 +82,6 @@ export async function createCheckRunner(opts: { dataDir: string; allowedDomains:
     const ticketEnv = { ...env, HOME: own, USERPROFILE: own, ...buildToolEnv(checkHome, {}, own) };
     return runInSandbox({ ...paths, checkHome: own, ...gradle, worktree, gitDir: path.join(repo, ".git") }, opts.allowedDomains, ours + command, ticketEnv, opts.timeoutMs, signal);
   };
-}
-
-const BLOCKED = /not on the allow list|CONNECT tunnel failed, response 403/;
-
-/**
- * A failed check that failed because the sandbox's proxy refused a host: the hosts it named (the URL in the refused
- * line or the few before it, or the sandbox's own denial lines), [] when it can't tell which. null: nothing refused.
- * Only a tool's own report of the refusal counts: a denial in the sandbox's notes alone is often harmless (npm's
- * update check), and the check may have failed for a real reason.
- */
-export function blockedHosts(output: string): string[] | null {
-  const lines = output.replace(/<sandbox_violations>[\s\S]*?<\/sandbox_violations>/g, "").split("\n");
-  const hit = lines.flatMap((l, i) => (BLOCKED.test(l) ? [i] : []));
-  if (!hit.length) return null;
-  const hosts = new Set<string>();
-  for (const i of hit) {
-    const url = lines.slice(Math.max(0, i - 3), i + 1).reverse().join("\n").match(/https?:\/\/([\w.-]+)/);
-    if (url) hosts.add(url[1]);
-  }
-  for (const m of output.matchAll(/deny network-outbound ([\w.-]+):\d+/g)) hosts.add(m[1]);
-  return [...hosts];
-}
-
-/** Lines that say the check command couldn't start at all, before any test ran. */
-const CANT_START = [/does not contain a Gradle build/, /command not found/, /npm (?:ERR!|error) Missing script/, /cd: .*no such file or directory/i, /Unable to locate a Java Runtime|JAVA_HOME is not set/];
-
-/**
- * The line saying the check command couldn't start (a missing build, script or program), or null: it ran and failed.
- * Exit 126 (not executable) and 127 (not found) are the shell's own, for any language; the patterns are known tools' words.
- */
-export function cantStart(output: string, exitCode: number | null = null): string | null {
-  const lines = output.replace(/<sandbox_violations>[\s\S]*?<\/sandbox_violations>/g, "").split("\n");
-  const known = lines.find((l) => CANT_START.some((re) => re.test(l)))?.trim();
-  if (known) return known;
-  if (exitCode !== 126 && exitCode !== 127) return null;
-  const last = lines.map((l) => l.trim()).filter(Boolean).at(-1);
-  return last ?? `exit code ${exitCode}: ${exitCode === 127 ? "a program wasn't found" : "a program can't be run"}`;
 }
 
 /**
