@@ -525,3 +525,10 @@ test("verification.md uses the approved plan's CI-only list, not a pending revis
   assert.ok(md.includes("windows-latest"));
   assert.ok(!md.includes("deploy-test"));
 });
+
+test("renderVerification: a Tests first section, also when no check ran", () => {
+  const md = renderVerification(T, [], "## Tests first\n\nSkipped: there is no check command.\n");
+  assert.ok(md);
+  assert.match(md, /Skipped: there is no check command\./);
+  assert.match(md, /No check ran/);
+});

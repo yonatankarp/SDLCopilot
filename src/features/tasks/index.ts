@@ -65,6 +65,8 @@ export const tasks = (): FeatureFactory => (core) => {
         startItem(ticketId, 1, { continuing: false, note, byYou });
         return true;
       },
+      /** True when the approved plan is built item by item (enough task-list items). */
+      itemByItem: (ticketId: string): boolean => handoff(ticketId).tasks.length >= MIN_ITEMS,
       /** What checks runs now: the current item's command, or the full command once every item is done. */
       checkFor(ticket: Ticket): { command: string; label: string } | null {
         if (!itemMode(ticket.id)) return null;
@@ -149,6 +151,7 @@ export const tasks = (): FeatureFactory => (core) => {
 
 export interface TasksApi {
   start: (ticketId: string, note: string, byYou?: boolean) => boolean;
+  itemByItem: (ticketId: string) => boolean;
   checkFor: (ticket: Ticket) => { command: string; label: string } | null;
 }
 
