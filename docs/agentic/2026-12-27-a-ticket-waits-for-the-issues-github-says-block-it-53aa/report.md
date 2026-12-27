@@ -1,34 +1,37 @@
 # Report: A ticket waits for the issues GitHub says block it
 
-As of 2026-12-27 17:20:33 UTC (in progress)
+As of 2026-12-27 17:21:42 UTC (in progress)
 
 ## Time in each status
 
 | Status | Time | Entries |
 |---|---|---|
-| Queued | 5s | 6 |
-| Running | 13m 10s | 3 |
+| Queued | 5.1s | 6 |
+| Running | 14m 13s | 4 |
 | Checking the plan | 9m 6s | 2 |
 | Approve plan | 11m 24s | 1 |
+| Running checks | 5.9s | 1 |
 
 ## Where the time went
 
 |  | Time | Share |
 |---|---|---|
-| Agent working | 22m 16s | 66% |
-| SDLCopilot working | 0s | 0% |
-| Waiting for you | 11m 24s | 34% |
+| Agent working | 23m 20s | 67% |
+| SDLCopilot working | 5.9s | 0% |
+| Waiting for you | 11m 24s | 33% |
 | Waiting for CI | 0s | 0% |
-| Queued | 5s | 0% |
-| Total | 33m 45s | 100% |
+| Queued | 5.1s | 0% |
+| Total | 34m 55s | 100% |
 
 ## Asks
 
-Needed you 1 times: 0 tool asks, 1 gates.
+Needed you 3 times: 2 tool asks, 1 gates.
 
 ### Tool asks
 
-No tool asks.
+| Reason | Count |
+|---|---|
+| Sandboxed Bash the SDK flagged | 2 |
 
 ### Gates
 
@@ -43,5 +46,6 @@ No tool asks.
 | spec | 1 | 0 | strong (high), opus | $0.76 |
 | plan | 2 | 0 | strong (high), opus | $3.14 |
 | plancheck | 2 | 1 | strong (high), opus | $3.25 |
+| build | 1 | 0 | balanced (medium), sonnet | $0.37 |
 
-Total: 5 runs, $7.14
+Total: 6 runs, $7.52
