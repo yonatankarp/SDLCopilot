@@ -1,12 +1,12 @@
 # Report: Instructions from: Tests first: a test step writes failing tests before the buil
 
-As of 2026-12-27 18:46:42 UTC (in progress)
+As of 2026-12-27 18:46:43 UTC (in progress)
 
 ## Time in each status
 
 | Status | Time | Entries |
 |---|---|---|
-| Approve proposal | 2ms | 1 |
+| Approve proposal | 696ms | 1 |
 
 ## Where the time went
 
@@ -14,9 +14,9 @@ As of 2026-12-27 18:46:42 UTC (in progress)
 |---|---|---|
 | Agent working | 0s | 0% |
 | SDLCopilot working | 0s | 0% |
-| Waiting for you | 2ms | 100% |
+| Waiting for you | 696ms | 100% |
 | Waiting for CI | 0s | 0% |
-| Total | 2ms | 100% |
+| Total | 696ms | 100% |
 
 ## Asks
 
