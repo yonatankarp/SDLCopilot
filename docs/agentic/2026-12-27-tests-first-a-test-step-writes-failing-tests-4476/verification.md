@@ -5,6 +5,9 @@
 | 1 | 2026-12-27 17:22:08 UTC | item 1 | build | passed | 0 | 4.9s |
 | 2 | 2026-12-27 17:30:24 UTC | item 2 | build | passed | 0 | 12.7s |
 | 3 | 2026-12-27 17:30:57 UTC | item 3 | build | passed | 0 | 8.1s |
+| 4 | 2026-12-27 17:38:56 UTC | item 4 | build | failed | 1 | 193.1s |
+| 5 | 2026-12-27 17:41:48 UTC | item 4 | after fix 1 | failed | 1 | 117.5s |
+| 6 | 2026-12-27 17:43:58 UTC | item 4 | after fix 2 | passed | 0 | 111.9s |
 
 ## Run 1
 
@@ -306,6 +309,629 @@ End of the output:
 ℹ skipped 4
 ℹ todo 0
 ℹ duration_ms 7513.684042
+```
+
+## Run 4
+
+Command: `npx tsc && npm test`
+
+End of the output:
+
+```
+ running keep the watch past the limit, up to 24 hours (1146.832208ms)
+✔ a gave-up watch after GitHub errors says the last error (1040.402375ms)
+✔ a PR merged on GitHub by you is not watched, nor is a local merge (2406.6165ms)
+✔ the lab never pushes to the base branch or opens a revert PR; the failure ticket takes a message like any ticket (1107.901542ms)
+✔ an open failure ticket pauses lab merges into that branch with one note (810.527666ms)
+✔ a paused PR still gets comment and CI-fix runs (4487.163917ms)
+✔ a watch that gave up starts no pause: no failed row, no ticket, no pause note (2812.555ms)
+✔ an older merge passing neither ends a failed merge's pause nor clears a row still watched (2937.085666ms)
+✔ cancelling the failure ticket resumes merging (2861.766209ms)
+✔ a later green commit on the base branch ends the pause (2701.961208ms)
+✔ the pause covers only that repo and branch (5322.849708ms)
+✔ risky: a PR changing a default risky file waits at Ready to merge with one note (1403.119291ms)
+✔ risky: a docs-only PR merges as before (1718.002583ms)
+✔ risky: RISKY_PATHS="" turns the hold off (1653.447292ms)
+✔ risky: custom globs replace the defaults (4183.853292ms)
+✔ risky: a rename away from a risky path is held (1287.816083ms)
+✔ risky: only the PR's own files count, not files from merging the base (2455.210584ms)
+✔ risky: unreadable files never merge; a later good read does (1456.085875ms)
+✔ risky: a held PR still runs comment fixes and is held again on its new green head (2129.976083ms)
+✔ risky: reverting the risky file lets it auto-merge (1228.59675ms)
+✔ MERGE_METHOD: the lab's own merge and your Merge of a held PR both use it (2654.081666ms)
+✔ risky: Merge of a held PR waits only for the required checks, like the lab's own merge (1130.805334ms)
+✔ risky: Merge merges the held head with a human note, watches base CI, ends Merged (881.024083ms)
+✔ risky: Merge clicked twice at once merges once; the second click is refused (914.673709ms)
+✔ risky: Merge refuses when the head moved since the hold (991.883917ms)
+✔ risky: base CI paused: the held ticket shows it and Merge still merges (1043.536167ms)
+✔ risky: a held PR merged or closed on GitHub is cleaned up (5119.4855ms)
+✔ risky: Merge is refused for an unheld open PR, a draft, and no PR (4947.570417ms)
+✔ risky: the board line says it waits for you instead of merges when green (4214.669458ms)
+Updating the branch of ticket t-1: spawn git ENOENT
+✔ a branch update whose worktree is gone doesn't leave the ticket stuck in shipping (1797.723208ms)
+✔ proof: a CI-fix run that edits an existing test asks you, as a check-fix run does (weaken-test gate) (1802.3065ms)
+✔ proof: a CI-fix run that leaves a '## Needs you' section stops for you, as a check-fix run does (878.431292ms)
+✔ a CI-fix run gets at most 30k characters of the failed jobs' logs in all, each job's end (1317.344542ms)
+✔ beforeOf (0.5665ms)
+✔ baseFailureTitle names the base and the merged ticket, cut to 200 (0.089416ms)
+✔ baseFailurePrompt has links, sha, checks, logs and no revert instruction (0.184833ms)
+✔ AC2: two items build in one run: no rows, no tasks.md, no item commits, no item text on the card (953.366709ms)
+✔ AC5: four items, review installed, real audit commits: the review gets all four items' diff, item commits don't touch the audit folder (4552.587958ms)
+✔ item 3 check fails: a fix in its session, then item 4 (4505.086208ms)
+✔ MAX_TURNS on item 4: one fresh continuation, then failed at item 4; a message resumes at item 4 (5094.176625ms)
+✔ AC9: the server restarts during item 2: the ticket resumes at item 2, item 1 is not run again (3062.772167ms)
+✔ AC14 and AC10: item 3 of 7 is running: the card says so, and tasks.md shows items 1 and 2 done and item 3 in progress (2529.3945ms)
+✔ AC10: tasks.md at the end has statuses, commits, checks and notes; an audit commit follows every item; an agent write asks (3347.848042ms)
+✔ AC16: the cost is the sum of every run: a continuation and a fix round included (4087.325125ms)
+✔ R10: a restart while item 2 is still queued: your message starts item 2 in a fresh session, not item 1's (3329.610875ms)
+✔ AC6: still failing after MAX_FIX_ROUNDS: three fix runs in item 3's session, check 3 runs four times, then checks_failed (2661.678125ms)
+✔ AC15: a three-item build ships with nothing uncommitted: item commits and audit commits, no empty commit, PR opened (4755.833167ms)
+✔ noteOf: the first paragraph, cut at 300 characters, with its Decided section (0.860375ms)
+✔ renderProgress escapes backslashes and pipes in a title, so it can't split or unescape the row (48.087833ms)
+✔ the test step runs in a fresh session between the plan and the build (801.201ms)
+✔ the test step writes tests only (435.4635ms)
+✔ skips: no check command (187.132416ms)
+✔ skips: no tests to write (430.112792ms)
+✔ skips: item by item (244.701917ms)
+✔ every test fails: one run per command, one commit before the build (906.383459ms)
+✔ a passing test goes back to the test step (927.325875ms)
+✔ still passing after 2 send-backs: Needs you, reply, build anyway (1300.869917ms)
+✔ still passing on auto-approve builds anyway, without asking (905.010792ms)
+✔ a shared command runs once; a failing run checks all together, a passing one sends all back (1407.043625ms)
+✔ couldn't run: a timeout goes back; a blocked host or a command that can't start doesn't (2571.229792ms)
+✔ committed tests are protected in the build; other test files are not (1333.593959ms)
+✔ after the checks pass, each test-first command runs again; a failure is a fix round (1405.336583ms)
+✔ a failed test-step run stops at Failed and a retry resumes the test step (311.896458ms)
+✔ the lockfile picks the package manager; scripts off; nothing without a lockfile or when installed (2.574417ms)
+✔ npm ci installs into the worktree; a missing tool says so (2625.214625ms)
+✔ the built-in forms: Feature (the playbook's intent sections) and Bug (189.524333ms)
+✔ a repo's committed forms replace built-ins by name and add their own; broken ones are reported (498.374ms)
+✔ a form is checked when it's read: GitHub's schema, nothing half-used (1.276792ms)
+✔ answers become Markdown, one heading per answered field, the way GitHub writes an issue (0.361ms)
+✔ renderAnswers: a fence typed into a render field stays, inside one outer block (0.157917ms)
+✔ the server's check of the answers: what the browser would also stop, and what only a crafted request sends (0.337292ms)
+✔ a renamed folder: the ticket list names it, and moving puts its tickets and worktrees under the new name (552.565667ms)
+✔ the server answers while git is slow: creating a ticket doesn't hold up other requests (1493.859541ms)
+✔ sync git chains block the event loop when each git call is slow (a loaded CI runner) (565.305167ms)
+✔ a ticket whose plan waits for you moves to another branch: its commits go along, and the plan is written again there (1537.829375ms)
+✔ a new ticket on a checkout left on an old branch starts from origin's default branch, fetched, and says so (723.821ms)
+✔ a setup ticket for a repo new to the lab: the lab's own request and title, nothing typed (365.076042ms)
+✔ after GitHub's default branch is renamed, a new ticket starts from the new default branch (897.391625ms)
+✔ a new ticket's Planner decides: on unless turned off, and on with Auto-approve (1278.374541ms)
+✔ proof: two follow-ups sent at once start one run, not two (1145.770708ms)
+✔ proof: Continue on a ticket at its cost cap still works after a restart (189.854666ms)
+✔ findRepos: git repos a few levels down; not inside one, not in node_modules or hidden folders, not worktrees (928.263042ms)
+✔ repoRoots: ~ is your home; folders that don't exist are left out (0.266584ms)
+✔ resolveRepo: only repos in the roots, the clones or TARGET_REPO, with a commit (429.337625ms)
+✔ cloneGitHub refuses anything that isn't a GitHub repo before running anything (1.644042ms)
+✔ a clone: branch from GitHub's default branch, fetched first; the review diff is measured from there (737.051166ms)
+✔ a local repo: the review diff is measured from the ticket's branch, whatever your checkout has open now (966.336ms)
+✔ startRef: a ticket starts from the branch you chose (local, or only on GitHub) (1008.439917ms)
+✔ startRef, nothing chosen: a local checkout on another branch, or behind, starts from origin's default branch, fetched (2171.151542ms)
+✔ startRef, nothing chosen: a remote added by hand (no origin/HEAD) still finds the default branch; no origin keeps your checkout (596.465917ms)
+✔ prerequisites: Windows skips everything (AC25) (1.689708ms)
+✔ prerequisites: iOS on Linux needs macOS (AC9) (0.311542ms)
+✔ prerequisites: Android without the SDK names it (AC8) (0.184208ms)
+✔ prerequisites: Linux desktop names each missing tool (0.355292ms)
+✔ prerequisites: macOS desktop without Screen Recording says how to grant it (AC5) (0.200709ms)
+✔ prerequisites: web and terminal need the lab's chromium (0.18ms)
+✔ a missing prerequisite skips without running anything (2.920291ms)
+✔ head runs in the ticket's worktree; base in a detached worktree that is removed after (6.920792ms)
+✔ a driver that wrote no result is a failure with the sandbox output (1.94525ms)
+✔ a timeout is reported as one (1.423625ms)
+✔ the driver's result is returned with absolute file paths (96.284ms)
+✔ proof: shot files from result.json outside outDir, or symlinks, are not passed on to be read (114.264208ms)
+✔ two darwin desktop captures run one after the other (AC6) (118.222792ms)
+✔ web captures on darwin are not queued (33.32925ms)
+✔ the sandbox can read the folder playwright-core loads from (1.277333ms)
+✔ the base checkout runs none of the repo's git hooks (526.851792ms)
+✔ a valid visual check parses unchanged and renders for approval (0.919875ms)
+✔ skip, malformed and view-less checks are skips with a reason (0.153083ms)
+✔ touchesUi matches globs against changed files (3.842708ms)
+✔ web: 2 views × 2 schemes = 4 shots (3.714166ms)
+✔ linux desktop uses Xvfb DISPLAY, nothing on the real display (20.956542ms)
+✔ mac desktop captures only the window (35.500583ms)
+✔ android uses uimode, screencap, emu kill (1.20625ms)
+✔ terminal renders at size (2.613292ms)
+✔ empty schemeEnv: one shot plus a note, no appearance commands (2.130875ms)
+✔ stop runs on success, failure and timeout (1.853042ms)
+✔ windows and iOS on Linux fail every shot without starting anything (1.002833ms)
+✔ AC1: a skip in the plan is noted, and no image is ever taken (3.020042ms)
+✔ AC12, AC26: captures use the command approved with the plan, the latest approval (8.213125ms)
+✔ AC13: a change that touches no UI file takes no images and adds no item (1.354625ms)
+✔ AC14: 2 views × 2 schemes × before/after = 8 images (5.427667ms)
+✔ the base is captured once for the same commit and config (8.775291ms)
+✔ AC15: a view that only exists on the branch is 'new', and isn't a failure (4.969208ms)
+✔ a view that is gone from the branch is 'removed' with its before image (10.145917ms)
+✔ AC17: an app that won't start is a note with the end of its output, and the ticket goes on (6.188084ms)
+✔ AC23: the route serves the latest images as data URLs (8.484541ms)
+✔ AC25: on Windows the visual check is skipped with a note, and the ticket goes on (1.286542ms)
+✔ the reviewer is told which views were captured, and how to look at them (8.947417ms)
+✔ a round where every surface was skipped shows its notes in the PR section, not older images (316.35725ms)
+✔ colours: 16, 256, true colour, bold and inverse, per theme (0.972ms)
+✔ cursor moves place text (1.097625ms)
+✔ erasing line and display (0.219ms)
+✔ the alternate screen shows its own content and restores the main one (0.115042ms)
+✔ other sequences are ignored, escapes in text are HTML-safe, lines scroll (0.126292ms)
+ℹ tests 742
+ℹ suites 0
+ℹ pass 725
+ℹ fail 3
+ℹ cancelled 0
+ℹ skipped 14
+ℹ todo 0
+ℹ duration_ms 191838.454834
+
+✖ failing tests:
+
+test at test/core/app.test.ts:105:1
+✖ settings saved in the app override the environment's, DATA_DIR excepted, and apply at once (45.64925ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+      plancheck: 'Plan check',
+  +   tests: 'Tests first'
+    }
+  
+      at file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-my62yu9y-4476/test/core/app.test.ts:124:14
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async quietly (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-my62yu9y-4476/test/core/app.test.ts:23:16)
+      at async TestContext.<anonymous> (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-my62yu9y-4476/test/core/app.test.ts:108:3)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { plancheck: 'Plan check', tests: 'Tests first' },
+    expected: { plancheck: 'Plan check' },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test/core/architecture.test.ts:37:1
+✖ server: the core imports no feature; a feature imports only the core and itself (11.365584ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+  + [
+  +   'src/features/testsfirst/index.ts (testsfirst) imports src/features/artifacts/artifacts.ts',
+  +   'src/features/testsfirst/index.ts (testsfirst) imports src/features/checks/tests.ts',
+  +   'src/features/testsfirst/index.ts (testsfirst) imports src/features/checks/sandbox.ts',
+  +   'src/features/testsfirst/prompts.ts (testsfirst) imports src/features/checks/index.ts',
+  +   'src/features/testsfirst/prompts.ts (testsfirst) imports src/features/checks/sandbox.ts',
+  +   'src/features/testsfirst/prompts.ts (testsfirst) imports src/features/gates/prompts.ts'
+  + ]
+  - []
+  
+      at TestContext.<anonymous> (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-my62yu9y-4476/test/core/architecture.test.ts:38:10)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.start (node:internal/test_runner/test:1262:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: [ 'src/features/testsfirst/index.ts (testsfirst) imports src/features/artifacts/artifacts.ts', 'src/features/testsfirst/index.ts (testsfirst) imports src/features/checks/tests.ts', 'src/features/testsfirst/index.ts (testsfirst) imports src/features/checks/sandbox.ts', 'src/features/testsfirst/prompts.ts (testsfirst) imports src/features/checks/index.ts', 'src/features/testsfirst/prompts.ts (testsfirst) imports src/features/checks/sandbox.ts', 'src/features/testsfirst/prompts.ts (testsfirst) imports src/features/gates/prompts.ts' ],
+    expected: [],
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+
+test at test/core/ui-style.test.ts:14:1
+✖ feature and core stylesheets use tokens, not raw colours (3.447333ms)
+  AssertionError [ERR_ASSERTION]: public/css/features/testsfirst.css
+      at TestContext.<anonymous> (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-my62yu9y-4476/test/core/ui-style.test.ts:16:12)
+      at Test.runInAsyncScope (node:async_hooks:226:14)
+      at Test.run (node:internal/test_runner/test:1402:25)
+      at Test.start (node:internal/test_runner/test:1262:17)
+      at startSubtestAfterBootstrap (node:internal/test_runner/harness:387:17) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: '.item.testsfirst.pass { box-shadow: var(--shadow), inset 3px 0 0 var(--tone-success); }\n.item.testsfirst.fail { box-shadow: var(--shadow), inset 3px 0 0 var(--accent); }\n.tests-row { padding: 8px 12px; margin: 6px 0; border-radius: 8px; background: var(--surface-2, rgba(127, 127, 127, 0.08)); }\n.tests-row code { margin-left: 4px; }\n',
+    expected: /#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/i,
+    operator: 'doesNotMatch',
+    diff: 'simple'
+  }
+```
+
+## Run 5
+
+Command: `npx tsc && npm test`
+
+End of the output:
+
+```
+ only people with write access, not bots, each comment once (1192.250292ms)
+✔ all green: the lab merges that very commit, then removes the worktree and the branch; a draft is held (762.863083ms)
+✔ proof: a reviewer's CHANGES_REQUESTED stops the auto-merge, even with CI green, and waits for you (603.439625ms)
+✔ a merge GitHub refuses (a required review) waits for you; once you merge it on GitHub, it's cleaned up (785.469708ms)
+✔ skipped or neutral checks alone are no CI: the lab doesn't merge on them (757.503042ms)
+✔ the lab starts at most maxPrRuns runs for a PR since your last message; then it waits for you (1066.45675ms)
+✔ a conflict with no runs left: the lab undoes the merge, then waits for you (1617.011917ms)
+✔ after the lab undid a conflicted merge, your reply runs on a clean branch; the next poll merges again and the agent resolves it (3026.185916ms)
+✔ a conflict with no runs left whose merge can't be undone says it is still in progress (1526.015334ms)
+✔ fileStats counts added and removed lines per file, ignoring +++ and --- (0.356666ms)
+✔ an open PR's CI is kept per check, with when it was read (745.923458ms)
+✔ the changed files load from their own route, not the detail, and say why once the worktree is removed (328.882292ms)
+✔ hold makes the PR a draft and release marks it ready; a merged PR or a gh error changes nothing (684.314792ms)
+✔ ciCounts: passed checks out of all; skipped and neutral count as passed, running and failed don't (0.181375ms)
+✔ the PR line: review, CI count and merging, each left out when unknown (659.18125ms)
+✔ the PR's opening time is kept across polls (783.262542ms)
+✔ a UI PR's description has a Screenshots section, its images are on the lab's branch and not in the PR's diff (966.91975ms)
+✔ the PR description, from the features' parts, is as before: the issue's Closes line, the Screenshots section, the audit trail's footer (913.086167ms)
+✔ a push to an open PR updates only the Screenshots section (1673.360417ms)
+✔ a merged PR deletes the ticket's image branch, here and on GitHub (1149.821917ms)
+✔ a closed PR deletes the ticket's image branch, here and on GitHub (1086.195792ms)
+✔ images that can't be pushed: the PR opens without them, with a note, not ship_failed (1028.444584ms)
+✔ after the lab merges, a green base CI notes it on the merged ticket (773.525708ms)
+✔ a failed base CI opens one waiting ticket with links, logs and before-labels (781.097709ms)
+Reading main of /private/tmp/claude/sdlt-oZzHg0/lab-ship-dUHu3E/repo: no gh
+✔ a failed base CI opens no second ticket on later polls or a new shipper on the same store (798.891375ms)
+✔ a cancelled base CI job is rerun once; a real failure on the rerun opens the ticket (800.345541ms)
+✔ a base CI job timed out then cancelled again, or cancelled with no Actions job to rerun, opens no ticket and stops watching (1574.356083ms)
+✔ pending checks hold the decision even when one has failed (794.4555ms)
+✔ no CI on the merge commit gives up after the default 120 minutes (770.709583ms)
+✔ checks still running keep the watch past the limit, up to 24 hours (789.63875ms)
+✔ a gave-up watch after GitHub errors says the last error (802.856125ms)
+✔ a PR merged on GitHub by you is not watched, nor is a local merge (1243.504542ms)
+✔ the lab never pushes to the base branch or opens a revert PR; the failure ticket takes a message like any ticket (983.965083ms)
+✔ an open failure ticket pauses lab merges into that branch with one note (656.90225ms)
+✔ a paused PR still gets comment and CI-fix runs (2031.525333ms)
+✔ a watch that gave up starts no pause: no failed row, no ticket, no pause note (746.188375ms)
+✔ an older merge passing neither ends a failed merge's pause nor clears a row still watched (766.160333ms)
+✔ cancelling the failure ticket resumes merging (764.90625ms)
+✔ a later green commit on the base branch ends the pause (777.047208ms)
+✔ the pause covers only that repo and branch (2326.253958ms)
+✔ risky: a PR changing a default risky file waits at Ready to merge with one note (642.772667ms)
+✔ risky: a docs-only PR merges as before (777.498083ms)
+✔ risky: RISKY_PATHS="" turns the hold off (857.01375ms)
+✔ risky: custom globs replace the defaults (2124.550958ms)
+✔ risky: a rename away from a risky path is held (659.829208ms)
+✔ risky: only the PR's own files count, not files from merging the base (1343.817917ms)
+✔ risky: unreadable files never merge; a later good read does (853.4245ms)
+✔ risky: a held PR still runs comment fixes and is held again on its new green head (1151.223ms)
+✔ risky: reverting the risky file lets it auto-merge (797.516959ms)
+✔ MERGE_METHOD: the lab's own merge and your Merge of a held PR both use it (1576.852167ms)
+✔ risky: Merge of a held PR waits only for the required checks, like the lab's own merge (782.94425ms)
+✔ risky: Merge merges the held head with a human note, watches base CI, ends Merged (749.931583ms)
+✔ risky: Merge clicked twice at once merges once; the second click is refused (791.577958ms)
+✔ risky: Merge refuses when the head moved since the hold (833.00775ms)
+✔ risky: base CI paused: the held ticket shows it and Merge still merges (769.557542ms)
+✔ risky: a held PR merged or closed on GitHub is cleaned up (2791.957584ms)
+✔ risky: Merge is refused for an unheld open PR, a draft, and no PR (1441.018ms)
+✔ risky: the board line says it waits for you instead of merges when green (1201.397625ms)
+Updating the branch of ticket t-1: spawn git ENOENT
+✔ a branch update whose worktree is gone doesn't leave the ticket stuck in shipping (741.537042ms)
+✔ proof: a CI-fix run that edits an existing test asks you, as a check-fix run does (weaken-test gate) (1382.500875ms)
+✔ proof: a CI-fix run that leaves a '## Needs you' section stops for you, as a check-fix run does (709.47925ms)
+✔ a CI-fix run gets at most 30k characters of the failed jobs' logs in all, each job's end (1016.693459ms)
+✔ beforeOf (0.518792ms)
+✔ baseFailureTitle names the base and the merged ticket, cut to 200 (0.084375ms)
+✔ baseFailurePrompt has links, sha, checks, logs and no revert instruction (0.97025ms)
+✔ AC2: two items build in one run: no rows, no tasks.md, no item commits, no item text on the card (829.741208ms)
+✔ AC5: four items, review installed, real audit commits: the review gets all four items' diff, item commits don't touch the audit folder (4505.307083ms)
+✔ item 3 check fails: a fix in its session, then item 4 (4595.201333ms)
+✔ MAX_TURNS on item 4: one fresh continuation, then failed at item 4; a message resumes at item 4 (5846.449292ms)
+✔ AC9: the server restarts during item 2: the ticket resumes at item 2, item 1 is not run again (3567.429209ms)
+✔ AC14 and AC10: item 3 of 7 is running: the card says so, and tasks.md shows items 1 and 2 done and item 3 in progress (2269.50625ms)
+✔ AC10: tasks.md at the end has statuses, commits, checks and notes; an audit commit follows every item; an agent write asks (2836.189792ms)
+✔ AC16: the cost is the sum of every run: a continuation and a fix round included (2792.629875ms)
+✔ R10: a restart while item 2 is still queued: your message starts item 2 in a fresh session, not item 1's (3131.580167ms)
+✔ AC6: still failing after MAX_FIX_ROUNDS: three fix runs in item 3's session, check 3 runs four times, then checks_failed (3018.044ms)
+✔ AC15: a three-item build ships with nothing uncommitted: item commits and audit commits, no empty commit, PR opened (4647.247625ms)
+✔ noteOf: the first paragraph, cut at 300 characters, with its Decided section (1.462458ms)
+✔ renderProgress escapes backslashes and pipes in a title, so it can't split or unescape the row (0.208375ms)
+✔ the test step runs in a fresh session between the plan and the build (778.483083ms)
+✔ the test step writes tests only (340.351334ms)
+✔ skips: no check command (171.662208ms)
+✔ skips: no tests to write (438.622583ms)
+✔ skips: item by item (173.253916ms)
+✔ every test fails: one run per command, one commit before the build (975.681708ms)
+✔ a passing test goes back to the test step (935.860333ms)
+✔ still passing after 2 send-backs: Needs you, reply, build anyway (1532.401958ms)
+✔ still passing on auto-approve builds anyway, without asking (968.495917ms)
+✔ a shared command runs once; a failing run checks all together, a passing one sends all back (1361.004667ms)
+✔ couldn't run: a timeout goes back; a blocked host or a command that can't start doesn't (2546.462583ms)
+✔ committed tests are protected in the build; other test files are not (1313.580583ms)
+✔ after the checks pass, each test-first command runs again; a failure is a fix round (1590.379958ms)
+✔ a failed test-step run stops at Failed and a retry resumes the test step (341.74825ms)
+✔ the lockfile picks the package manager; scripts off; nothing without a lockfile or when installed (6.971208ms)
+✔ npm ci installs into the worktree; a missing tool says so (820.073333ms)
+✔ the built-in forms: Feature (the playbook's intent sections) and Bug (139.482208ms)
+✔ a repo's committed forms replace built-ins by name and add their own; broken ones are reported (413.850708ms)
+✔ a form is checked when it's read: GitHub's schema, nothing half-used (1.500791ms)
+✔ answers become Markdown, one heading per answered field, the way GitHub writes an issue (0.455792ms)
+✔ renderAnswers: a fence typed into a render field stays, inside one outer block (0.190291ms)
+✔ the server's check of the answers: what the browser would also stop, and what only a crafted request sends (0.400125ms)
+✔ a renamed folder: the ticket list names it, and moving puts its tickets and worktrees under the new name (375.213209ms)
+✔ the server answers while git is slow: creating a ticket doesn't hold up other requests (1537.158625ms)
+✔ sync git chains block the event loop when each git call is slow (a loaded CI runner) (699.445292ms)
+✔ a ticket whose plan waits for you moves to another branch: its commits go along, and the plan is written again there (1559.081291ms)
+✔ a new ticket on a checkout left on an old branch starts from origin's default branch, fetched, and says so (784.978375ms)
+✔ a setup ticket for a repo new to the lab: the lab's own request and title, nothing typed (317.569917ms)
+✔ after GitHub's default branch is renamed, a new ticket starts from the new default branch (846.662792ms)
+✔ a new ticket's Planner decides: on unless turned off, and on with Auto-approve (1309.408ms)
+✔ proof: two follow-ups sent at once start one run, not two (1104.227458ms)
+✔ proof: Continue on a ticket at its cost cap still works after a restart (237.103542ms)
+✔ findRepos: git repos a few levels down; not inside one, not in node_modules or hidden folders, not worktrees (856.070083ms)
+✔ repoRoots: ~ is your home; folders that don't exist are left out (0.268125ms)
+✔ resolveRepo: only repos in the roots, the clones or TARGET_REPO, with a commit (460.276125ms)
+✔ cloneGitHub refuses anything that isn't a GitHub repo before running anything (0.4875ms)
+✔ a clone: branch from GitHub's default branch, fetched first; the review diff is measured from there (654.932625ms)
+✔ a local repo: the review diff is measured from the ticket's branch, whatever your checkout has open now (1125.99275ms)
+✔ startRef: a ticket starts from the branch you chose (local, or only on GitHub) (992.584ms)
+✔ startRef, nothing chosen: a local checkout on another branch, or behind, starts from origin's default branch, fetched (2135.003209ms)
+✔ startRef, nothing chosen: a remote added by hand (no origin/HEAD) still finds the default branch; no origin keeps your checkout (502.267125ms)
+✔ prerequisites: Windows skips everything (AC25) (0.63625ms)
+✔ prerequisites: iOS on Linux needs macOS (AC9) (0.100292ms)
+✔ prerequisites: Android without the SDK names it (AC8) (0.076291ms)
+✔ prerequisites: Linux desktop names each missing tool (0.139416ms)
+✔ prerequisites: macOS desktop without Screen Recording says how to grant it (AC5) (0.062792ms)
+✔ prerequisites: web and terminal need the lab's chromium (0.062375ms)
+✔ a missing prerequisite skips without running anything (1.2855ms)
+✔ head runs in the ticket's worktree; base in a detached worktree that is removed after (2.577375ms)
+✔ a driver that wrote no result is a failure with the sandbox output (1.953208ms)
+✔ a timeout is reported as one (1.01ms)
+✔ the driver's result is returned with absolute file paths (2.033375ms)
+✔ proof: shot files from result.json outside outDir, or symlinks, are not passed on to be read (3.23475ms)
+✔ two darwin desktop captures run one after the other (AC6) (67.7165ms)
+✔ web captures on darwin are not queued (33.636125ms)
+✔ the sandbox can read the folder playwright-core loads from (1.728916ms)
+✔ the base checkout runs none of the repo's git hooks (578.833875ms)
+✔ a valid visual check parses unchanged and renders for approval (0.929625ms)
+✔ skip, malformed and view-less checks are skips with a reason (0.151333ms)
+✔ touchesUi matches globs against changed files (1.725417ms)
+✔ web: 2 views × 2 schemes = 4 shots (2.312042ms)
+✔ linux desktop uses Xvfb DISPLAY, nothing on the real display (1.41975ms)
+✔ mac desktop captures only the window (0.605625ms)
+✔ android uses uimode, screencap, emu kill (0.925625ms)
+✔ terminal renders at size (1.529125ms)
+✔ empty schemeEnv: one shot plus a note, no appearance commands (1.265125ms)
+✔ stop runs on success, failure and timeout (1.185083ms)
+✔ windows and iOS on Linux fail every shot without starting anything (0.4975ms)
+✔ AC1: a skip in the plan is noted, and no image is ever taken (3.067875ms)
+✔ AC12, AC26: captures use the command approved with the plan, the latest approval (10.79725ms)
+✔ AC13: a change that touches no UI file takes no images and adds no item (1.33575ms)
+✔ AC14: 2 views × 2 schemes × before/after = 8 images (87.285292ms)
+✔ the base is captured once for the same commit and config (10.658292ms)
+✔ AC15: a view that only exists on the branch is 'new', and isn't a failure (5.79025ms)
+✔ a view that is gone from the branch is 'removed' with its before image (6.854416ms)
+✔ AC17: an app that won't start is a note with the end of its output, and the ticket goes on (4.918416ms)
+✔ AC23: the route serves the latest images as data URLs (10.333209ms)
+✔ AC25: on Windows the visual check is skipped with a note, and the ticket goes on (1.418166ms)
+✔ the reviewer is told which views were captured, and how to look at them (6.468584ms)
+✔ a round where every surface was skipped shows its notes in the PR section, not older images (182.081333ms)
+✔ colours: 16, 256, true colour, bold and inverse, per theme (8.99375ms)
+✔ cursor moves place text (0.347375ms)
+✔ erasing line and display (0.2155ms)
+✔ the alternate screen shows its own content and restores the main one (0.110292ms)
+✔ other sequences are ignored, escapes in text are HTML-safe, lines scroll (0.139792ms)
+ℹ tests 742
+ℹ suites 0
+ℹ pass 727
+ℹ fail 1
+ℹ cancelled 0
+ℹ skipped 14
+ℹ todo 0
+ℹ duration_ms 116657.235709
+
+✖ failing tests:
+
+test at test/core/app.test.ts:105:1
+✖ settings saved in the app override the environment's, DATA_DIR excepted, and apply at once (31.406125ms)
+  AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
+  + actual - expected
+  
+    {
+      plancheck: 'Plan check',
+  +   tests: 'Tests first'
+    }
+  
+      at file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-my62yu9y-4476/test/core/app.test.ts:124:14
+      at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+      at async quietly (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-my62yu9y-4476/test/core/app.test.ts:23:16)
+      at async TestContext.<anonymous> (file:///Users/yonatankarp-rudin/.sdlcopilot/worktrees/t-my62yu9y-4476/test/core/app.test.ts:108:3)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async Test.processPendingSubtests (node:internal/test_runner/test:974:7) {
+    generatedMessage: true,
+    code: 'ERR_ASSERTION',
+    actual: { plancheck: 'Plan check', tests: 'Tests first' },
+    expected: { plancheck: 'Plan check' },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+```
+
+## Run 6
+
+Command: `npx tsc && npm test`
+
+End of the output:
+
+```
+s the merge (2631.063375ms)
+✔ a resolved conflict is committed before the checks and review: they see the ticket's change, not main's (ticket #68) (1665.141958ms)
+✔ conflict markers left in the files: nothing is committed, the ticket waits for you (1189.203958ms)
+✔ CI failed: a fix run with the failed job's log; once per commit, then it waits for you (1064.398709ms)
+✔ CI cancelled or timed out on the PR: the lab reruns the jobs once with no agent run; cancelled again, it waits for you, still with no agent run (ticket fbd2) (800.620333ms)
+✔ CI cancelled next to a real failure: the agent fixes it, nothing is rerun (1070.276208ms)
+✔ CI failed on a check that isn't an Actions job (code scanning): the fix run gets its findings (1381.695708ms)
+✔ a PR run over the cap is held and doesn't count (680.049583ms)
+✔ CI still running, or no CI at all: the lab waits and never merges (702.199292ms)
+✔ a pending check GitHub doesn't require (a reminder status) doesn't hold the merge once every required check passed (909.038333ms)
+✔ with no required checks (or gh can't tell), every check counts: a pending one holds the merge (659.590708ms)
+✔ review comments: only people with write access, not bots, each comment once (1445.021166ms)
+✔ all green: the lab merges that very commit, then removes the worktree and the branch; a draft is held (1017.579708ms)
+✔ proof: a reviewer's CHANGES_REQUESTED stops the auto-merge, even with CI green, and waits for you (652.935042ms)
+✔ a merge GitHub refuses (a required review) waits for you; once you merge it on GitHub, it's cleaned up (800.522417ms)
+✔ skipped or neutral checks alone are no CI: the lab doesn't merge on them (849.683542ms)
+✔ the lab starts at most maxPrRuns runs for a PR since your last message; then it waits for you (1138.910791ms)
+✔ a conflict with no runs left: the lab undoes the merge, then waits for you (1500.058625ms)
+✔ after the lab undid a conflicted merge, your reply runs on a clean branch; the next poll merges again and the agent resolves it (4221.811833ms)
+✔ a conflict with no runs left whose merge can't be undone says it is still in progress (3380.952042ms)
+✔ fileStats counts added and removed lines per file, ignoring +++ and --- (0.565833ms)
+✔ an open PR's CI is kept per check, with when it was read (1394.250083ms)
+✔ the changed files load from their own route, not the detail, and say why once the worktree is removed (712.008167ms)
+✔ hold makes the PR a draft and release marks it ready; a merged PR or a gh error changes nothing (1350.150416ms)
+✔ ciCounts: passed checks out of all; skipped and neutral count as passed, running and failed don't (0.386292ms)
+✔ the PR line: review, CI count and merging, each left out when unknown (1189.801333ms)
+✔ the PR's opening time is kept across polls (1298.146458ms)
+✔ a UI PR's description has a Screenshots section, its images are on the lab's branch and not in the PR's diff (1276.463084ms)
+✔ the PR description, from the features' parts, is as before: the issue's Closes line, the Screenshots section, the audit trail's footer (1012.388ms)
+✔ a push to an open PR updates only the Screenshots section (2020.198708ms)
+✔ a merged PR deletes the ticket's image branch, here and on GitHub (1415.419834ms)
+✔ a closed PR deletes the ticket's image branch, here and on GitHub (1285.904166ms)
+✔ images that can't be pushed: the PR opens without them, with a note, not ship_failed (1047.142833ms)
+✔ after the lab merges, a green base CI notes it on the merged ticket (799.365666ms)
+✔ a failed base CI opens one waiting ticket with links, logs and before-labels (839.917584ms)
+Reading main of /private/tmp/claude/sdlt-J52pSA/lab-ship-X2YOV5/repo: no gh
+✔ a failed base CI opens no second ticket on later polls or a new shipper on the same store (820.339042ms)
+✔ a cancelled base CI job is rerun once; a real failure on the rerun opens the ticket (793.618625ms)
+✔ a base CI job timed out then cancelled again, or cancelled with no Actions job to rerun, opens no ticket and stops watching (1506.311833ms)
+✔ pending checks hold the decision even when one has failed (792.6235ms)
+✔ no CI on the merge commit gives up after the default 120 minutes (754.374417ms)
+✔ checks still running keep the watch past the limit, up to 24 hours (768.989125ms)
+✔ a gave-up watch after GitHub errors says the last error (727.497917ms)
+✔ a PR merged on GitHub by you is not watched, nor is a local merge (1258.572875ms)
+✔ the lab never pushes to the base branch or opens a revert PR; the failure ticket takes a message like any ticket (872.77125ms)
+✔ an open failure ticket pauses lab merges into that branch with one note (700.865584ms)
+✔ a paused PR still gets comment and CI-fix runs (2154.71025ms)
+✔ a watch that gave up starts no pause: no failed row, no ticket, no pause note (841.8585ms)
+✔ an older merge passing neither ends a failed merge's pause nor clears a row still watched (880.093667ms)
+✔ cancelling the failure ticket resumes merging (768.166375ms)
+✔ a later green commit on the base branch ends the pause (819.559583ms)
+✔ the pause covers only that repo and branch (2343.412875ms)
+✔ risky: a PR changing a default risky file waits at Ready to merge with one note (627.82625ms)
+✔ risky: a docs-only PR merges as before (748.141792ms)
+✔ risky: RISKY_PATHS="" turns the hold off (830.967125ms)
+✔ risky: custom globs replace the defaults (2005.942583ms)
+✔ risky: a rename away from a risky path is held (608.585125ms)
+✔ risky: only the PR's own files count, not files from merging the base (1314.242084ms)
+✔ risky: unreadable files never merge; a later good read does (930.072334ms)
+✔ risky: a held PR still runs comment fixes and is held again on its new green head (1118.306959ms)
+✔ risky: reverting the risky file lets it auto-merge (826.627541ms)
+✔ MERGE_METHOD: the lab's own merge and your Merge of a held PR both use it (1542.7645ms)
+✔ risky: Merge of a held PR waits only for the required checks, like the lab's own merge (772.281916ms)
+✔ risky: Merge merges the held head with a human note, watches base CI, ends Merged (787.695958ms)
+✔ risky: Merge clicked twice at once merges once; the second click is refused (766.9975ms)
+✔ risky: Merge refuses when the head moved since the hold (776.671792ms)
+✔ risky: base CI paused: the held ticket shows it and Merge still merges (788.072ms)
+✔ risky: a held PR merged or closed on GitHub is cleaned up (2928.641209ms)
+✔ risky: Merge is refused for an unheld open PR, a draft, and no PR (1437.525083ms)
+✔ risky: the board line says it waits for you instead of merges when green (1244.641083ms)
+Updating the branch of ticket t-1: spawn git ENOENT
+✔ a branch update whose worktree is gone doesn't leave the ticket stuck in shipping (819.982875ms)
+✔ proof: a CI-fix run that edits an existing test asks you, as a check-fix run does (weaken-test gate) (1410.106709ms)
+✔ proof: a CI-fix run that leaves a '## Needs you' section stops for you, as a check-fix run does (654.330917ms)
+✔ a CI-fix run gets at most 30k characters of the failed jobs' logs in all, each job's end (1016.965041ms)
+✔ beforeOf (0.491375ms)
+✔ baseFailureTitle names the base and the merged ticket, cut to 200 (0.0855ms)
+✔ baseFailurePrompt has links, sha, checks, logs and no revert instruction (1.18975ms)
+✔ AC2: two items build in one run: no rows, no tasks.md, no item commits, no item text on the card (830.951584ms)
+✔ AC5: four items, review installed, real audit commits: the review gets all four items' diff, item commits don't touch the audit folder (3325.007041ms)
+✔ item 3 check fails: a fix in its session, then item 4 (2802.5585ms)
+✔ MAX_TURNS on item 4: one fresh continuation, then failed at item 4; a message resumes at item 4 (2812.764834ms)
+✔ AC9: the server restarts during item 2: the ticket resumes at item 2, item 1 is not run again (1360.064667ms)
+✔ AC14 and AC10: item 3 of 7 is running: the card says so, and tasks.md shows items 1 and 2 done and item 3 in progress (1135.902375ms)
+✔ AC10: tasks.md at the end has statuses, commits, checks and notes; an audit commit follows every item; an agent write asks (1284.03975ms)
+✔ AC16: the cost is the sum of every run: a continuation and a fix round included (1462.603916ms)
+✔ R10: a restart while item 2 is still queued: your message starts item 2 in a fresh session, not item 1's (2555.641458ms)
+✔ AC6: still failing after MAX_FIX_ROUNDS: three fix runs in item 3's session, check 3 runs four times, then checks_failed (1906.744708ms)
+✔ AC15: a three-item build ships with nothing uncommitted: item commits and audit commits, no empty commit, PR opened (3689.192583ms)
+✔ noteOf: the first paragraph, cut at 300 characters, with its Decided section (0.846583ms)
+✔ renderProgress escapes backslashes and pipes in a title, so it can't split or unescape the row (2.367791ms)
+✔ the test step runs in a fresh session between the plan and the build (458.900375ms)
+✔ the test step writes tests only (290.509458ms)
+✔ skips: no check command (155.668917ms)
+✔ skips: no tests to write (335.968958ms)
+✔ skips: item by item (156.270875ms)
+✔ every test fails: one run per command, one commit before the build (694.663084ms)
+✔ a passing test goes back to the test step (776.446375ms)
+✔ still passing after 2 send-backs: Needs you, reply, build anyway (847.922291ms)
+✔ still passing on auto-approve builds anyway, without asking (557.862958ms)
+✔ a shared command runs once; a failing run checks all together, a passing one sends all back (916.088417ms)
+✔ couldn't run: a timeout goes back; a blocked host or a command that can't start doesn't (1501.612667ms)
+✔ committed tests are protected in the build; other test files are not (736.659625ms)
+✔ after the checks pass, each test-first command runs again; a failure is a fix round (656.061166ms)
+✔ a failed test-step run stops at Failed and a retry resumes the test step (167.320083ms)
+✔ the lockfile picks the package manager; scripts off; nothing without a lockfile or when installed (3.001458ms)
+✔ npm ci installs into the worktree; a missing tool says so (709.243708ms)
+✔ the built-in forms: Feature (the playbook's intent sections) and Bug (132.695459ms)
+✔ a repo's committed forms replace built-ins by name and add their own; broken ones are reported (281.575708ms)
+✔ a form is checked when it's read: GitHub's schema, nothing half-used (1.695125ms)
+✔ answers become Markdown, one heading per answered field, the way GitHub writes an issue (0.355541ms)
+✔ renderAnswers: a fence typed into a render field stays, inside one outer block (0.181583ms)
+✔ the server's check of the answers: what the browser would also stop, and what only a crafted request sends (0.36825ms)
+✔ a renamed folder: the ticket list names it, and moving puts its tickets and worktrees under the new name (228.251ms)
+✔ the server answers while git is slow: creating a ticket doesn't hold up other requests (1449.741542ms)
+✔ sync git chains block the event loop when each git call is slow (a loaded CI runner) (511.374084ms)
+✔ a ticket whose plan waits for you moves to another branch: its commits go along, and the plan is written again there (917.385416ms)
+✔ a new ticket on a checkout left on an old branch starts from origin's default branch, fetched, and says so (458.760709ms)
+✔ a setup ticket for a repo new to the lab: the lab's own request and title, nothing typed (180.8205ms)
+✔ after GitHub's default branch is renamed, a new ticket starts from the new default branch (488.908542ms)
+✔ a new ticket's Planner decides: on unless turned off, and on with Auto-approve (577.240083ms)
+✔ proof: two follow-ups sent at once start one run, not two (668.599708ms)
+✔ proof: Continue on a ticket at its cost cap still works after a restart (113.802ms)
+✔ findRepos: git repos a few levels down; not inside one, not in node_modules or hidden folders, not worktrees (643.554917ms)
+✔ repoRoots: ~ is your home; folders that don't exist are left out (0.272334ms)
+✔ resolveRepo: only repos in the roots, the clones or TARGET_REPO, with a commit (389.36125ms)
+✔ cloneGitHub refuses anything that isn't a GitHub repo before running anything (0.70975ms)
+✔ a clone: branch from GitHub's default branch, fetched first; the review diff is measured from there (455.328917ms)
+✔ a local repo: the review diff is measured from the ticket's branch, whatever your checkout has open now (613.098875ms)
+✔ startRef: a ticket starts from the branch you chose (local, or only on GitHub) (556.334292ms)
+✔ startRef, nothing chosen: a local checkout on another branch, or behind, starts from origin's default branch, fetched (1373.561209ms)
+✔ startRef, nothing chosen: a remote added by hand (no origin/HEAD) still finds the default branch; no origin keeps your checkout (353.6805ms)
+✔ prerequisites: Windows skips everything (AC25) (0.652208ms)
+✔ prerequisites: iOS on Linux needs macOS (AC9) (0.101208ms)
+✔ prerequisites: Android without the SDK names it (AC8) (0.079625ms)
+✔ prerequisites: Linux desktop names each missing tool (0.157584ms)
+✔ prerequisites: macOS desktop without Screen Recording says how to grant it (AC5) (0.076083ms)
+✔ prerequisites: web and terminal need the lab's chromium (0.067542ms)
+✔ a missing prerequisite skips without running anything (1.248916ms)
+✔ head runs in the ticket's worktree; base in a detached worktree that is removed after (2.469792ms)
+✔ a driver that wrote no result is a failure with the sandbox output (0.921541ms)
+✔ a timeout is reported as one (0.957833ms)
+✔ the driver's result is returned with absolute file paths (1.241208ms)
+✔ proof: shot files from result.json outside outDir, or symlinks, are not passed on to be read (1.850333ms)
+✔ two darwin desktop captures run one after the other (AC6) (67.14075ms)
+✔ web captures on darwin are not queued (35.315583ms)
+✔ the sandbox can read the folder playwright-core loads from (1.60875ms)
+✔ the base checkout runs none of the repo's git hooks (435.5375ms)
+✔ a valid visual check parses unchanged and renders for approval (0.965458ms)
+✔ skip, malformed and view-less checks are skips with a reason (0.154208ms)
+✔ touchesUi matches globs against changed files (3.220542ms)
+✔ web: 2 views × 2 schemes = 4 shots (3.204125ms)
+✔ linux desktop uses Xvfb DISPLAY, nothing on the real display (0.882667ms)
+✔ mac desktop captures only the window (0.686375ms)
+✔ android uses uimode, screencap, emu kill (1.223834ms)
+✔ terminal renders at size (1.573417ms)
+✔ empty schemeEnv: one shot plus a note, no appearance commands (2.030042ms)
+✔ stop runs on success, failure and timeout (1.008042ms)
+✔ windows and iOS on Linux fail every shot without starting anything (0.481667ms)
+✔ AC1: a skip in the plan is noted, and no image is ever taken (3.459ms)
+✔ AC12, AC26: captures use the command approved with the plan, the latest approval (8.602917ms)
+✔ AC13: a change that touches no UI file takes no images and adds no item (1.274917ms)
+✔ AC14: 2 views × 2 schemes × before/after = 8 images (6.101666ms)
+✔ the base is captured once for the same commit and config (9.948333ms)
+✔ AC15: a view that only exists on the branch is 'new', and isn't a failure (4.531708ms)
+✔ a view that is gone from the branch is 'removed' with its before image (5.311625ms)
+✔ AC17: an app that won't start is a note with the end of its output, and the ticket goes on (5.708708ms)
+✔ AC23: the route serves the latest images as data URLs (6.392ms)
+✔ AC25: on Windows the visual check is skipped with a note, and the ticket goes on (1.298458ms)
+✔ the reviewer is told which views were captured, and how to look at them (7.698791ms)
+✔ a round where every surface was skipped shows its notes in the PR section, not older images (97.007083ms)
+✔ colours: 16, 256, true colour, bold and inverse, per theme (1.032625ms)
+✔ cursor moves place text (0.93475ms)
+✔ erasing line and display (0.197834ms)
+✔ the alternate screen shows its own content and restores the main one (0.108458ms)
+✔ other sequences are ignored, escapes in text are HTML-safe, lines scroll (0.119625ms)
+ℹ tests 742
+ℹ suites 0
+ℹ pass 728
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 14
+ℹ todo 0
+ℹ duration_ms 111246.52375
 ```
 
 ## CI only
