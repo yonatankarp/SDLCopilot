@@ -4,6 +4,7 @@
 |---|---|---|---|---|---|---|
 | 1 | 2026-12-27 17:22:08 UTC | item 1 | build | passed | 0 | 4.9s |
 | 2 | 2026-12-27 17:30:24 UTC | item 2 | build | passed | 0 | 12.7s |
+| 3 | 2026-12-27 17:30:57 UTC | item 3 | build | passed | 0 | 8.1s |
 
 ## Run 1
 
@@ -225,6 +226,86 @@ End of the output:
 ℹ skipped 4
 ℹ todo 0
 ℹ duration_ms 12038.777375
+```
+
+## Run 3
+
+Command: `npx tsc && node --import ./test/tmp.ts --test --test-timeout=300000 test/features/testsfirst/*.test.ts test/features/checks/*.test.ts`
+
+End of the output:
+
+```
+✔ no agreed command: the build finishes without checks (4.388916ms)
+✔ failing checks go back to the agent, which fixes them in the same session (13.82925ms)
+✔ only the last fix round escalates to the plan model (10.071291ms)
+✔ after maxFixRounds failed fixes the ticket waits for you; a message starts a fresh round (24.401083ms)
+✔ a timed-out check counts as failed (7.407375ms)
+✔ cancelling while checks run stops them and cancels the ticket (1.869417ms)
+✔ treeOf: changes with tracked and new files, not with ignored ones or the agent's index (263.710958ms)
+✔ treeOf: a same-size edit in the index's own second counts (racily clean) (155.904917ms)
+✔ treeOf: works without an index and always cleans up (91.202167ms)
+✔ a fix round that changes no files stops the rounds: it would fail the same way (141.869584ms)
+✔ a fix round that changes no files merges the base branch's newer commits and checks again (2096, d57d) (184.552292ms)
+✔ the base merge runs once per chain: still failing on the same files after it, the rounds stop (195.338833ms)
+✔ a base merge that conflicts stops the rounds and says the lab undid it (155.392459ms)
+✔ mergeBaseInto: merges the base's newer commits, reports nothing new, and undoes a conflict (631.203542ms)
+✔ a fix round that changes a file gets another round (233.375833ms)
+✔ an unknown fingerprint (not a repo) never stops the rounds (10.861625ms)
+✔ after the rounds stop, your message gets a fix round even if nothing changed: you may have fixed the environment (216.714042ms)
+✔ retry runs the agreed checks again without an agent run: a pass moves on (6.948208ms)
+✔ a retry after the fix rounds are used up gets exactly one more fix round; its failure stops again (306.713666ms)
+✔ retry is refused unless the checks failed (1.150417ms)
+✔ cancelling a retry ends the ticket as cancelled (35.509833ms)
+✔ checks_failed summary counts consecutive failures and detects the same error (1.771209ms)
+✔ blockedHosts: the hosts a tool says the proxy refused; null when nothing was refused (0.261833ms)
+✔ a check the sandbox's proxy refused stops for you: no fix run, and the error names the host (6.023208ms)
+✔ a check command that couldn't start stops for you: no fix run, and the error quotes the line (ticket a34c), by its output or its exit code 127 in any language (9.177416ms)
+✔ ciInstructions and ciCheckInstructions: the lab's OS and network, as set now (0.237541ms)
+✔ renderCiOnly: no CI config, none, and listed steps (0.11025ms)
+✔ parseCiOnly: tolerates junk (0.100958ms)
+✔ verification.md lists CI-only steps after the check runs (0.352792ms)
+✔ verification.md exists with only the CI-only list when no check ran (0.048291ms)
+✔ verification.md is absent with no checks and no CI-only steps (0.033292ms)
+✔ verification.md uses the approved plan's CI-only list, not a pending revision's (0.040083ms)
+✔ renderVerification: a Tests first section, also when no check ran (0.032375ms)
+✔ the plan's CI instructions follow VERIFY_ALLOWED_DOMAINS as it changes (0.769209ms)
+﹣ checks get a private HOME and none of your other env vars (0.403208ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/sdlt-DQidOR/srt-mux-89805-0.sock
+
+﹣ checks get ANDROID_HOME and can read the SDK it names (0.064583ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/sdlt-DQidOR/srt-mux-89805-0.sock
+
+﹣ the lab's data folder stays unreadable even outside home: lab.db, other tickets' worktrees (0.056458ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/sdlt-DQidOR/srt-mux-89805-0.sock
+
+﹣ proof: one ticket's check can't plant files in another ticket's check HOME (0.045292ms) # no sandbox here: The check sandbox can't start:
+- listen EPERM: operation not permitted /tmp/claude/sdlt-DQidOR/srt-mux-89805-0.sock
+
+✔ changesTest: test folders and the usual test names, case-sensitive; only Edit and Write (7.14525ms)
+✔ changesTest: a fix may create a new test file (the test a review says is missing), not rewrite or edit one (1.598667ms)
+✔ proof: a fix may add a test to an existing test file (CLAUDE.md: new tests go in the feature's test file); only changing old lines asks (0.887833ms)
+✔ the test step runs in a fresh session between the plan and the build (347.605542ms)
+✔ the test step writes tests only (146.217792ms)
+✔ skips: no check command (85.941042ms)
+✔ skips: no tests to write (183.005666ms)
+✔ skips: item by item (103.326041ms)
+✔ every test fails: one run per command, one commit before the build (448.108208ms)
+✔ a passing test goes back to the test step (485.492625ms)
+✔ still passing after 2 send-backs: Needs you, reply, build anyway (704.121084ms)
+✔ still passing on auto-approve builds anyway, without asking (440.23475ms)
+✔ a shared command runs once; a failing run checks all together, a passing one sends all back (795.93975ms)
+✔ couldn't run: a timeout goes back; a blocked host or a command that can't start doesn't (1484.209083ms)
+✔ committed tests are protected in the build; other test files are not (699.820375ms)
+✔ after the checks pass, each test-first command runs again; a failure is a fix round (989.346042ms)
+✔ a failed test-step run stops at Failed and a retry resumes the test step (283.201ms)
+ℹ tests 55
+ℹ suites 0
+ℹ pass 51
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 4
+ℹ todo 0
+ℹ duration_ms 7513.684042
 ```
 
 ## CI only

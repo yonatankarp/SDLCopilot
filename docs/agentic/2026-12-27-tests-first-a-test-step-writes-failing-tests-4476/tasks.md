@@ -1,12 +1,12 @@
 # Tasks: Tests first: a test step writes failing tests before the build
 
-Progress: 2 of 4 done
+Progress: 3 of 4 done
 
 | # | Item | Status | Commit | Check |
 |---|---|---|---|---|
 | 1 | Core and feature plumbing | done | dc77b14 | passed |
 | 2 | The testsfirst feature and its flow tests | done | 0b94baf | passed |
-| 3 | After check and the record | in progress | - | - |
+| 3 | After check and the record | done | 5383808 | passed |
 | 4 | UI, e2e fakes and docs | pending | - | - |
 
 ## Notes
@@ -30,3 +30,10 @@ Item 2 is in. `npx tsc` is clean. The 14 new tests in `testsfirst.test.ts` pass,
 - A blocked-host or can't-start result on auto-approve adds an `auto` note, then builds anyway.
 - The "Checked together" line is written only for commands whose tests actually failed.
 - In the tests, the worktree path is run through `realpath`, because `relativeInside` expects a real root and macOS temp dirs are symlinks.
+
+### Item 3: After check and the record
+
+Item 3 turned out to be mostly in place already. Items 1 and 2 had added the after-check loop, the Tests first section in `verification.md` and the After column. I made one change: a test assertion.
+
+**Decided without you**
+- none
