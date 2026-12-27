@@ -137,6 +137,9 @@ test("skips: no check command", async () => {
   assert.equal(commits(f.worktree), f.base, "no commit");
   assert.match(f.skips().join(), /no check command/);
   assert.ok(f.kinds().includes("build"));
+  // AC11: verification.md says it was skipped, and why.
+  const md = renderVerification(f.store.getTicket("t-1")!, f.items(), f.record());
+  assert.match(md ?? "", /## Tests first[\s\S]*Skipped: there is no check command\./);
 });
 
 test("skips: no tests to write", async () => {
