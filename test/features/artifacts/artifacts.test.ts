@@ -98,3 +98,10 @@ test("report.md is committed with the other artifacts: AC1", async () => {
   assert.ok(files.some((f) => f.endsWith("/intent.md")));
   assert.match(fs.readFileSync(path.join(worktree, files.find((f) => f.endsWith("/report.md"))!), "utf8"), /^# Report: Fix add\n\nAs of /);
 });
+
+test("a worktree that is gone is not made again", async () => {
+  const { worktree, record } = artifactsFixture();
+  fs.rmSync(worktree, { recursive: true });
+  await assert.rejects(record("t-mxir07j1-650a", "done"), /The worktree is gone/);
+  assert.ok(!fs.existsSync(worktree));
+});
