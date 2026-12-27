@@ -6,19 +6,19 @@ As of 2026-12-27 17:30:57 UTC (in progress)
 
 | Status | Time | Entries |
 |---|---|---|
-| Queued | 42.4s | 6 |
+| Queued | 42.4s | 7 |
 | Running | 20m 18s | 5 |
 | Split the ticket? | 6.4s | 1 |
 | Checking the plan | 3m 13s | 1 |
 | Approve plan | 19m 37s | 1 |
-| Running checks | 26.8s | 3 |
+| Running checks | 27s | 3 |
 
 ## Where the time went
 
 |  | Time | Share |
 |---|---|---|
 | Agent working | 23m 31s | 53% |
-| SDLCopilot working | 26.8s | 1% |
+| SDLCopilot working | 27s | 1% |
 | Waiting for you | 19m 44s | 44% |
 | Waiting for CI | 0s | 0% |
 | Queued | 42.4s | 2% |
