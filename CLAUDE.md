@@ -73,8 +73,8 @@ Regenerate these after a change, outside the check:
 - `docs/images/demo.gif`: run `npm run demo` after a UI change to a screen the demo shows. It needs ffmpeg with ffprobe.
 
 CI steps the check leaves out:
-- The `test` job on `ubuntu-24.04` (pull requests, pushes, nightly) and on `windows-latest` (nightly, manual) runs on another OS.
+- The `test` job (`npx tsc`, then `npm test` with `REQUIRE_SANDBOX=1`) on `ubuntu-24.04` (pull requests, pushes to `main`, nightly, manual) and on `windows-latest` (nightly, manual) runs on another OS. On `macos-15-intel` (nightly, manual) the OS is the same, but that run also covers `test/core/sandbox.test.ts` and `test/features/checks/sandbox.test.ts`, which the check leaves out (see above).
 - Sandbox setup on the CI runners (`apt-get`, `sysctl`, the `bwrap` probe, the Windows `windows-install`) needs root or another OS.
-- The `audit` job (`node ci/audit.ts`) checks the advisory database, not the code: a new advisory would fail every ticket. On pull requests it also fetches the base branch from GitHub.
-- The `e2e` job (`npm run e2e`) needs Chromium and system packages installed outside the sandbox, and it starts the real sandbox.
-- The evals reminder, Dependabot auto-merge and nightly report need a GitHub token and GitHub events, and they check no code.
+- The `audit` job (`node ci/audit.ts`; pull requests, pushes, nightly, manual) checks the advisory database, not the code: a new advisory would fail every ticket. On pull requests it also fetches the base branch from GitHub.
+- The `e2e` job (`npm run e2e`; pull requests, pushes, nightly, manual) needs Chromium and system packages installed outside the sandbox, and it starts the real sandbox.
+- The nightly report (`test.yml`, nightly), the evals reminder (`evals.yml`, pull requests) and Dependabot auto-merge (`dependabot.yml`, Dependabot pull requests) need a GitHub token and GitHub events, and they check no code.
