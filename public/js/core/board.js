@@ -107,8 +107,13 @@ function needsRow(t, primary) {
 function workingRow(t) {
   const queued = status(t).column === "Queued";
   const phase = queued ? "Waiting for a free slot" : t.summary?.phase ?? status(t).label;
+  const open = queued ? [] : t.blockers?.open ?? [];
+  // Waiting for blockers: the phase is their links, so each opens its issue.
+  const phaseNodes = open.length ? ["Waiting for ", ...open.flatMap((b, i) => [
+    i === 0 ? "" : i === open.length - 1 ? " and " : ", ",
+    el("a", { href: b.url, target: "_blank", rel: "noopener noreferrer", onclick: (e) => e.stopPropagation() }, b.label)]), " to merge"] : [phase];
   // A queued ticket has no track: an empty one reads as stuck.
-  return row(t, toneIcon(queued ? "neutral" : "active"), title(t), line(repoTag(t), " ", [phase, taskText(t)].filter(Boolean).join(" · ")),
+  return row(t, toneIcon(queued ? "neutral" : "active"), title(t), line(repoTag(t), " ", ...phaseNodes, ...(taskText(t) ? [` · ${taskText(t)}`] : [])),
     el("span", { className: "when" }, ago(t.statusSince)), ...(queued ? [] : [el("div", { className: "phase" }, stepper(t))]));
 }
 

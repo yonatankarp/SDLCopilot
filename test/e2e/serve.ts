@@ -129,11 +129,20 @@ const backlogGraphql = () => JSON.stringify({ data: { repository: { issues: { no
   ...i, createdAt: `2026-01-0${i.number}T00:00:00Z`, labels: { nodes: i.labels },
   blockedBy: { nodes: i === ISSUE_6 ? [{ number: 5, state: "OPEN", repository: { nameWithOwner: "octo/demo" } }] : [] },
 })) } } } });
-const isBacklogQuery = (args: string[]) => args[0] === "api" && args[1] === "graphql" && args.some((a) => a.includes("blockedBy"));
+const isBacklogQuery = (args: string[]) => args[0] === "api" && args[1] === "graphql" && args.some((a) => a.includes("blockedBy")) && !args.some((a) => a.includes("issue(number"));
+
+// One issue's blockers (a ticket from it): #7 is blocked by open #5; every other issue is in a repo without issue dependencies.
+const isBlockersQuery = (args: string[]) => args[0] === "api" && args[1] === "graphql" && args.some((a) => a.includes("issue(number"));
+const blockersGraphql = (args: string[]) => {
+  const n = Number(args.find((a) => a.startsWith("number="))?.slice("number=".length));
+  if (n !== 7) return JSON.stringify({ errors: [{ message: "Field 'blockedBy' doesn't exist on type 'Issue'" }] });
+  return JSON.stringify({ data: { repository: { issue: { body: "", blockedBy: { nodes: [{ number: 5, title: "Fix: add() subtracts", url: "https://github.com/octo/demo/issues/5", state: "OPEN", repository: { nameWithOwner: "octo/demo" } }] } } } } });
+};
 
 const gh: Gh = async (args) => {
   fs.appendFileSync(path.join(dir, "gh-calls.jsonl"), `${JSON.stringify(args)}\n`);
   const [cmd, sub] = args;
+  if (isBlockersQuery(args)) return blockersGraphql(args);
   if (isBacklogQuery(args)) return backlogGraphql();
   if (cmd === "issue" && sub === "view") return JSON.stringify(args[2] === "6" ? ISSUE_6 : ISSUE);
   if (cmd === "pr" && sub === "create") return "https://github.com/octo/demo/pull/1\n";
@@ -150,6 +159,7 @@ const demoGh: Gh = async (args) => {
   fs.appendFileSync(path.join(dir, "gh-calls.jsonl"), `${JSON.stringify(args)}\n`);
   const [cmd, sub] = args;
   const after = (flag: string) => args[args.indexOf(flag) + 1];
+  if (isBlockersQuery(args)) return blockersGraphql(args);
   if (isBacklogQuery(args)) return backlogGraphql();
   if (cmd === "issue" && sub === "view") return JSON.stringify(args[2] === "6" ? ISSUE_6 : ISSUE);
   if (cmd === "pr" && sub === "create") {
