@@ -51,3 +51,30 @@
 
 ## Test strength
 - When a fake reports a running total (for example `total_cost_usd` for the whole session), do not assert only the final value. Also assert an intermediate value that fails if the earlier step were dropped (for example `costUsd >= 0.02` right after the trip).
+
+
+## Checks for the lab
+The lab runs this check after each build, in its check sandbox (no network, an empty private HOME). Run it from the repo root:
+
+```
+npx tsc && GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=ci GIT_CONFIG_KEY_1=user.email GIT_CONFIG_VALUE_1=ci@example.invalid node --import ./test/tmp.ts --test --test-timeout=300000 $(find test -name '*.test.ts' ! -path test/core/sandbox.test.ts ! -path test/features/checks/sandbox.test.ts)
+```
+
+- It runs CI's type-check (`npx tsc`), then the test suite (`npm test`'s flags). The repo has no lint step.
+- Time: about 3 minutes on macOS.
+- Needs: Node 24 or newer, npm and git. It also needs the dependencies installed from `package-lock.json` (the lab installs them before the check). No network hosts and no caches.
+- Git identity: the `GIT_CONFIG_*` variables give the tests that make real commits a git identity, as CI's `git config --global` does. No git config file is changed.
+- Left out: `test/core/sandbox.test.ts` and `test/features/checks/sandbox.test.ts`. They start the real sandbox runtime, and macOS can't start a sandbox inside the check's sandbox. CI runs them.
+- `REQUIRE_SANDBOX` is not set: only those two files read it.
+
+Regenerate these after a change, outside the check:
+- `package-lock.json`: run `npm install` after you change a dependency in `package.json`.
+- `docs/images/*.png`: run `npm run screenshots` after a UI change. It needs Chromium (`npx playwright install chromium`).
+- `docs/images/demo.gif`: run `npm run demo` after a UI change to a screen the demo shows. It needs ffmpeg with ffprobe.
+
+CI steps the check leaves out:
+- The `test` job on `ubuntu-24.04` (pull requests, pushes, nightly) and on `windows-latest` (nightly, manual) runs on another OS.
+- Sandbox setup on the CI runners (`apt-get`, `sysctl`, the `bwrap` probe, the Windows `windows-install`) needs root or another OS.
+- The `audit` job (`node ci/audit.ts`) checks the advisory database, not the code: a new advisory would fail every ticket. On pull requests it also fetches the base branch from GitHub.
+- The `e2e` job (`npm run e2e`) needs Chromium and system packages installed outside the sandbox, and it starts the real sandbox.
+- The evals reminder, Dependabot auto-merge and nightly report need a GitHub token and GitHub events, and they check no code.
