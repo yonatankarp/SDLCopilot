@@ -5,6 +5,7 @@ import type { Item, Ticket } from "../../core/store.ts";
 import { tableCell, when } from "../../core/markdown.ts";
 import { buildPrompt, type Handoff, handoff, itemPrompt, KEEP_AS_ONE, type SplitPart, type SplitProposal, PLAN_CHECK_SCHEMA, planSchema, planCheckPrompt, type PlanCheckOutput, planFromSpecPrompt, planPrompt, type PlanOutput, renderPlanCheck, renderTasks, revisePrompt, SPEC_SCHEMA, specPrompt, type SpecOutput, type TaskItem } from "./prompts.ts";
 import { approvalRoutes } from "./routes.ts";
+import { waitingText, type WaitMeta } from "./wait.ts";
 
 type Doc = "spec" | "plan";
 
@@ -37,6 +38,8 @@ type SplitMeta = SplitProposal & { decision?: "split" | "keep"; made?: { i: numb
 export interface GateSettings {
   /** Starts a lab ticket from a new-ticket request body (a split part when the ticket has no issue). */
   start?: (body: Record<string, unknown>) => Promise<Ticket>;
+  /** Brings a ticket's branch up to date with its base branch as GitHub has it; returns the base's name. Absent: the step is skipped. */
+  updateBranch?: (t: Ticket) => Promise<string>;
 }
 
 /** The spec and plan phases can look but not touch: nothing here writes or runs commands. */
@@ -61,7 +64,7 @@ export const PLANNER_NOTE = `Nobody will answer questions while you plan this ti
  * write down is lost), with the check command as you edited it; none sent (an old tab, curl) means the one the plan
  * proposed, and "" turns checks off.
  */
-export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) => {
+export const gates = ({ start, updateBranch }: GateSettings = {}): FeatureFactory => (core) => {
   const { store, addItem, setStatus, enqueue, milestone } = core;
   // The check command the plan agreed (check_command, since migration 4): null until a plan is approved, "" for none.
   const checkCommandOf = (ticketId: string): string | null =>
@@ -164,6 +167,125 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
     setStatus(ticketId, "plan_review");
   }
 
+  // ---- Waiting for blockers (R4-R16): the plan of a ticket from an issue starts when no open issue blocks it. ----
+  const log = (e: unknown) => console.error(`Blockers: ${(e as Error)?.message ?? e}`);
+  const waitItem = (id: string): Item | undefined => store.listItems(id).findLast((i) => i.kind === "wait");
+  const metaOf = (w: Item) => w.meta as unknown as WaitMeta;
+  /** The wait's state, updated in place (the item is recorded state, not a history line). */
+  function saveWait(id: string, patch: Partial<WaitMeta>, text?: string): void {
+    const w = waitItem(id);
+    if (w) addItem(id, { ...w, text: text ?? w.text, meta: { ...w.meta, ...patch, at: Date.now() } }, w.id);
+  }
+  const labelsOf = (open: { label: string }[]) => open.map((b) => b.label);
+  const line = (id: string, text: string, kind = "setup") => void addItem(id, { kind, text, meta: {} });
+
+  /** The plan is about to start: a ticket from an issue checks its blockers first. False: no issue, the caller starts the plan. */
+  function planWhenFree(ticketId: string, prompt: string, resume: boolean, byYou: boolean): boolean {
+    if (!core.feature("issues")?.issueOf(ticketId)) return false;
+    const meta: WaitMeta = { state: "checking", pending: { prompt, resume, byYou }, open: [], unreadable: [], error: "", waited: false, note: "", at: Date.now() };
+    addItem(ticketId, { kind: "wait", text: "", meta: meta as unknown as Record<string, unknown> });
+    setStatus(ticketId, "blockers_checking");
+    void check(ticketId, "first");
+    return true;
+  }
+
+  type Mode = "first" | "again" | "resume";
+  const expected = (mode: Mode) => (mode === "first" ? "blockers_checking" : "blocked_by");
+  const inflight = new Map<string, Promise<void>>();
+  const check = (id: string, mode: Mode): Promise<void> => {
+    const running = inflight.get(id);
+    if (running) return running;
+    const p = run(id, mode).catch(log).finally(() => inflight.delete(id));
+    inflight.set(id, p);
+    return p;
+  };
+
+  async function run(id: string, mode: Mode): Promise<void> {
+    const w = waitItem(id);
+    const t0 = store.getTicket(id);
+    if (!w || !t0 || (metaOf(w).state !== "checking" && metaOf(w).state !== "waiting")) return;
+    const issues = core.feature("issues");
+    if (!issues) return;
+    const r = await issues.blockersOf(t0).then((b) => b ?? { open: [], unreadable: [], error: "" }, (e) => ({ open: [], unreadable: [], error: String((e as Error)?.message ?? e) }));
+    const t = store.getTicket(id);
+    if (!t || t.status !== expected(mode)) return; // cancelled meanwhile: on.cancelling already stopped the wait
+    const m = metaOf(waitItem(id)!);
+    const ref = issues.issueOf(id);
+    const them = (n: number) => (n === 1 ? "it" : "them");
+    if (mode === "first") {
+      if (r.error) {
+        const note = `Couldn't read the blockers of ${ref ? `${ref.repo}#${ref.number}` : id}: ${r.error}. The plan starts without waiting.`;
+        saveWait(id, { note });
+        line(id, note);
+        return release(id, t);
+      }
+      if (r.unreadable.length) {
+        const note = `Couldn't read ${r.unreadable.map((u) => `${u.label} (${u.why})`).join(", ")}: the ticket doesn't wait for ${them(r.unreadable.length)}.`;
+        saveWait(id, { note });
+        line(id, note);
+      }
+    } else if (r.error || r.unreadable.length) {
+      // A failed check keeps the wait it had (R15): the blockers it couldn't read stay as they were.
+      const keep = r.error ? m.open : m.open.filter((b) => r.unreadable.some((u) => u.key === b.key));
+      const open = [...r.open, ...keep.filter((b) => !r.open.some((o) => o.key === b.key))];
+      saveWait(id, { open, error: r.error || r.unreadable.map((u) => `${u.label}: ${u.why}`).join("; ") }, waitingText(labelsOf(open)));
+      return;
+    }
+    if (r.open.length) {
+      const text = waitingText(labelsOf(r.open));
+      saveWait(id, { state: "waiting", open: r.open, unreadable: r.unreadable, error: "", waited: true }, text);
+      if (t.status !== "blocked_by") {
+        setStatus(id, "blocked_by");
+        line(id, `${text}: the plan starts when ${them(r.open.length) === "it" ? "it closes" : "they close"}.`);
+      }
+      return;
+    }
+    saveWait(id, { unreadable: r.unreadable, error: "" });
+    return release(id, t);
+  }
+
+  /** No blocker is open: bring the branch up to date if the ticket waited, then start the plan. */
+  async function release(id: string, t: Ticket): Promise<void> {
+    const m = metaOf(waitItem(id)!);
+    if (m.waited) {
+      line(id, m.open.length ? `${labelsOf(m.open).join(", ")} closed.` : "No issue blocks it any more.");
+      if (updateBranch) {
+        await core.feature("artifacts")?.idle(id);
+        let base: string;
+        try {
+          base = await updateBranch(store.getTicket(id)!);
+        } catch (e) {
+          const why = String((e as any)?.stderr || (e as Error)?.message || e).trim();
+          saveWait(id, { state: "stopped" });
+          line(id, `Could not bring the branch up to date with the base branch: ${why}. Resume tries again, then starts the plan.`, "error");
+          if (store.getTicket(id)?.status === "blocked_by") setStatus(id, "failed");
+          return;
+        }
+        if (store.getTicket(id)?.status !== "blocked_by") return; // a Cancel during the update wins; the state stays stopped
+        line(id, `Brought the branch up to date with ${base}.`);
+      }
+    }
+    saveWait(id, { state: "released" });
+    if (m.waited) line(id, "The plan starts.");
+    enqueue(id, m.pending.prompt, { resume: m.pending.resume, byYou: m.pending.byYou });
+  }
+
+  /** Checks every waiting ticket again, one after another. */
+  async function recheckBlocked(): Promise<void> {
+    for (const t of store.listTickets()) if (t.status === "blocked_by") await check(t.id, "again");
+  }
+
+  /** Resume on a stopped wait: back to waiting, and the blockers are read again. False: no wait was stopped. */
+  function resumeWait(ticketId: string): boolean {
+    const t = store.getTicket(ticketId);
+    const w = waitItem(ticketId);
+    if (!t || !w || (t.status !== "cancelled" && t.status !== "failed") || metaOf(w).state !== "stopped") return false;
+    saveWait(ticketId, { state: "waiting" });
+    setStatus(ticketId, "blocked_by");
+    void check(ticketId, "resume");
+    return true;
+  }
+
   /** Your verdict on the spec or the plan, or one made without you (`by`: the plan check's, auto-approve's). False: it isn't waiting for one. */
   function decide(kind: Doc, ticketId: string, approve: boolean, feedback: string, edited?: string, by?: { kind: string; text: string }): boolean {
     const t = store.getTicket(ticketId);
@@ -183,7 +305,8 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
       store.updateTicket(ticketId, { phase: "plan" });
       addItem(ticketId, note);
       milestone(ticketId, "spec approved");
-      enqueue(ticketId, planFromSpecPrompt(feedback, core.planOutputs(), !t!.plannerAsks), { resume: true, byYou: !by });
+      const prompt = planFromSpecPrompt(feedback, core.planOutputs(), !t!.plannerAsks);
+      if (!planWhenFree(ticketId, prompt, true, !by)) enqueue(ticketId, prompt, { resume: true, byYou: !by });
     } else {
       const proposed = store.listItems(ticketId).findLast((i) => i.kind === "plan")?.meta.checkCommand;
       const checkCommand = edited ?? (typeof proposed === "string" ? proposed : "");
@@ -262,8 +385,16 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
       split_review: status("Needs you", "Split the ticket?", "attention", { cancellable: true, resting: true, step: "spec" }),
       plan_review: status("Needs you", "Approve plan", "attention", { cancellable: true, resting: true }),
       plan_checking: status("Running", "Checking the plan", "active", { cancellable: true, afterRestart: "interrupted" }),
+      // The spec is approved and an issue blocks the plan: the lab's turn. Cancel ends the check at once.
+      blockers_checking: status("Running", "Checking blockers", "active", { cancellable: true, background: true, step: "plan", afterRestart: "blocked_by" }),
+      blocked_by: status("Running", "Waiting for blockers", "neutral", { cancellable: true, resting: true, step: "plan", activity: "waiting", waiting: true }),
     },
     summary: (t) => {
+      if (t.status === "blocked_by") {
+        const w = waitItem(t.id);
+        return { phase: waitingText(w ? labelsOf(metaOf(w).open) : []) };
+      }
+      if (t.status === "blockers_checking") return { phase: "Checking what blocks it" };
       if (t.status === "plan_checking") return { phase: "Checking the plan" };
       if (t.status === "split_review") {
         const n = (core.store.listItems(t.id).findLast((i) => i.kind === "spec")?.meta.split as SplitMeta | undefined)?.parts.length ?? 0;
@@ -297,11 +428,22 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
     routes: approvalRoutes(core, decide, blockerOf, decideSplit),
     on: {
       cancelling: (ticketId, s) => {
+        if (s === "blocked_by" || s === "blockers_checking") saveWait(ticketId, { state: "stopped" });
         if (s === "spec_review" || s === "split_review" || s === "plan_review" || s === "plan_checking") setDocState(ticketId, s === "plan_review" || s === "plan_checking" ? "plan" : "spec", "cancelled");
       },
+      status: (t, s) => { if (s === "merged") void recheckBlocked().catch(log); },
     },
     // The plan's check command, as you approved it: what checks runs and the reviewer is told about.
-    fields: (t) => ({ checkCommand: checkCommandOf(t.id) }),
+    fields: (t) => {
+      const w = waitItem(t.id);
+      const m = w ? metaOf(w) : undefined;
+      const waiting = t.status === "blocked_by" || t.status === "blockers_checking";
+      return {
+        checkCommand: checkCommandOf(t.id),
+        blockers: waiting && m ? { open: m.open, unreadable: m.unreadable, error: m.error, at: m.at } : null,
+        blockerNote: t.phase === "plan" && m?.note ? m.note : null,
+      };
+    },
     // What the reviewers judge the change against: the approved spec (or the request), the plan, your decisions since.
     reviewContext: (t) => ({ docs: handoff(store, t.id) }),
     api: {
@@ -311,6 +453,9 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
       reviewSpec: (ticketId: string, approve: boolean, feedback: string) => decide("spec", ticketId, approve, feedback),
       reviewPlan: (ticketId: string, approve: boolean, feedback: string, edited?: string) => decide("plan", ticketId, approve, feedback, edited),
       reviewSplit: decideSplit,
+      planWhenFree,
+      recheckBlocked,
+      resumeWait,
       /** Which document waits for your review: "spec" or "plan" (null: neither). */
       waiting: (t: Ticket) => (t.status === "spec_review" ? "spec" : t.status === "plan_review" ? "plan" : null),
     } satisfies GatesApi,
@@ -357,6 +502,12 @@ export interface GatesApi {
   reviewSpec: (ticketId: string, approve: boolean, feedback: string) => boolean;
   reviewPlan: (ticketId: string, approve: boolean, feedback: string, edited?: string) => boolean;
   reviewSplit: (ticketId: string, split: boolean) => Promise<boolean>;
+  /** The plan is about to start: true when the ticket (from an issue) checks its blockers first; false: start it yourself. */
+  planWhenFree: (ticketId: string, prompt: string, resume: boolean, byYou: boolean) => boolean;
+  /** Checks every waiting ticket again. */
+  recheckBlocked: () => Promise<void>;
+  /** Resume on a stopped wait: waits again and checks. False: no wait was stopped. */
+  resumeWait: (ticketId: string) => boolean;
   waiting: (t: Ticket) => "spec" | "plan" | null;
 }
 

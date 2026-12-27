@@ -47,7 +47,7 @@ import { repoPicker } from "./features/tickets/repo-routes.ts";
 import { baseRef, listRepos, REPO_SETTINGS, repoRoots, resolveRepo, targetRepoOf, ticketBaseRef, type RepoSettings } from "./features/tickets/repos.ts";
 import { hasApiToken, isAllowedRequest, loadOrCreateTokenHash, openInBrowser, tokenLink } from "./core/web/guard.ts";
 import { type Gh, labGit } from "./core/git.ts";
-import { baseCommit, changedFiles, mergeBaseInto, reviewDiff } from "./core/worktree.ts";
+import { baseCommit, changedFiles, mergeBaseInto, reviewDiff, updateFromBase } from "./core/worktree.ts";
 import { isInside } from "./core/permissions.ts";
 import { parseRiskyPaths } from "./features/ship/risky.ts";
 import { type MergeMethod, SHIP_SETTINGS } from "./features/ship/ship.ts";
@@ -182,7 +182,7 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
     features: [
       // The repo's CLAUDE.md and skills, read at the commit the ticket started from.
       context({ baseOf: async (t) => baseCommit(t.repo, t.worktree, await baseOf(t)), dir: path.join(dataDir, "context") }),
-      gates({ start: (b) => begin(b) }),
+      gates({ start: (b) => begin(b), updateBranch: async (t) => updateFromBase(t.repo, t.worktree, await baseOf(t)) }),
       checks({
         get allowedDomains() { return allowedDomains(); },
         // Fails closed: no sandbox for this OS (or its dependencies missing) and the server doesn't start.
