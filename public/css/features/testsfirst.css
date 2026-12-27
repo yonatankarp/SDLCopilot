@@ -1,0 +1,4 @@
+.item.testsfirst.pass { box-shadow: var(--shadow), inset 3px 0 0 var(--tone-success); }
+.item.testsfirst.fail { box-shadow: var(--shadow), inset 3px 0 0 var(--accent); }
+.tests-row { padding: 8px 12px; margin: 6px 0; border-radius: 8px; background: var(--surface-2, var(--surface)); }
+.tests-row code { margin-left: 4px; }

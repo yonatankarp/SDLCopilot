@@ -12,7 +12,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { blockedHosts, buildToolEnv, cantStart, gradleShared, ticketHome, type RunCheck } from "./sandbox.ts";
-import { agentSandbox, commitPaths } from "../../core/sandbox.ts";
+import { agentSandbox, blockedHostsNote, cantStartNote, commitPaths } from "../../core/sandbox.ts";
+export { blockedHostsNote, cantStartNote } from "../../core/sandbox.ts";
 import { changesTest, TEST_PATTERNS, testPatternsOf } from "./tests.ts";
 
 export interface CheckSettings {
@@ -266,13 +267,3 @@ export function renderVerification(t: Ticket, items: Item[], testsFirst: string 
   return out.join("\n") + "\n";
 }
 
-/** The explanation when the sandbox blocked hosts: no fix run can help. */
-export function blockedHostsNote(hosts: string[]): string {
-  const which = hosts.length ? `${hosts.join(", ")}, which ${hosts.length === 1 ? "isn't" : "aren't"}` : "a host that isn't";
-  return `The check failed because the sandbox blocked ${which} in VERIFY_ALLOWED_DOMAINS. This is the lab's setup, not the code, so no fix run started. Add the host${hosts.length === 1 ? "" : "s"} to VERIFY_ALLOWED_DOMAINS on the Settings screen, then retry the checks.`;
-}
-
-/** The explanation when the check command couldn't start. */
-export function cantStartNote(start: string): string {
-  return `The check command couldn't start, so no test ran and no fix run started: "${start}". This is usually the check command or the machine, not the code. Fix that and retry the checks, or reply to send it to the agent if the change caused it.`;
-}

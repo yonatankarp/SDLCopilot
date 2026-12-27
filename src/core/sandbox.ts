@@ -381,3 +381,54 @@ export function realpathOr(p: string): string {
     return p;
   }
 }
+
+/** Runs a ticket's check in its worktree. repo: the ticket's repository, whose .git stays read-only. Injected so tests can fake it. */
+export type RunCheck = (command: string, worktree: string, repo: string, signal: AbortSignal) => Promise<CheckResult>;
+
+const BLOCKED = /not on the allow list|CONNECT tunnel failed, response 403/;
+
+/**
+ * A failed check that failed because the sandbox's proxy refused a host: the hosts it named (the URL in the refused
+ * line or the few before it, or the sandbox's own denial lines), [] when it can't tell which. null: nothing refused.
+ * Only a tool's own report of the refusal counts: a denial in the sandbox's notes alone is often harmless (npm's
+ * update check), and the check may have failed for a real reason.
+ */
+export function blockedHosts(output: string): string[] | null {
+  const lines = output.replace(/<sandbox_violations>[\s\S]*?<\/sandbox_violations>/g, "").split("\n");
+  const hit = lines.flatMap((l, i) => (BLOCKED.test(l) ? [i] : []));
+  if (!hit.length) return null;
+  const hosts = new Set<string>();
+  for (const i of hit) {
+    const url = lines.slice(Math.max(0, i - 3), i + 1).reverse().join("\n").match(/https?:\/\/([\w.-]+)/);
+    if (url) hosts.add(url[1]);
+  }
+  for (const m of output.matchAll(/deny network-outbound ([\w.-]+):\d+/g)) hosts.add(m[1]);
+  return [...hosts];
+}
+
+/** Lines that say the check command couldn't start at all, before any test ran. */
+const CANT_START = [/does not contain a Gradle build/, /command not found/, /npm (?:ERR!|error) Missing script/, /cd: .*no such file or directory/i, /Unable to locate a Java Runtime|JAVA_HOME is not set/];
+
+/**
+ * The line saying the check command couldn't start (a missing build, script or program), or null: it ran and failed.
+ * Exit 126 (not executable) and 127 (not found) are the shell's own, for any language; the patterns are known tools' words.
+ */
+export function cantStart(output: string, exitCode: number | null = null): string | null {
+  const lines = output.replace(/<sandbox_violations>[\s\S]*?<\/sandbox_violations>/g, "").split("\n");
+  const known = lines.find((l) => CANT_START.some((re) => re.test(l)))?.trim();
+  if (known) return known;
+  if (exitCode !== 126 && exitCode !== 127) return null;
+  const last = lines.map((l) => l.trim()).filter(Boolean).at(-1);
+  return last ?? `exit code ${exitCode}: ${exitCode === 127 ? "a program wasn't found" : "a program can't be run"}`;
+}
+
+/** The explanation when the sandbox blocked hosts: no fix run can help. */
+export function blockedHostsNote(hosts: string[]): string {
+  const which = hosts.length ? `${hosts.join(", ")}, which ${hosts.length === 1 ? "isn't" : "aren't"}` : "a host that isn't";
+  return `The check failed because the sandbox blocked ${which} in VERIFY_ALLOWED_DOMAINS. This is the lab's setup, not the code, so no fix run started. Add the host${hosts.length === 1 ? "" : "s"} to VERIFY_ALLOWED_DOMAINS on the Settings screen, then retry the checks.`;
+}
+
+/** The explanation when the check command couldn't start. */
+export function cantStartNote(start: string): string {
+  return `The check command couldn't start, so no test ran and no fix run started: "${start}". This is usually the check command or the machine, not the code. Fix that and retry the checks, or reply to send it to the agent if the change caused it.`;
+}

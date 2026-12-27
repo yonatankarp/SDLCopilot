@@ -1,10 +1,7 @@
 import path from "node:path";
 import { decisionsBlock, fenced, tableCell } from "../../core/markdown.ts";
-import type { CheckResult } from "../../core/sandbox.ts";
+import { blockedHosts, blockedHostsNote, cantStart, cantStartNote, type CheckResult } from "../../core/sandbox.ts";
 import type { Item } from "../../core/store.ts";
-import { blockedHostsNote, cantStartNote } from "../checks/index.ts";
-import { blockedHosts, cantStart } from "../checks/sandbox.ts";
-import type { Handoff } from "../gates/prompts.ts";
 
 /** A test the test step wrote, as it reported it. */
 export interface WrittenTest {
@@ -95,6 +92,9 @@ export function classify(tests: WrittenTest[], changed: Set<string>, results: Ma
 }
 
 /** The test step: from the documents alone, it writes the tests the plan names. The lab runs them, not the agent. */
+/** What the gates feature hands to a run that starts from the documents (structurally gates' Handoff; a feature may not import another). */
+export interface Handoff { spec?: string; request: string; plan: string; decisions: string[] }
+
 export function testsPrompt(h: Handoff, checkCommand: string): string {
   const source = h.spec ? "spec" : "request";
   return `You are in the TESTS FIRST phase of this ticket. Write the tests the plan names, from the acceptance criteria, and nothing else: no implementation, no other files.

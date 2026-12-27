@@ -4,11 +4,9 @@ import { PRODUCT_SLUG } from "../../core/product.ts";
 import { found, HttpError } from "../../core/http.ts";
 import { labGit } from "../../core/git.ts";
 import { relativeInside } from "../../core/permissions.ts";
-import type { CheckResult } from "../../core/sandbox.ts";
+import type { CheckResult, RunCheck } from "../../core/sandbox.ts";
 import { status } from "../../core/statuses.ts";
-import { ARTIFACTS_ROOT } from "../artifacts/artifacts.ts";
-import { changesTest, TEST_PATTERNS } from "../checks/tests.ts";
-import type { RunCheck } from "../checks/sandbox.ts";
+import { changesTest, TEST_PATTERNS } from "../../core/tests.ts";
 import { classify, lastRound, parseWritten, renderRound, renderTestsFirst, sendBackPrompt, TESTS_SCHEMA, testsPrompt, type TestRow } from "./prompts.ts";
 import type { TestsFirstApi } from "./api.ts";
 import path from "node:path";
@@ -17,6 +15,9 @@ import path from "node:path";
 export const TESTS_TOOLS = ["Read", "Glob", "Grep", "Edit", "Write"];
 /** How many times tests that didn't fail go back to the test step, per step (a reply of yours starts over). */
 export const MAX_SEND_BACKS = 2;
+/** The audit trail's root folder (artifacts.ts ARTIFACTS_ROOT; a feature may not import another). */
+const AUDIT_ROOT = "docs/agentic";
+
 const ONLY_TESTS = "The test step may write tests only: files inside the worktree that match TEST_PATTERNS. Write the tests the plan names, nothing else.";
 const escape = (f: string) => new RegExp("^" + f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$");
 
@@ -40,7 +41,7 @@ function changedFiles(worktree: string): string[] {
 
 /** The changed or new test files (not the audit trail's). */
 export function changedTestFiles(worktree: string, patterns: RegExp[]): string[] {
-  return changedFiles(worktree).filter((f) => patterns.some((re) => re.test(f)) && !f.startsWith(ARTIFACTS_ROOT.split(path.sep).join("/") + "/"));
+  return changedFiles(worktree).filter((f) => patterns.some((re) => re.test(f)) && !f.startsWith(AUDIT_ROOT + "/"));
 }
 
 /**
@@ -164,7 +165,7 @@ export const testsFirst = (s: TestsFirstSettings): FeatureFactory => (core) => {
       tests_review: status("Needs you", "Tests need you", "attention", { cancellable: true, resting: true, followUp: true, recorded: true }),
     },
     phases: [{
-      name: "tests", order: 27, label: "Tests first", tools: TESTS_TOOLS, model: { tier: "balanced", effort: "medium" }, maxTurns: 40,
+      name: "tests", order: 27, tools: TESTS_TOOLS, model: { tier: "balanced", effort: "medium" }, maxTurns: 40,
       schema: TESTS_SCHEMA, running: "tests_writing", onSuccess: written,
     }],
     summary: (t) => {

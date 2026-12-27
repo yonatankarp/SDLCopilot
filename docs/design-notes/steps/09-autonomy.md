@@ -139,6 +139,8 @@ Then code decides, as in the plan check (`rowFindings` in `review/prompts.ts`):
 
 A reviewer's summary can still say "Nothing blocking". The ticket doesn't go by it. The unit test reproduces #27: a prose pass and a `missing` row, which now goes back to the build and comes back fixed.
 
+The review also gets the Tests first record (step 12): which tests failed before the build and pass after it.
+
 In Kotlin terms: the model fills in a data class; the verdict is a pure function over it plus a fact taken from the spec by code, which the model never sees as a field it could leave out.
 
 ## Still waiting for you
