@@ -5,7 +5,7 @@ Progress: 1 of 4 done
 | # | Item | Status | Commit | Check |
 |---|---|---|---|---|
 | 1 | Read blockers; open-only picker data; branch update helper | done | 77621a6 | passed |
-| 2 | Gates waits before the plan | pending | - | - |
+| 2 | Gates waits before the plan | in progress | - | - |
 | 3 | Plan-first, Resume, Cancel and the poll | pending | - | - |
 | 4 | Page, e2e fakes, e2e tests, docs | pending | - | - |
 
