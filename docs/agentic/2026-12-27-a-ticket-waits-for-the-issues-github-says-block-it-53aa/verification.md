@@ -3,6 +3,7 @@
 | # | Time | Check | Round | Result | Exit | Duration |
 |---|---|---|---|---|---|---|
 | 1 | 2026-12-27 17:21:42 UTC | item 1 | build | passed | 0 | 5.7s |
+| 2 | 2026-12-27 17:22:42 UTC | item 2 | build | passed | 0 | 3.9s |
 
 ## Run 1
 
@@ -88,6 +89,58 @@ warning: You appear to have cloned an empty repository.
 ℹ skipped 0
 ℹ todo 0
 ℹ duration_ms 4717.191083
+```
+
+## Run 2
+
+Command: `npx tsc && node --import ./test/tmp.ts --test test/features/issues/issues.test.ts`
+
+End of the output:
+
+```
+✔ the request: the issue's body, and only the comments of people with write access (1.225041ms)
+✔ proof: a literal </issue> in the issue's text can't end the quote early (0.295042ms)
+✔ getIssue reads what gh returns, with each comment's role (0.941125ms)
+✔ routes: only for repos the lab offers; a repo not on GitHub gets no picker (11.803208ms)
+✔ an issue-form issue's sections; this repo's issue templates are the built-in forms (1.360959ms)
+✔ the lab's built-in forms have no example placeholders (0.728666ms)
+✔ from a form: the appendix has the comments and where they came from, not the body (0.385625ms)
+✔ the issue's label: the step, or that it needs you or stopped; none once merged (4.522334ms)
+✔ a restart: a running ticket's issue says stopped, not building (25.887041ms)
+✔ a restart: a push cut off is ship_failed, and the issue says it needs you (24.237625ms)
+✔ a restart: every status it cuts off is stopped on the issue (26.192917ms)
+✔ a restart leaves the issues of tickets it doesn't move alone (24.567667ms)
+✔ a restart's relabel that fails is logged on its ticket; the others still go (23.930958ms)
+✔ a ticket that moves right after a restart: the issue ends on its latest label (103.551167ms)
+✔ a restart tells no other feature: no status hook, no milestone (23.387708ms)
+✔ auto-start settings: off and 5 minutes by default; bad values stop the server (0.344542ms)
+✔ auto-start in flight: until the PR opens, it ends, or it stops; Needs you still counts (1.418333ms)
+✔ auto-start off: no issues are read on a timer (22.596625ms)
+✔ a waiting ticket whose issue was closed as completed ends Done on GitHub, with auto-start off too (6.533709ms)
+✔ auto-start on: polls at start and every ISSUE_POLL_MIN minutes (117.833458ms)
+✔ a ready issue by a member starts like a dialog pick (217.001708ms)
+✔ only owners, members and collaborators (243.461375ms)
+✔ closed, unlabelled or blocked issues wait (472.780875ms)
+✔ one ticket per issue unless it was cancelled (530.708417ms)
+✔ at most MAX_PARALLEL auto tickets in flight (179.872791ms)
+✔ hand-started tickets don't count (78.1875ms)
+✔ oldest first across repos (167.011666ms)
+✔ a repo not on GitHub is skipped (33.812916ms)
+✔ a repo whose issues can't be read is retried (126.188708ms)
+✔ a failed start leaves nothing and is retried (131.679541ms)
+✔ a label that can't be removed is logged and doesn't restart the issue (130.402667ms)
+✔ after a restart no issue starts twice (127.929916ms)
+✔ Split on a ticket from an issue: a new issue per other part, linked back; the issue lists them; the ticket narrows to its part (26.079042ms)
+✔ a split whose second issue fails stays waiting; Split again makes only the missing one (2.637083ms)
+✔ the picker lists only open blockers (12.97175ms)
+ℹ tests 35
+ℹ suites 0
+ℹ pass 35
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3253.513459
 ```
 
 ## CI only

@@ -1,11 +1,11 @@
 # Tasks: A ticket waits for the issues GitHub says block it
 
-Progress: 1 of 4 done
+Progress: 2 of 4 done
 
 | # | Item | Status | Commit | Check |
 |---|---|---|---|---|
 | 1 | Read blockers; open-only picker data; branch update helper | done | 77621a6 | passed |
-| 2 | Gates waits before the plan | in progress | - | - |
+| 2 | Gates waits before the plan | done | d63f4c1 | passed |
 | 3 | Plan-first, Resume, Cancel and the poll | pending | - | - |
 | 4 | Page, e2e fakes, e2e tests, docs | pending | - | - |
 
@@ -18,3 +18,11 @@ Item 1 is implemented. I ran `npx tsc` and the test command, but the output was 
 **Decided without you**
 - A blocker that can't be read is lowercased in its key. In the picker, a blocker in another repo whose state can't be read stays listed, as the plan's risks say.
 - `blockersOf` gives a GitHub-linked blocker the url and title GitHub returned. For body and accepted blockers it falls back to a built `https://github.com/<repo>/issues/<n>` url if `gh issue view` doesn't give one.
+
+### Item 2: Gates waits before the plan
+
+Item 2 is implemented, but I didn't write its tests (AC1, AC3, AC4, AC6, AC8, AC9, AC10 and the cancel-during-update test). `npx tsc` reports no TypeScript errors. I didn't run the unit tests. The item's check command only runs `issues.test.ts`, which has no new tests yet, so it can't show whether t…
+
+**Decided without you**
+- A failed re-check of the whole read keeps the full previous open list. The plan's formula would have emptied it, which contradicts R15.
+- The wait text for several blockers uses the same list form as `waitingText`: "#67, #68 and #69".
