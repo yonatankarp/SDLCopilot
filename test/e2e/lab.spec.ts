@@ -1633,7 +1633,7 @@ async function issueTicket(page: Page, title: string, issue: string) {
 test("a ticket from a blocked issue waits on the board and its Now screen; Cancel asks first", async ({ page }) => {
   const title = unique("Explain div()");
   await issueTicket(page, title, "7");
-  await expect(page.locator("#now-body")).toContainText("Nothing for you");
+  await expect(page.locator("#d-turn")).toContainText("Nothing for you: waiting for #5 to merge");
   await expect(page.locator("#now-body").getByRole("heading", { name: "Waiting for" })).toBeVisible();
   await expect(page.locator("#now-body").getByRole("link", { name: "#5" })).toHaveAttribute("href", "https://github.com/octo/demo/issues/5");
   await page.locator("#d-close").click();
