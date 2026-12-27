@@ -1,51 +1,52 @@
 # Report: Tests first: a test step writes failing tests before the build
 
-As of 2026-12-27 17:49:31 UTC (in progress)
+As of 2026-12-27 18:09:41 UTC (in progress)
 
 ## Time in each status
 
 | Status | Time | Entries |
 |---|---|---|
-| Queued | 43.2s | 11 |
-| Running | 26m 15s | 8 |
+| Queued | 43.6s | 14 |
+| Running | 26m 49s | 9 |
 | Split the ticket? | 6.4s | 1 |
 | Checking the plan | 3m 13s | 1 |
 | Approve plan | 19m 37s | 1 |
-| Running checks | 9m 12s | 6 |
-| Reviewing | 2m 4s | 1 |
-| Security review | 1m 47s | 1 |
-| Ready to merge | 11ms | 1 |
-| Shipping | 4ms | 1 |
+| Running checks | 11m 0s | 7 |
+| Reviewing | 2m 48s | 2 |
+| Security review | 3m 24s | 2 |
+| Ready to merge | 24ms | 2 |
+| Shipping | 9.2s | 3 |
+| PR open | 15m 17s | 2 |
 
 ## Where the time went
 
 |  | Time | Share |
 |---|---|---|
-| Agent working | 33m 19s | 53% |
-| SDLCopilot working | 9m 12s | 15% |
-| Waiting for you | 19m 44s | 31% |
-| Waiting for CI | 0s | 0% |
-| Queued | 43.2s | 1% |
-| Total | 1h 3m | 100% |
+| Agent working | 36m 15s | 44% |
+| SDLCopilot working | 11m 9s | 13% |
+| Waiting for you | 19m 44s | 24% |
+| Waiting for CI | 15m 17s | 18% |
+| Queued | 43.6s | 1% |
+| Total | 1h 23m | 100% |
 
 ## Asks
 
-Needed you 14 times: 11 tool asks, 3 gates.
+Needed you 16 times: 12 tool asks, 4 gates.
 
 ### Tool asks
 
 | Reason | Count |
 |---|---|
 | Sandboxed Bash the SDK flagged | 10 |
-| auto-approve: denied without asking | 1 |
+| auto-approve: denied without asking | 2 |
 
 ### Gates
 
 | Reason | Count |
 |---|---|
+| Ready to merge | 2 |
 | Split the ticket? | 1 |
 | Approve plan | 1 |
-| Ready to merge | 1 |
 
 ## Runs and cost per phase
 
@@ -54,8 +55,8 @@ Needed you 14 times: 11 tool asks, 3 gates.
 | spec | 1 | 0 | strong (high), opus | $0.92 |
 | plan | 1 | 0 | strong (high), opus | $2.14 |
 | plancheck | 1 | 1 | strong (high), opus | $1.06 |
-| build | 6 | 0 | balanced (medium), sonnet | $2.56 |
-| review | 1 | 0 | strong (high), opus | $0.96 |
-| security | 1 | 0 | strong (high), opus | $0.87 |
+| build | 7 | 0 | balanced (medium), sonnet | $2.77 |
+| review | 2 | 0 | strong (high), opus | $1.70 |
+| security | 2 | 0 | strong (high), opus | $1.70 |
 
-Total: 11 runs, $8.50
+Total: 14 runs, $10.28
