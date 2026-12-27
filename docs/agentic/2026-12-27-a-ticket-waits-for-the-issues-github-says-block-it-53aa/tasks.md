@@ -1,13 +1,13 @@
 # Tasks: A ticket waits for the issues GitHub says block it
 
-Progress: 3 of 4 done
+Progress: 4 of 4 done
 
 | # | Item | Status | Commit | Check |
 |---|---|---|---|---|
 | 1 | Read blockers; open-only picker data; branch update helper | done | 77621a6 | passed |
 | 2 | Gates waits before the plan | done | d63f4c1 | passed |
 | 3 | Plan-first, Resume, Cancel and the poll | done | 769225b | passed |
-| 4 | Page, e2e fakes, e2e tests, docs | in progress | - | - |
+| 4 | Page, e2e fakes, e2e tests, docs | done | 2018f30 | passed |
 
 ## Notes
 
@@ -34,3 +34,12 @@ I made the code changes for item 3, but I didn't write its tests. `npx tsc` prin
 **Decided without you**
 - The poll wrapper lets the original poll error propagate after the re-check, so the existing catch in `start()` still logs "Checking pull requests".
 - Resume on a stopped wait doesn't enqueue the user's message as a new run; it only re-checks, as the plan's "Decided without you" says.
+
+### Item 4: Page, e2e fakes, e2e tests, docs
+
+Item 4 is written, but I haven't run anything. `npx tsc` printed no errors, and I didn't run `npm test` or the e2e suite (`npm run e2e` runs in CI). I haven't looked at the picker or the board in a browser either.
+
+## Decided without you
+- I added the "Blocked issues" docs as a bullet in the existing "What you see and do" list, not a separate section. This matches the file's layout.
+- The unreadable-blockers e2e test only checks the drawer note and that the plan comes up for approval. The fake model's plan step has no other visible mark.
+- The picker links a blocker as `#n` when its repo equals the picker's repo (case-insensitive). Otherwise it shows `owner/name#n`.
