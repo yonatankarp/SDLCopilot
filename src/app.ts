@@ -39,6 +39,7 @@ import { createCaptureRunner } from "./features/visual/capture.ts";
 import { visual } from "./features/visual/index.ts";
 import { security, SECURITY_SETTINGS } from "./features/security/index.ts";
 import { parsePatterns } from "./features/security/patterns.ts";
+import { testsFirst } from "./features/testsfirst/index.ts";
 import { tasks } from "./features/tasks/index.ts";
 import { shipping } from "./features/ship/index.ts";
 import { ticketForms } from "./features/tickets/feature.ts";
@@ -162,6 +163,13 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
   const baseOf = (t: Ticket) => ticketBaseRef(t.repo, repos, (lab.view(t).baseBranch as string | null | undefined) ?? null);
   const changeOf = async (t: Ticket) => reviewDiff(t.repo, t.worktree, await baseOf(t), undefined, [ARTIFACTS_ROOT]);
 
+  // The checks' sandbox, shared with tests first. Fails closed: no sandbox for this OS (or its dependencies missing) and the server doesn't start.
+  const checkRunner = runCheck ?? await createCheckRunner({
+    dataDir,
+    get allowedDomains() { return allowedDomains(); },
+    get timeoutMs() { return Number(setting("CHECK_TIMEOUT_MIN")) * 60_000; },
+  });
+
   // The retro opens its proposal tickets through the lab it is part of: set once the lab exists.
   let open: (x: Parameters<typeof openTicket>[1]) => Promise<Ticket> = async () => { throw new Error("The lab is not ready"); };
   // The features, in order: hooks and the after-build steps run in this order (checks before review; the audit
@@ -185,12 +193,7 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
       gates({ start: (b) => begin(b) }),
       checks({
         get allowedDomains() { return allowedDomains(); },
-        // Fails closed: no sandbox for this OS (or its dependencies missing) and the server doesn't start.
-        runCheck: runCheck ?? await createCheckRunner({
-          dataDir,
-          get allowedDomains() { return allowedDomains(); },
-          get timeoutMs() { return Number(setting("CHECK_TIMEOUT_MIN")) * 60_000; },
-        }),
+        runCheck: checkRunner,
         get maxFixRounds() { return Number(setting("MAX_FIX_ROUNDS")); },
         lastRoundModel: "plan", // the last fix round runs on the model that wrote the plan
         mergeBase: async (t) => mergeBaseInto(t.repo, t.worktree, await baseOf(t)),
@@ -198,6 +201,8 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
         // checkHome: the checks' build-tool caches (createCheckRunner makes it), so Gradle runs in the agent's sandbox too.
         agentSandbox: { get allowedDomains() { return allowedDomains(); }, env, home: os.homedir(), checkHome: path.join(fs.realpathSync.native(dataDir), "check-home") },
       }),
+      // After the plan is approved: a test step writes the tests the plan names, and the checks' sandbox proves they fail first.
+      testsFirst({ runCheck: checkRunner, get testPatterns() { return testPatternsOf(env.TEST_PATTERNS); } }),
       // A plan of three or more items is built one item at a time: each item's check, then its commit; after the checks, before visual and the review.
       tasks(),
       // The UI before and after the change, for the reviewer and the PR: after the checks, before the review.
