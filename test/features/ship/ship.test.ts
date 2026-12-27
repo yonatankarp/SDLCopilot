@@ -498,6 +498,43 @@ test("a conflict with main: the agent resolves the files, the lab commits the me
   assert.equal(git(s.bare, "show", `${s.branch}:math.js`), "export const add = (a, b) => a + b; // both");
 });
 
+test("a conflict in a test file: the agent may edit that file, any other test still asks you, and the merge is committed", async () => {
+  const [conflicted, other] = ["test/math.test.js", "test/other.test.js"];
+  const answers: Record<string, string> = {};
+  let s: Awaited<ReturnType<typeof opened>>;
+  const query: QueryFn = ({ options }) => (async function* () {
+    const edit = (file: string, old_string: string, new_string: string) => options.canUseTool!("Edit", { file_path: path.join(options.cwd!, file), old_string, new_string }, { signal: options.abortController!.signal } as any);
+    const text = fs.readFileSync(path.join(options.cwd!, conflicted), "utf8");
+    assert.match(text, /<<<<<<< /, "the merge left its markers");
+    const mine = await edit(conflicted, text, "ticket\nmain\n");
+    answers.conflicted = mine!.behavior;
+    if (mine!.behavior === "allow") write(options.cwd!, conflicted, "ticket\nmain\n");
+    const asking = edit(other, "keep me\n", "weaker\n");
+    const req = (await until(() => s.items.find((i) => i.kind === "request") as Item | undefined, "the other test asks"))!;
+    answers.asked = req.text;
+    s.lab.answer(req.id, { allow: false });
+    answers.other = (await asking)!.behavior;
+    yield result(0.01);
+  })();
+  s = setup({ query });
+  write(s.worktree, conflicted, "ticket\n");
+  write(s.worktree, other, "keep me\n");
+  s.shipper.afterDone("t-1");
+  await s.settled();
+  s.mainMoves(conflicted, "main\n");
+  s.pr.mergeStateStatus = "DIRTY";
+  s.pr.mergeable = "CONFLICTING";
+  await s.shipper.poll();
+  assert.equal(await s.rested(), "pr_open");
+  assert.equal(answers.conflicted, "allow");
+  assert.match(answers.asked, /A fix run wants to change a test[\s\S]*other\.test\.js/);
+  assert.equal(answers.other, "deny");
+  assert.equal(s.store.listItems("t-1").filter((i) => i.kind === "request").length, 1, "the conflicted test never asked");
+  assert.equal(git(s.bare, "rev-list", "--parents", "-n", "1", s.branch).split(" ").length, 3, "a merge commit");
+  assert.equal(git(s.bare, "show", `${s.branch}:${conflicted}`), "ticket\nmain");
+  assert.equal(git(s.bare, "show", `${s.branch}:${other}`), "keep me");
+});
+
 test("the server answers while the push is slow: shipping doesn't stall it", async () => {
   const s = setup();
   // GitHub taking a second to take the push (a big change, a slow network): a hook on the receiving side.

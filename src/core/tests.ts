@@ -19,14 +19,17 @@ export const TEST_PATTERNS = [
  * True when a fix run's Edit or Write would change a test: then it asks you, so a fix can't make a check pass by
  * weakening it. Adding one changes no test, so a fix may add the test a review says is missing: a Write that creates a
  * new test file, or one that keeps the old content as its start, and an Edit at the file's end that keeps every old
- * character (new tests after the last one, or before its closing lines).
+ * character (new tests after the last one, or before its closing lines). `conflicts`: files the run may change anyway,
+ * because its job is to resolve the merge conflict in them.
  */
-export function changesTest(tool: string, input: Record<string, unknown>, worktree: string, patterns: RegExp[]): boolean {
+export function changesTest(tool: string, input: Record<string, unknown>, worktree: string, patterns: RegExp[], conflicts: string[] = []): boolean {
   if (tool !== "Edit" && tool !== "Write") return false;
   const p = input.file_path;
   if (typeof p !== "string") return false;
   const rel = relativeInside(p, worktree);
-  if (rel === null || !patterns.some((re) => re.test(rel.split(path.sep).join("/")))) return false;
+  if (rel === null) return false;
+  const file = rel.split(path.sep).join("/");
+  if (conflicts.includes(file) || !patterns.some((re) => re.test(file))) return false;
   return !adds(tool, input, p);
 }
 

@@ -229,6 +229,8 @@ export interface JobOptions {
   model?: ModelChoice;
   /** A run fixing what a check or a review found: changing a test asks you. */
   fix?: boolean;
+  /** The files a merge of the base branch conflicted in, for the run that resolves them: it may edit these even when they are tests. */
+  conflicts?: string[];
   /** A counted fix round, for the Report's first-pass and fix-round numbers. Unset: not one (PR comments, conflicts, your follow-ups). */
   fixKind?: FixKind;
   /** You started it (a reply, an approval, Continue): it runs over the cost cap, with the phase's full budget. */

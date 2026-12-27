@@ -155,7 +155,7 @@ export function conflictPrompt(base: string, files: string[]): string {
 
 ${files.map((f) => `- \`${f}\``).join("\n")}
 
-Resolve each conflict in the files: keep what both sides meant (your change, and what \`${base}\` changed since), and remove every conflict marker. Don't run git to add, commit or abort: the lab commits the merge when you're done. Then summarize how you resolved each file.`;
+Resolve each conflict in the files: keep what both sides meant (your change, and what \`${base}\` changed since), and remove every conflict marker. Don't run git to add, commit or abort: the lab commits the merge when you're done. In a test file, keep the tests of both sides and change nothing outside the conflict. Then summarize how you resolved each file.`;
 }
 
 /** GitHub's REST answers for a commit's check runs and statuses, as the `Check` shape the PR rules already read. */
