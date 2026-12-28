@@ -26,7 +26,9 @@ How tasks are built, how to add one, how to read the results and what it costs: 
 
 Unit tests (`npm test`) with a fake agent, and Playwright e2e (`npm run e2e`) on the real server and page with a fake agent and a fake `gh`. Both run in CI on every pull request, with no API calls.
 
-**Catches:** the pipeline's control flow (gates, statuses, retries, the review loop, shipping) and the UI flows.
+The fake sits where Claude's SDK would, so these tests also run the lab's Claude adapter. Every adapter passes one shared set of tests (`test/agents/contract.ts`): a denied action doesn't happen, an unknown one asks, a read-only phase can't write, a run over budget stops, resume and cancel work.
+
+**Catches:** the pipeline's control flow (gates, statuses, retries, the review loop, shipping), the agent contract and the UI flows.
 
 **Doesn't catch:** model quality, because the model's answers are scripted.
 

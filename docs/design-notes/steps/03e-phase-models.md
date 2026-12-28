@@ -11,7 +11,7 @@ Each phase runs on its own tier and effort. By default the spec and the plan run
 
 **Tiers, not model names.** Tickets, settings, the API and the form say `strong`, `balanced` or `fast`. One table in `src/models.ts` says which model each tier is (today `opus`, `sonnet`, `haiku`); `MODEL_STRONG`, `MODEL_BALANCED` and `MODEL_FAST` change it without touching code. That table is the only place a vendor's model names appear.
 
-The runner itself is built on the Claude Agent SDK: sessions, tools, the permission callback, structured output. Another vendor would still need a runner of its own. Tiers keep the rest out of it, though: the database, the API, your settings and the audit trail don't change when the models do.
+When this step was built, the runner itself used the Claude Agent SDK, so another vendor would have needed a runner of its own; since [step 13](13-agents.md) it needs an adapter. Tiers keep the rest out of it, though: the database, the API, your settings and the audit trail don't change when the models do.
 
 `effort` is how much the model thinks before it answers (`low` to `max`). The SDK sends it with each run. A model without effort levels ignores it.
 

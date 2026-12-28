@@ -1,4 +1,4 @@
-import type { SDKResultSuccess } from "@anthropic-ai/claude-agent-sdk";
+import type { AgentResult } from "./agent.ts";
 import type { Core, FixKind, Job, Run } from "./feature.ts";
 import { when } from "./markdown.ts";
 import type { Item, Ticket } from "./store.ts";
@@ -40,11 +40,11 @@ export function reviewStep<Out extends { summary: string; findings: unknown[] },
       enqueue(ticket.id, prompt, { phase: step.name, label: `${step.label}, round ${r + 1}`, counters: core.withCounters(job, { ...core.counters<Round>(job), round: r }) });
     },
     /** The phase's onSuccess: the reviewer's verdict. */
-    reviewed(run: Run, msg: SDKResultSuccess): void | Promise<void> {
+    reviewed(run: Run, result: AgentResult): void | Promise<void> {
       const { ticket, job } = run;
       const r = round(job);
-      const meta = { costUsd: msg.total_cost_usd, turns: msg.num_turns, ...run.model };
-      const out = msg.structured_output as Partial<Out> | undefined;
+      const meta = { costUsd: run.sessionCostUsd, turns: result.turns, ...run.model };
+      const out = result.output as Partial<Out> | undefined;
       if (typeof out?.summary !== "string" || !Array.isArray(out.findings)) {
         addItem(ticket.id, { kind: "error", text: `The ${step.who} returned no findings list.`, meta });
         return void setStatus(ticket.id, step.failed);

@@ -1,3 +1,4 @@
+import type { Ability } from "../../core/agent.ts";
 import { type Settings, whole } from "../../core/settings.ts";
 import type { FeatureFactory, StepContext } from "../../core/feature.ts";
 import { renderRounds, reviewStep } from "../../core/review-step.ts";
@@ -6,7 +7,7 @@ import type { Item, Ticket } from "../../core/store.ts";
 import { type Finding, renderReview, REVIEW_SCHEMA, type ReviewOutput, reviewFixPrompt, reviewPrompt, judge, type Previous, stuck } from "./prompts.ts";
 
 /** The reviewer reads code and nothing else: no Bash, no questions (it reports, the build fixes). */
-export const REVIEW_TOOLS = ["Read", "Glob", "Grep"];
+export const REVIEW_ABILITIES: Ability[] = ["read"];
 
 /** The review's settings. */
 export const REVIEW_SETTINGS: Settings = {
@@ -133,7 +134,7 @@ export const review = (s: ReviewSettings): FeatureFactory => (core) => {
       : t.status === "review_failed" ? { line: "the review found problems", action: "See what failed" }
       : undefined,
     phases: [{
-      name: "review", order: 40, tools: REVIEW_TOOLS, maxTurns: 40, model: { tier: "strong", effort: "high" }, modelFallback: "plan", // tickets from 03e: the plan's, the other strong-model reader
+      name: "review", order: 40, abilities: REVIEW_ABILITIES, maxTurns: 40, model: { tier: "strong", effort: "high" }, modelFallback: "plan", // tickets from 03e: the plan's, the other strong-model reader
       schema: REVIEW_SCHEMA, ownSession: true, running: "reviewing", failed: "review_failed", onSuccess: step.reviewed,
     }],
     afterBuild: start,

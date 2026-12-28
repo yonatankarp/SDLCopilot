@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
-import type { QueryFn } from "../../../src/core/runner.ts";
+import { type QueryFn } from "../../../src/agents/claude/index.ts";
 import { openStore, type Ticket } from "../../../src/core/store.ts";
 import { issues } from "../../../src/features/issues/index.ts";
 import { keywords, normPath, pathsIn, rank, STOP_WORDS, type Stored } from "../../../src/features/memory/match.ts";
@@ -31,7 +31,7 @@ function setup() {
     more: [
       shipping({ gh: async () => "", diff: () => "", pollMin: 0 }),
       issues({ gh: async () => "", allowed: () => true }),
-      retro({ enabled: false, query, open: () => { throw new Error("no"); }, readInstructions: () => ({ files: [] }) as never, baseRef: () => "main" }),
+      retro({ enabled: false, open: () => { throw new Error("no"); }, readInstructions: () => ({ files: [] }) as never, baseRef: () => "main" }),
       memory(settings),
     ],
   });

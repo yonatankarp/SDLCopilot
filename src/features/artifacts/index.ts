@@ -1,13 +1,14 @@
 import path from "node:path";
 import type { FeatureFactory } from "../../core/feature.ts";
+import type { Action } from "../../core/agent.ts";
 import { relativeInside } from "../../core/permissions.ts";
 import type { Store, Ticket } from "../../core/store.ts";
 import { ARTIFACTS_ROOT, artifactDir, recordArtifacts, type Section } from "./artifacts.ts";
 
-/** True when an Edit or Write would change the audit trail: the server writes it, so the agent asks first. */
-export function writesAudit(tool: string, input: Record<string, unknown>, worktree: string): boolean {
-  if ((tool !== "Edit" && tool !== "Write") || typeof input.file_path !== "string") return false;
-  const rel = relativeInside(input.file_path, worktree);
+/** True when an edit or write would change the audit trail: the server writes it, so the agent asks first. */
+export function writesAudit(action: Action, worktree: string): boolean {
+  if (action.type !== "change" || action.path === undefined) return false;
+  const rel = relativeInside(action.path, worktree);
   // Lowercase because macOS file systems are case-insensitive.
   return rel !== null && (rel.toLowerCase() + path.sep).startsWith(ARTIFACTS_ROOT.toLowerCase() + path.sep);
 }
@@ -25,7 +26,7 @@ const idle = (ticketId: string): Promise<void> => queue.get(ticketId) ?? Promise
 export const artifacts = ({ record = recordArtifacts as (store: Store, ticketId: string, milestone: string, sections: Section[]) => unknown } = {}): FeatureFactory => (core) => {
   return {
     name: "artifacts",
-    decide: ({ tool, input, ticket }) => (writesAudit(tool, input, ticket.worktree) ? { ask: "", how: "asked you" } : undefined),
+    decide: ({ action, ticket }) => (writesAudit(action, ticket.worktree) ? { ask: "", how: "asked you" } : undefined),
     /** Where a ticket's trail is, for others to point at (ship's commit), and when its commits are done. */
     api: { dir: (t: Ticket) => artifactDir(t), idle } satisfies ArtifactsApi,
     prBody: (t) => ({ footer: `The spec, plan, checks and review are in \`${artifactDir(t)}/\` on this branch.` }),

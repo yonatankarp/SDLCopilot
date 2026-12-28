@@ -17,13 +17,15 @@ test("a step-01 database is migrated in place: old tickets become build phase", 
               cost_usd REAL NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
             CREATE TABLE items (seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, ticket_id TEXT NOT NULL,
               kind TEXT NOT NULL, text TEXT NOT NULL, meta TEXT NOT NULL DEFAULT '{}', ts INTEGER NOT NULL);
-            INSERT INTO tickets VALUES ('old', 't', 'p', 'haiku', 'done', 'b', 'w', NULL, 0.5, 0);`);
+            INSERT INTO tickets VALUES ('old', 't', 'p', 'haiku', 'done', 'b', 'w', NULL, 0.5, 0), ('ran', 't', 'p', 'haiku', 'done', 'b', 'w2', 's-1', 0.5, 0);`);
   old.close();
 
   const store = openStore(file);
   const lab = makeLab({ store, review: { maxRounds: 1, diff: () => "" }, more: [shipping({ gh: async () => "", diff: () => "", pollMin: 0 })] }); // phases and fields
   const view = () => lab.view(store.getTicket("old")!);
   assert.equal(store.getTicket("old")!.phase, "build");
+  assert.equal(store.getTicket("ran")!.sessionAgent, "claude", "every session from before other agents is Claude's");
+  assert.equal(store.getTicket("old")!.sessionAgent, null, "no session, no owner");
   assert.equal(store.getTicket("old")!.costUsd, 0.5, "existing data is kept");
   assert.equal(view().checkCommand, null, "no checks were ever agreed for it");
   assert.deepEqual(store.getTicket("old")!.models.build, { tier: "fast", effort: "high", model: "haiku" }, "its one model, for every phase");
@@ -41,7 +43,7 @@ test("a step-01 database is migrated in place: old tickets become build phase", 
   assert.deepEqual(store.listStatusLog("old").map((s) => s.status), ["running", "interrupted"], "logged from step 06 on, restarts included");
   openStore(file); // opening again runs nothing twice
   const v = new DatabaseSync(file).prepare("PRAGMA user_version").get() as { user_version: number };
-  assert.equal(v.user_version, 10);
+  assert.equal(v.user_version, 11);
 });
 
 test("a feature's own tables: its migrations run once each, in order, tracked per feature", () => {
