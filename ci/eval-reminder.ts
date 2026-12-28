@@ -6,7 +6,8 @@
 export const EVAL_PATHS: RegExp[] = [
   /^evals\//,
   /^src\/core\/models\.ts$/,
-  /^src\/core\/runner\.ts$/,
+  /^src\/core\/(runner|agent)\.ts$/,
+  /^src\/agents\//,
   /^src\/features\/[^/]+\/prompts\.ts$/,
   /^src\/features\/[^/]+\/index\.ts$/,
   /^src\/features\/checks\/ci\.ts$/,

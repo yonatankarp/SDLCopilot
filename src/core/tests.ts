@@ -1,3 +1,4 @@
+import type { Action } from "./agent.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { relativeInside } from "./permissions.ts";
@@ -16,34 +17,33 @@ export const TEST_PATTERNS = [
 ];
 
 /**
- * True when a fix run's Edit or Write would change a test: then it asks you, so a fix can't make a check pass by
+ * True when a fix run's edit or write would change a test: then it asks you, so a fix can't make a check pass by
  * weakening it. Adding one changes no test, so a fix may add the test a review says is missing: a Write that creates a
  * new test file, or one that keeps the old content as its start, and an Edit at the file's end that keeps every old
  * character (new tests after the last one, or before its closing lines). `conflicts`: files the run may change anyway,
  * because its job is to resolve the merge conflict in them.
  */
-export function changesTest(tool: string, input: Record<string, unknown>, worktree: string, patterns: RegExp[], conflicts: string[] = []): boolean {
-  if (tool !== "Edit" && tool !== "Write") return false;
-  const p = input.file_path;
-  if (typeof p !== "string") return false;
+export function changesTest(action: Action, worktree: string, patterns: RegExp[], conflicts: string[] = []): boolean {
+  if (action.type !== "change" || action.path === undefined) return false;
+  const p = action.path;
   const rel = relativeInside(p, worktree);
   if (rel === null) return false;
   const file = rel.split(path.sep).join("/");
   if (conflicts.includes(file) || !patterns.some((re) => re.test(file))) return false;
-  return !adds(tool, input, p);
+  return !adds(action, p);
 }
 
 /** An edit that only adds after the file's existing tests: what was there before still runs as it did. */
-function adds(tool: string, input: Record<string, unknown>, file: string): boolean {
+function adds(change: Action & { type: "change" }, file: string): boolean {
   let old: string;
   try {
     old = fs.readFileSync(file, "utf8");
   } catch {
-    return tool === "Write"; // a new file
+    return change.how === "write"; // a new file
   }
-  if (tool === "Write") return typeof input.content === "string" && input.content.startsWith(old);
-  const { old_string: from, new_string: to, replace_all } = input;
-  if (typeof from !== "string" || typeof to !== "string" || !from.trim() || replace_all) return false;
+  if (change.how === "write") return typeof change.content === "string" && change.content.startsWith(old);
+  const { from, to, all } = change;
+  if (typeof from !== "string" || typeof to !== "string" || !from.trim() || all) return false;
   // shortcut: only the file's last lines may be the anchor; an insert higher up (a new test inside an earlier describe) asks.
   if (!old.trimEnd().endsWith(from.trimEnd()) || old.indexOf(from) !== old.lastIndexOf(from)) return false;
   if (to.startsWith(from)) return true;

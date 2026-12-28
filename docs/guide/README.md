@@ -10,6 +10,7 @@
 - [Models and effort](models.md)
 - [Checks](checks.md)
 - [Review and security review](review.md)
+- [Reviews by Codex](agents.md)
 - [Visual check](visual-check.md)
 - [Shipping](shipping.md)
 - [Instruction proposals](instruction-proposals.md)

@@ -1,3 +1,4 @@
+import { type Agent, agentSetting, refusal } from "../agent.ts";
 import { HttpError, readJson, type Routes } from "../http.ts";
 import type { Config } from "../config.ts";
 import { readOverrides, saveOverride } from "../overrides.ts";
@@ -28,13 +29,20 @@ export function settings(models: () => ModelSettings, statuses: Record<string, S
  * The Settings screen: each setting's value in the environment, as an `npm start` flag, and saved here, with the
  * effective value and where it comes from. A save is checked first (a bad value is refused, nothing is written),
  * then applies at once, except settings declared `restart`: those show "Restart to apply" until the server restarts.
- * phases: their TIER_<PHASE> settings.
+ * phases: their TIER_<PHASE> and AGENT_<PHASE> settings; agents: what AGENT_<PHASE> can be, the default first.
  */
-export function envSettings(o: { config: Config; settings: DeclaredSettings; started: NodeJS.ProcessEnv; validate: (candidate: NodeJS.ProcessEnv) => void; phases: string[]; onChange: () => void }): Routes {
+export function envSettings(o: { config: Config; settings: DeclaredSettings; started: NodeJS.ProcessEnv; validate: (candidate: NodeJS.ProcessEnv) => void; phases: PhaseDef[]; agents: Agent[]; onChange: () => void }): Routes {
   const { config, started, validate, onChange } = o;
-  const all = [...o.settings.list, ...o.phases.map((p) => ({ name: `TIER_${p.toUpperCase()}`, meaning: `Default tier:effort of the ${p} phase, e.g. strong:high` }))];
+  /** The agents a phase can't run on, by name, and why: the page doesn't offer them. */
+  const cannot = (p: PhaseDef) => Object.fromEntries(o.agents.flatMap((a) => { const why = refusal(a, p); return why ? [[a.name, `Not on ${a.label}: ${why}`]] : []; }));
+  const all = [
+    ...o.settings.list,
+    ...o.phases.map((p) => ({ name: `TIER_${p.name.toUpperCase()}`, meaning: `Default tier:effort of the ${p.name} phase, e.g. strong:high` })),
+    ...o.phases.map((p) => ({ name: agentSetting(p.name), cannot: cannot(p), meaning: `The agent that runs the ${p.name} phase: ${o.agents.map((a) => a.name).join(" or ")} (default ${o.agents[0].name})` })),
+  ];
   const list = () => ({
     file: config.file,
+    agents: o.agents.map((a) => ({ name: a.name, label: a.label })),
     settings: all.map((s) => {
       const r = config.resolve(s.name);
       return { ...s, ...r, restart: o.settings.restartOnly.has(s.name) && (r.effective ?? null) !== (started[s.name] ?? null) };

@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
-import type { QueryFn } from "../../src/core/runner.ts";
+import { type QueryFn } from "../../src/agents/claude/index.ts";
 import type { RunCheck } from "../../src/features/checks/sandbox.ts";
 import type { Gh } from "../../src/core/git.ts";
 import { evalMain, parseCli } from "../../evals/cli.ts";

@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { toAction } from "../../../src/agents/claude/index.ts";
 import assert from "node:assert/strict";
 import { writesAudit } from "../../../src/features/artifacts/index.ts";
 import { renderVerification } from "../../../src/features/checks/index.ts";
@@ -126,8 +127,8 @@ test("AC10: tasks.md at the end has statuses, commits, checks and notes; an audi
   for (const n of [1, 2, 3]) assert.ok(subjects.some((m) => m.includes(`item ${n} of 3 done`)), `an audit commit after item ${n}`);
   // The agent can read tasks.md but not write it: the audit trail's rule asks the human.
   const dir = s.tasksMd() && git(s.worktree, "ls-files", "docs/agentic").split("\n").find((f) => f.endsWith("tasks.md"))!;
-  assert.ok(writesAudit("Write", { file_path: `${s.worktree}/${dir}` }, s.worktree));
-  assert.ok(writesAudit("Edit", { file_path: `${s.worktree}/${dir}` }, s.worktree));
+  assert.ok(writesAudit(toAction("Write", { file_path: `${s.worktree}/${dir}` }), s.worktree));
+  assert.ok(writesAudit(toAction("Edit", { file_path: `${s.worktree}/${dir}` }), s.worktree));
 });
 
 test("AC16: the cost is the sum of every run: a continuation and a fix round included", async () => {

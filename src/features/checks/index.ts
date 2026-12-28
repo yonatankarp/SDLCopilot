@@ -172,8 +172,8 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
       return { line: n > 1 ? `checks failed ${n} times${same ? " on the same error" : ""}` : "checks failed", action: "See what failed" };
     },
     afterBuild: (ctx) => verify(ctx),
-    // Bash in the sandbox the checks use, for phases that have it (the build and its fixes; plan and review don't).
-    session: ({ ticket, job, phase }) => box && phase.tools.includes("Bash") ? ((git, own) => ({
+    // Commands in the sandbox the checks use, for phases that have it (the build and its fixes; plan and review don't).
+    session: ({ ticket, job, phase }) => box && phase.abilities.includes("run") ? ((git, own) => ({
       ...(box.checkHome && own && { env: buildToolEnv(box.checkHome, box.env, own) }),
       sandbox: agentSandbox({
         ...box,
@@ -201,8 +201,8 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
       }),
     }))(commitPaths(ticket.worktree, ticket.branch), box.checkHome && madeHome(ticketHome(box.checkHome, ticket.worktree))) : undefined,
     // A fix can't make a check pass by weakening it: changing a test asks you.
-    decide: ({ tool, input, ticket, job }) =>
-      job.fix && changesTest(tool, input, ticket.worktree, testPatterns(), job.conflicts) ? { ask: "A fix run wants to change a test", how: "asked you (test change)" } : undefined,
+    decide: ({ action, ticket, job }) =>
+      job.fix && changesTest(action, ticket.worktree, testPatterns(), job.conflicts) ? { ask: "A fix run wants to change a test", how: "asked you (test change)" } : undefined,
     artifacts: (t, items) => ({ "verification.md": renderVerification(t, items, core.feature("testsfirst")?.record(items) ?? null) }),
   };
 };

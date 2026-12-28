@@ -4,7 +4,6 @@ import type { FeatureFactory } from "../../core/feature.ts";
 import { frictionOf, redact, type Signal } from "../../core/friction.ts";
 import { found, HttpError, readJson, reply, text } from "../../core/http.ts";
 import { removeWorktree } from "../../core/worktree.ts";
-import type { QueryFn } from "../../core/runner.ts";
 import type { Settings } from "../../core/settings.ts";
 import { status } from "../../core/statuses.ts";
 import type { Ticket } from "../../core/store.ts";
@@ -15,7 +14,6 @@ import { renderRecord } from "./record.ts";
 export interface RetroSettings {
   /** RETRO=off turns it off for every repo. */
   enabled: boolean;
-  query: QueryFn;
   /** Opens a proposal ticket resting in a status (tickets' openTicket). */
   open: (input: { repo: string; title: string; prompt: string; body: Record<string, unknown>; status: string; phase: string }) => Ticket | Promise<Ticket>;
   readInstructions: (repo: string, ref: string) => Instructions;
@@ -114,19 +112,12 @@ export const retro = (s: RetroSettings): FeatureFactory => (core) => {
   /** One model call; its cost goes to `chargeId`. Throws without a usable answer. */
   async function ask(prompt: string, chargeId: string): Promise<{ out: RetroOutput; cost: number }> {
     const d = core.models.defaults.retro;
-    const options = { model: core.models.tiers[d.tier], effort: d.effort, tools: [], maxTurns: 2, outputFormat: { type: "json_schema", schema: RETRO_SCHEMA }, ...core.callOptions() } as never;
-    let got: { out: unknown; cost: number } | undefined;
-    for await (const msg of s.query({ prompt, options })) {
-      if (msg.type !== "result") continue;
-      if (msg.subtype !== "success") throw new Error(`the model ended with ${msg.subtype}`);
-      got = { out: msg.structured_output, cost: msg.total_cost_usd ?? 0 };
-    }
-    if (!got) throw new Error("the model returned no result");
+    const got = await core.askModel({ prompt, model: core.models.tiers[d.tier], effort: d.effort, schema: RETRO_SCHEMA });
     const t = store.getTicket(chargeId);
-    if (t && got.cost > 0) store.updateTicket(chargeId, { costUsd: t.costUsd + got.cost });
-    const out = got.out as Partial<RetroOutput> | undefined;
+    if (t && got.costUsd > 0) store.updateTicket(chargeId, { costUsd: t.costUsd + got.costUsd });
+    const out = got.output as Partial<RetroOutput> | undefined;
     if (!out || !Array.isArray(out.changes)) throw new Error("the model returned no proposal");
-    return { out: { summary: typeof out.summary === "string" ? out.summary : "", changes: out.changes }, cost: got.cost };
+    return { out: { summary: typeof out.summary === "string" ? out.summary : "", changes: out.changes }, cost: got.costUsd };
   }
 
   async function retroFor(source: Ticket): Promise<void> {
@@ -186,7 +177,7 @@ export const retro = (s: RetroSettings): FeatureFactory => (core) => {
     name: "retro",
     migrations: [`CREATE TABLE retro_proposal (ticket_id TEXT PRIMARY KEY, source_id TEXT NOT NULL, repo TEXT NOT NULL, changes TEXT NOT NULL)`],
     // Only for the model picker and TIER_RETRO: the call is made here, never queued as a run.
-    phases: [{ name: "retro", order: 60, tools: [], maxTurns: 5, model: { tier: "balanced", effort: "medium" }, schema: RETRO_SCHEMA as unknown as Record<string, unknown> }],
+    phases: [{ name: "retro", order: 60, abilities: [], maxTurns: 5, model: { tier: "balanced", effort: "medium" }, schema: RETRO_SCHEMA as unknown as Record<string, unknown> }],
     statuses: {
       proposal_review: status("Needs you", "Approve proposal", "attention", { cancellable: true, resting: true }),
       proposing: status("Running", "Revising proposal", "active", { afterRestart: "proposal_review" }),

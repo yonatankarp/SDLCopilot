@@ -8,13 +8,13 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { assertNotInWorktree, defaultDataDir, startServer } from "../../src/app.ts";
-import type { QueryFn } from "../../src/core/runner.ts";
+import { claude, type QueryFn } from "../../src/agents/claude/index.ts";
 
 // Starts the server on a free port with fakes; the helpers below share it.
 async function boot(env: Record<string, string>, flags?: string[], opts: { dataDir?: string } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sdlcopilot-app-"));
   const e = { DATA_DIR: opts.dataDir ?? path.join(dir, "data"), REPO_ROOTS: dir, PORT: "0", PR_POLL_MIN: "60", ...env };
-  const deps = { env: e as NodeJS.ProcessEnv, flags, query: (() => (async function* () {})()) as unknown as QueryFn, gh: async () => "", runCheck: async () => ({ exitCode: 0, output: "", timedOut: false, durationMs: 0 }) };
+  const deps = { env: e as NodeJS.ProcessEnv, flags, agent: claude((() => (async function* () {})()) as unknown as QueryFn), gh: async () => "", runCheck: async () => ({ exitCode: 0, output: "", timedOut: false, durationMs: 0 }) };
   return { dir, e, deps, file: path.join(e.DATA_DIR, "settings.json") };
 }
 const quietly = async <T,>(f: () => Promise<T>): Promise<T> => {
@@ -86,7 +86,7 @@ test("a second start on a busy port says the lab is already running, before it o
   await once(busy, "listening");
   const env = { DATA_DIR: path.join(dir, "data"), REPO_ROOTS: dir, PORT: String((busy.address() as net.AddressInfo).port) };
   try {
-    await assert.rejects(startServer({ env, query: (() => {}) as unknown as QueryFn, gh: async () => "" }), /already running on http:\/\/localhost:\d+/);
+    await assert.rejects(startServer({ env, agent: claude((() => {}) as unknown as QueryFn), gh: async () => "" }), /already running on http:\/\/localhost:\d+/);
     assert.equal(fs.existsSync(path.join(env.DATA_DIR, "lab.db")), false, "the running lab's tickets are left alone");
   } finally {
     busy.close();
@@ -120,6 +120,20 @@ test("settings saved in the app override the environment's, DATA_DIR excepted, a
       assert.deepEqual(await one("MAX_PARALLEL"), { ...(await one("MAX_PARALLEL")), env: "2", saved: "5", effective: "5", source: "saved", restart: false });
       assert.equal(await one("DATA_DIR"), undefined);
       assert.ok(await one("TIER_BUILD"), "each phase's TIER_ setting is offered");
+      // The agent of a phase: one that can't be held to the phase is refused on save, naming what it can't do.
+      assert.deepEqual((await a.get("/api/settings")).agents, [{ name: "claude", label: "Claude" }, { name: "codex", label: "Codex" }]);
+      assert.deepEqual([Object.keys((await one("AGENT_BUILD") as any).cannot), Object.keys((await one("AGENT_REVIEW") as any).cannot)], [["codex"], []], "the page offers only agents that can do the phase");
+      const refused = await a.post("AGENT_BUILD", "codex");
+      assert.equal(refused.status, 400);
+      assert.match(JSON.stringify(await refused.json()), /AGENT_BUILD: Codex can't run the build phase: it can't ask the lab before each change and command/);
+      assert.equal((await one("AGENT_BUILD")).saved, null);
+      assert.equal((await a.post("AGENT_REVIEW", "gemini")).status, 400);
+      assert.equal((await a.post("CODEX_MODEL", "gpt-1")).status, 400, "no known price");
+      for (const n of ["AGENT_REVIEW", "AGENT_SECURITY"]) {
+        assert.equal((await a.post(n, "codex")).status, 200, n);
+        assert.equal((await one(n)).effective, "codex");
+        assert.equal((await a.post(n, null)).status, 200);
+      }
       // The steps track's labels come from the phases: one that isn't its name capitalised says so.
       assert.deepEqual((await a.get("/api/statuses")).steps, { plancheck: "Plan check" });
 

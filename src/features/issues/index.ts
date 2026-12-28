@@ -2,7 +2,6 @@ import { PRODUCT_NAME } from "../../core/product.ts";
 import type { FeatureFactory } from "../../core/feature.ts";
 import { type Gh, githubOrigin } from "../../core/git.ts";
 import { HttpError, readJson, type Route } from "../../core/http.ts";
-import type { QueryFn } from "../../core/runner.ts";
 import { status, type StatusInfo } from "../../core/statuses.ts";
 import type { Ticket } from "../../core/store.ts";
 import { READY_LABEL, autoInFlight } from "./auto.ts";
@@ -30,8 +29,6 @@ export interface IssueSettings {
   gh: Gh;
   /** Is this a repo the lab offers (the tickets feature's rule)? Issues are only read for those. */
   allowed: (repo: string) => boolean;
-  /** For the backlog's suggested dependencies; without it there are none. */
-  query?: QueryFn;
   /** Start issues labelled "agent: ready" on a timer; absent or not enabled: the lab never reads issues on its own. */
   autoStart?: {
     enabled: boolean;
@@ -61,7 +58,7 @@ export type Blockers = { open: BlockerRef[]; unreadable: Unreadable[]; error: st
  * gh (the agent gets text, not tracker tools), comments when the ticket starts and when its PR opens, and the PR
  * says "Closes" so GitHub closes the issue on merge.
  */
-export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): FeatureFactory => (core) => {
+export const issues = ({ gh, allowed, autoStart }: IssueSettings): FeatureFactory => (core) => {
   const { store } = core;
   const linkOf = (ticketId: string): Link | undefined => {
     const r = store.db.prepare("SELECT repo, number, url FROM ticket_issues WHERE ticket_id = ?").get(ticketId) as Link | undefined;
@@ -121,7 +118,6 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
   };
   let running: Promise<{ links: Suggestion[]; costUsd: number }> | null = null;
   async function suggest(repos: unknown): Promise<{ links: Suggestion[]; costUsd: number }> {
-    if (!query) throw new HttpError(501, "Suggestions need the agent, which this server doesn't have");
     const lists = await Promise.all(githubRepos(repos).map(({ name, cwd }) => listIssues(gh, name, cwd).then((l) => l.map((i): SuggestIssue => ({ ...i, key: `${name}#${i.number}`.toLowerCase() })))));
     const backlog = lists.flat();
     const fp = fingerprint(backlog);
@@ -131,18 +127,11 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
     if (backlog.length < 2 || seen) return { links: pending(), costUsd: 0 }; // nothing changed since: no new call
     for (const a of accepted()) backlog.find((i) => i.key === a.issue_key)?.blockedBy.push(a.blocker_key);
     // shortcut: the balanced tier with no phase of its own (a phase would add a picker to every ticket); add one if it needs its own setting.
-    const options = { model: core.models.tiers.balanced, effort: "medium", tools: [], maxTurns: 2, outputFormat: { type: "json_schema", schema: SUGGEST_SCHEMA }, ...core.callOptions() } as never;
-    let got: { out: any; cost: number } | undefined;
-    for await (const msg of query({ prompt: suggestPrompt(backlog), options })) {
-      if (msg.type !== "result") continue;
-      if (msg.subtype !== "success") throw new Error(`the model ended with ${msg.subtype}`);
-      got = { out: msg.structured_output, cost: msg.total_cost_usd ?? 0 };
-    }
-    if (!got) throw new Error("the model returned no result");
+    const got = await core.askModel({ prompt: suggestPrompt(backlog), model: core.models.tiers.balanced, effort: "medium", schema: SUGGEST_SCHEMA });
     // Its cost counts in today's spend, under an id no ticket has.
-    if (got.cost > 0) store.db.prepare("INSERT INTO cost_log VALUES (?, ?, ?)").run("issues:suggest", got.cost, Date.now());
+    if (got.costUsd > 0) store.db.prepare("INSERT INTO cost_log VALUES (?, ?, ?)").run("issues:suggest", got.costUsd, Date.now());
     const decided = new Set((store.db.prepare("SELECT issue_key, blocker_key FROM issue_links WHERE state != 'pending'").all() as { issue_key: string; blocker_key: string }[]).map((r) => `${r.issue_key} ${r.blocker_key}`));
-    const links = validLinks(got.out?.links, backlog, decided);
+    const links = validLinks((got.output as { links?: unknown } | undefined)?.links, backlog, decided);
     store.db.exec("BEGIN");
     try {
       // The last run's for these issues, made from an older backlog; another tab's repo keeps its own.
@@ -154,7 +143,7 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
       store.db.exec("ROLLBACK");
       throw e;
     }
-    return { links: pending(), costUsd: got.cost }; // every tab's: the page keeps one list
+    return { links: pending(), costUsd: got.costUsd }; // every tab's: the page keeps one list
   }
 
   // Auto-start: every poll looks at the offered GitHub repos for open, unblocked "agent: ready" issues by trusted authors,
@@ -334,7 +323,7 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
         return { github: name, issues: list };
       },
     },
-    { method: "GET", path: "/api/issues/suggestions", handle: () => ({ links: pending(), available: !!query }) },
+    { method: "GET", path: "/api/issues/suggestions", handle: () => ({ links: pending(), available: true }) },
     {
       method: "POST",
       path: "/api/issues/suggestions",
@@ -431,11 +420,11 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
       closeFinished,
       blockersOf,
       issueOf: (ticketId: string) => linkOf(ticketId),
-      /** A part split off the ticket (the gates feature's split): a new issue that links back; null when the ticket has no issue. */
-      splitOff: async (t: Ticket, part: { title: string; body: string }): Promise<{ ref: string; url: string } | null> => {
+      /** A part split off the ticket (the gates feature's split): a new issue that links back, and waits for the ticket's issue when it needs the kept part (see bodyBlockers); null when the ticket has no issue. */
+      splitOff: async (t: Ticket, part: { title: string; body: string; needsKept?: boolean }): Promise<{ ref: string; url: string } | null> => {
         const l = linkOf(t.id);
         if (!l) return null;
-        const body = `${part.body}\n\n---\nSplit from ${l.repo}#${l.number} (${l.url}) by ${PRODUCT_NAME}: that issue was too big for one ticket.`;
+        const body = `${part.body}\n\n---\nSplit from ${l.repo}#${l.number} (${l.url}) by ${PRODUCT_NAME}: that issue was too big for one ticket.${part.needsKept ? `\nDepends on #${l.number}` : ""}`;
         const url = (await gh(["issue", "create", "-R", l.repo, "--title", part.title, "--body", body], t.repo)).trim().split("\n").at(-1)!;
         return { ref: `${l.repo}#${url.split("/").at(-1)}`, url };
       },
@@ -457,7 +446,7 @@ export interface IssuesApi {
   blockersOf: (t: Ticket) => Promise<Blockers | null>;
   /** The issue the ticket is linked to, if any. */
   issueOf: (ticketId: string) => { repo: string; number: number; url: string } | undefined;
-  splitOff: (t: Ticket, part: { title: string; body: string }) => Promise<{ ref: string; url: string } | null>;
+  splitOff: (t: Ticket, part: { title: string; body: string; needsKept?: boolean }) => Promise<{ ref: string; url: string } | null>;
   splitDone: (t: Ticket, kept: string, made: { title: string; ref: string }[]) => Promise<void>;
 }
 

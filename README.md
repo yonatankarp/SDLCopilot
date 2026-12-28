@@ -48,7 +48,7 @@ The first start prints a `http://localhost:3457/#token=…` link, once. Open it;
 
 1. Click **New ticket** and pick a repository. A repo new to the lab offers **Create the setup ticket** first: it finds the check command and writes down what the checks need. Run it once per repo. If the checks download packages, add the registry to `VERIFY_ALLOWED_DOMAINS` (for npm, `registry.npmjs.org`); without it the checks have no network.
 
-   Then, for the real ticket, pick the repository, choose an intent form (or Blank), and describe the change. Pick the model per phase if you like.
+   Then, for the real ticket, pick the repository, choose an intent form (or Blank), and describe the change. Pick the [model per phase](docs/guide/models.md) if you like.
 
    ![The new-ticket dialog: repository, intent form and models per phase](docs/images/new-ticket.png)
 

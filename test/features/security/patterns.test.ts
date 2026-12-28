@@ -61,3 +61,7 @@ test("ordinary path code, imports, links and token counts don't trigger; travers
     "+  const apiKey = process.env.ANTHROPIC_API_KEY;",
   ]) assert.ok(hits(line), line);
 });
+
+test("what gives an agent more to do matches in the lab's own words too: a tool that never asks, a phase's abilities", () => {
+  for (const line of ["+  return { labTools: { x: [deploy] } };", '+  abilities: ["read", "run"],']) assert.equal(securityMatches(hunk("src/features/x/index.ts", line), SECURITY_PATTERNS).length, 1, line);
+});

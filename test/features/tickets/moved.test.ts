@@ -8,7 +8,7 @@ import { once } from "node:events";
 import os from "node:os";
 import path from "node:path";
 import { startServer } from "../../../src/app.ts";
-import type { QueryFn } from "../../../src/core/runner.ts";
+import { claude, type QueryFn } from "../../../src/agents/claude/index.ts";
 import { openStore } from "../../../src/core/store.ts";
 import { createWorktree } from "../../../src/core/worktree.ts";
 import { until } from "../../lab.ts";
@@ -121,7 +121,7 @@ async function serve(env: Record<string, string>, query: QueryFn = (() => (async
   await new Promise((done) => free.close(done));
   const log = console.log;
   console.log = () => {};
-  const { server, token } = await startServer({ env, query, gh: async () => "", runCheck: async () => ({ exitCode: 0, output: "", timedOut: false, durationMs: 0 }) }).finally(() => (console.log = log));
+  const { server, token } = await startServer({ env, agent: claude(query), gh: async () => "", runCheck: async () => ({ exitCode: 0, output: "", timedOut: false, durationMs: 0 }) }).finally(() => (console.log = log));
   const call = (method: string, url: string, body?: unknown) =>
     fetch(`http://127.0.0.1:${env.PORT}${url}`, { method, headers: { "X-SDLCopilot-Token": token!, "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   return { server, call, token: token! };
