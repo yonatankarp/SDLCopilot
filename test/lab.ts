@@ -5,7 +5,9 @@ import os from "node:os";
 import path from "node:path";
 import type { FeatureFactory } from "../src/core/feature.ts";
 import { ticketModels, type PhaseModels } from "../src/core/models.ts";
-import { createLab, type LabDeps, type QueryFn } from "../src/core/runner.ts";
+import { createLab, type LabDeps } from "../src/core/runner.ts";
+import type { Agent } from "../src/core/agent.ts";
+import { claude, type QueryFn } from "../src/agents/claude/index.ts";
 import { openStore, type Item, type Phase, type Status, type Store, type Ticket } from "../src/core/store.ts";
 import { createWorktree } from "../src/core/worktree.ts";
 import { artifacts } from "../src/features/artifacts/index.ts";
@@ -27,7 +29,10 @@ export interface TestLab {
   /** Overrides for the lab's deps, getters kept (a setting that changes while it runs). */
   over?: Partial<LabDeps>;
   events?: EventEmitter;
+  /** A fake of Claude's SDK, behind the lab's own adapter. */
   query?: QueryFn;
+  /** Another agent in Claude's place. */
+  agent?: Agent;
   runCheck?: RunCheck;
   maxFixRounds?: number;
   /** The reviewer; none: a passing build is done (as without the feature). */
@@ -45,6 +50,8 @@ export interface TestLab {
   start?: (body: Record<string, unknown>) => Promise<Ticket>;
   /** The checks feature's agent sandbox. */
   agentSandbox?: { allowedDomains: string[]; env: NodeJS.ProcessEnv; home: string; checkHome?: string };
+  /** Gates: brings a ticket's branch up to date with its base after a wait. */
+  updateBranch?: (t: Ticket) => Promise<string>;
   mergeBase?: CheckSettings["mergeBase"];
   /** Installs the tests-first feature (off by default, so a test not about it keeps its flow). It runs the checks' runner. */
   testsFirst?: boolean;
@@ -57,14 +64,14 @@ export function makeLab(t: TestLab) {
   const deps: LabDeps = {
     store: t.store,
     events: t.events ?? new EventEmitter(),
-    query: t.query ?? noQuery,
+    agent: t.agent ?? claude(t.query ?? noQuery),
     maxTurns: 5,
     maxBudgetUsd: 0.1,
     maxBuildBudgetUsd: t.maxBuildBudgetUsd,
     maxTicketUsd: t.maxTicketUsd,
     maxParallel: t.maxParallel,
     features: [
-      gates({ start: t.start }),
+      gates({ start: t.start, updateBranch: t.updateBranch }),
       checks({ runCheck, maxFixRounds: t.maxFixRounds ?? 3, lastRoundModel: "plan", agentSandbox: t.agentSandbox, mergeBase: t.mergeBase }),
       ...(t.testsFirst ? [testsFirst({ runCheck })] : []),
       tasks(),
@@ -226,7 +233,7 @@ export const SPLIT = {
   parts: [
     { title: "Bot --avoid-endings flag", body: "The flag.\n\nAC1: the bot avoids endings." },
     { title: "Narration tool", body: "The tool.\n\nAC1: it narrates." },
-    { title: "Store packing", body: "Packing.\n\nAC1: it packs." },
+    { title: "Store packing", body: "Packing.\n\nAC1: it packs.", needsKept: true },
   ],
 };
 

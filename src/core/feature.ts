@@ -1,6 +1,7 @@
-import type { Options, PermissionResult, SdkPluginConfig, SDKMessage, SDKResultSuccess } from "@anthropic-ai/claude-agent-sdk";
+import type { Ability, Action, AgentEvent, AgentResult, LabTool } from "./agent.ts";
 import type { Route } from "./http.ts";
 import type { ModelChoice, ModelSettings } from "./models.ts";
+import type { AgentSandbox } from "./sandbox.ts";
 import type { StatusInfo, Summary } from "./statuses.ts";
 import type { Item, Store, Ticket } from "./store.ts";
 
@@ -115,22 +116,16 @@ export interface SessionAdds {
   instructions?: string;
   /** The instruction files that `instructions` came from, with their sizes (Debug). */
   files?: { path: string; chars: number }[];
-  /** Local plugins to load: the only way skills reach a session, since no settings are loaded. */
-  plugins?: SdkPluginConfig[];
-  /** The skills the session may use, as `plugin:name`. Unlisted ones (the CLI's own) stay hidden. */
-  skills?: string[];
-  /** The sandbox Bash runs in (the SDK's): commands it allows run without asking. The first feature's wins. */
-  sandbox?: Options["sandbox"];
-  /** Tools taken out of the phase's own for this session (gates: AskUserQuestion when the planner decides). */
-  withoutTools?: string[];
-  /** Variables added to the agent's environment (its Bash), on top of the lab's own. */
+  /** Skills the session may use, as `folder:name`, and the folders they are in. Unlisted ones (the agent's own) stay hidden. */
+  skills?: { names: string[]; folders: string[] };
+  /** The sandbox its commands run in: what it allows runs without asking. The first feature's wins. */
+  sandbox?: AgentSandbox;
+  /** Taken out of the phase's own for this session (gates: questions, when the planner decides). */
+  without?: Ability[];
+  /** Variables added to the agent's environment (its commands), on top of the lab's own. */
   env?: Record<string, string>;
-  /** Tools added to the phase's own (Skill). */
-  tools?: string[];
-  /** MCP servers for this session, by name (the session otherwise has none). */
-  mcpServers?: NonNullable<Options["mcpServers"]>;
-  /** Tools that run without asking (an added MCP server's tools); the core's rule still covers everything else. */
-  allowedTools?: string[];
+  /** The lab's own tools for this session, by server name. They run without asking; the core's rule still covers everything else. */
+  labTools?: Record<string, LabTool[]>;
 }
 
 /** What a new ticket's creation tells the features: its base branch, and the request as sent (a feature's own fields). */
@@ -144,7 +139,8 @@ export interface Hooks {
   /** A new ticket, before its first run. baseBranch: the branch its worktree started from (null: a detached HEAD). */
   created?: (ticket: Ticket, ctx: Created) => void;
   runStart?: (run: Run) => void;
-  message?: (run: Run, msg: SDKMessage) => void;
+  /** What the run's agent does, before its item is stored. */
+  event?: (run: Run, ev: AgentEvent) => void;
   /** Before an item of the run is stored: a handler may add to its meta. */
   item?: (run: Run, item: NewItem) => void;
   /** How a tool call was allowed or denied (Debug). */
@@ -209,8 +205,8 @@ export interface Core {
    * its own and the later steps' are kept.
    */
   withCounters: (job: Pick<Job, "counters">, mine: Counts) => Job["counters"];
-  /** For a model call outside a ticket's run (no tools): a run's guards, the env without secrets, no MCP servers, the per-run budget. */
-  callOptions: () => Pick<Options, "env" | "settingSources" | "strictMcpConfig" | "mcpServers" | "maxBudgetUsd">;
+  /** One answer in `schema` from the model, outside a ticket's run: no tools, a run's guards and per-run budget. Throws without one. */
+  askModel: (request: { prompt: string; model: string; effort: string; schema: Record<string, unknown> }) => Promise<{ output: unknown; costUsd: number }>;
 }
 
 export type NewItem = { kind: string; text: string; meta: Record<string, unknown> };
@@ -251,7 +247,8 @@ export interface PhaseDef {
   label?: string;
   /** Where it comes in a ticket's flow (spec 10, plan 20, build 30, review 40): the order of the model pickers. */
   order: number;
-  tools: string[];
+  /** What its agent may do. */
+  abilities: Ability[];
   /** Its default tier and effort (TIER_<NAME> overrides them). */
   model: { tier: string; effort: string };
   /** For tickets from before the phase existed: use this phase's model. */
@@ -266,7 +263,7 @@ export interface PhaseDef {
   running?: string;
   failed?: string;
   /** A success ends in this instead of "Completed." and done (gates, review). */
-  onSuccess?: (run: Run, msg: SDKResultSuccess) => void | Promise<void>;
+  onSuccess?: (run: Run, result: AgentResult) => void | Promise<void>;
 }
 
 /** One agent run, as hooks and phases see it. */
@@ -277,8 +274,8 @@ export interface Run {
   /** A new session, not a resumed one. */
   fresh: boolean;
   model: { tier: string; effort: string; model: string };
-  /** What the session had cost before this run (total_cost_usd counts the whole session). */
-  sessionCostBefore: number;
+  /** What the run's session has cost: before this run, and with it once it has its result. */
+  sessionCostUsd: number;
   signal: AbortSignal;
   /** Stops the run at once. The cost so far still counts, the run ends at Decision needed with `why.text` as its card, and nothing that follows a success runs. Accepted once per run, and ignored after a cancel. */
   stop: (why: RunStop) => void;
@@ -302,8 +299,7 @@ export interface StepContext {
 }
 
 export interface ToolCall {
-  tool: string;
-  input: Record<string, unknown>;
+  action: Action;
   ticket: Ticket;
   job: Job;
 }
@@ -313,5 +309,3 @@ export interface ToolCall {
  * allowing before the core's rule would skip it (.git, paths outside the worktree).
  */
 export type Decision = { ask: string; how: string } | { deny: string; how: string };
-
-export type { PermissionResult };

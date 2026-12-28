@@ -3,16 +3,17 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { Readable } from "node:stream";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
+import { claudeTools, toAction } from "../../../src/agents/claude/index.ts";
 import { buildPrompt, itemPrompt, planCheckPrompt, planPrompt, specPrompt, type Handoff } from "../../../src/features/gates/prompts.ts";
 import fs from "node:fs";
-import { EXPLAIN_NOTE, PLAN_TOOLS, PLANNER_NOTE, renderDoc } from "../../../src/features/gates/index.ts";
+import { EXPLAIN_NOTE, PLAN_ABILITIES, PLANNER_NOTE, renderDoc } from "../../../src/features/gates/index.ts";
 import { openStore, type Ticket } from "../../../src/core/store.ts";
 import { createTicket, isReview, makeLab, MODELS, PASS, setup, msg, result, PLAN, planCheck, planResult, SPEC, specResult, SPLIT, until, verdict } from "../../lab.ts";
 import { KEEP_AS_ONE } from "../../../src/features/gates/prompts.ts";
 import { approvalRoutes } from "../../../src/features/gates/routes.ts";
 import { HttpError } from "../../../src/core/http.ts";
 import { reviewPrompt } from "../../../src/features/review/prompts.ts";
-import { REVIEW_TOOLS } from "../../../src/features/review/index.ts";
+import { REVIEW_ABILITIES } from "../../../src/features/review/index.ts";
 import { decide } from "../../../src/core/permissions.ts";
 
 /** A schema's property names, in any order. */
@@ -188,7 +189,7 @@ test("spec first: spec → changes → approved spec → plan (same session) →
   runner.enqueue("t-1", "spec it");
   await review;
   assert.ok(!String(calls[0].systemPrompt ?? "").includes(EXPLAIN_NOTE), "the spec can't edit or run anything: nothing of it waits for approval");
-  assert.deepEqual(calls[0].tools, PLAN_TOOLS, "the spec run is read-only");
+  assert.deepEqual(calls[0].tools, claudeTools(PLAN_ABILITIES), "the spec run is read-only");
   assert.deepEqual(keys((calls[0].outputFormat as any).schema.properties), ["spec", "split"]);
   assert.equal(runner.reviewPlan("t-1", true, ""), false, "no plan to approve yet");
 
@@ -318,6 +319,7 @@ test("Split with no GitHub issue: the other parts start as lab tickets, the tick
   assert.deepEqual(started.map((b) => [b.repo, b.title, b.autoApprove]), [["/tmp/repo", "Bot --avoid-endings flag", false], ["/tmp/repo", "Store packing", false]]);
   assert.deepEqual(started.map((b) => b.plannerDecides), [true, true]);
   assert.match(String(started[0].prompt), /^The flag\.\n\nAC1: the bot avoids endings\.\n\n\(Split from ticket t-1: t\.\)$/);
+  assert.match(String(started[1].prompt), /\(Split from ticket t-1: t\. It builds on that ticket's work, "Narration tool", which has to be merged first\.\)$/);
   const t = store.getTicket("t-1")!;
   assert.equal(t.title, "Narration tool");
   assert.match(t.prompt, /^The tool\.[\s\S]*- Bot --avoid-endings flag: ticket t-new-1\n- Store packing: ticket t-new-2[\s\S]*original request, for context only:\n\np$/);
@@ -680,9 +682,9 @@ test("proof: EXPLAIN_NOTE goes only to phases that can edit or run commands, and
   runner.enqueue("t-1", "build");
   await done;
   // Worktree edits never ask (core/permissions.ts decide): the note's "A person approves your file edits" is false for them.
-  assert.equal(decide("Edit", { file_path: `${process.cwd()}/src/app.ts` }, process.cwd()), "allow");
+  assert.equal(decide(toAction("Edit", { file_path: `${process.cwd()}/src/app.ts` }), process.cwd()), "allow");
   assert.doesNotMatch(EXPLAIN_NOTE, /approves your file edits/, "the note says a person approves every file edit");
-  assert.deepEqual(calls[1].tools, REVIEW_TOOLS, "the review is read-only");
+  assert.deepEqual(calls[1].tools, claudeTools(REVIEW_ABILITIES), "the review is read-only");
   assert.ok(!String(calls[1].systemPrompt ?? "").includes(EXPLAIN_NOTE), "a read-only review is told to explain each Edit, Write or Bash it can't make");
 });
 

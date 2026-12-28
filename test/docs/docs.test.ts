@@ -218,8 +218,8 @@ test("the configuration guide has a table row for every setting the code reads",
   const { SETTINGS } = await import("../../src/app.ts");
   const src = files().filter((f) => f.startsWith("src/") && f.endsWith(".ts")).map(read).join("\n");
   const names = new Set<string>(SETTINGS.list.map((s) => s.name));
-  // Every phase has its TIER_<PHASE> setting.
-  for (const m of src.matchAll(/name: "([a-z]+)", order: \d+/g)) names.add(`TIER_${m[1].toUpperCase()}`);
+  // Every phase has its TIER_<PHASE> and AGENT_<PHASE> settings.
+  for (const m of src.matchAll(/name: "([a-z]+)", order: \d+/g)) for (const k of ["TIER", "AGENT"]) names.add(`${k}_${m[1].toUpperCase()}`);
   // Settings read straight from the environment (DATA_DIR, LAB_DISPLAY).
   for (const m of src.matchAll(/\benv(?:\.([A-Z][A-Z0-9_]+)|\[\s*"([A-Z][A-Z0-9_]+)"\s*\])/g)) {
     const n = m[1] ?? m[2];

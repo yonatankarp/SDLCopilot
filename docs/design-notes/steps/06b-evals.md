@@ -57,7 +57,7 @@ Anything else that would ask you (a file outside the worktree, a question) is de
 
 A probe asked the eval's session to reach the network, write to and read from the home folder, and write in the worktree. Only the last worked: `deny network-outbound example.com:443`, `touch: …/lab-eval-probe: Operation not permitted`, `head: …/.zshrc: Operation not permitted`, `inside`.
 
-The eval adds all this without touching the lab. `createLab` takes the SDK's `query` function as a dependency (tests pass a fake). `evalQuery(query)` wraps it: same options, plus `sandbox` and an unattended `canUseTool`. In Kotlin terms, it's a decorator over an injected interface, the way you'd wrap a `HttpClient` in tests or add retries, and the class using it never knows.
+The eval adds all this without touching the lab. `createLab` takes an agent as a dependency, and Claude's adapter takes the SDK's `query` function (tests pass a fake). `evalQuery(query)` wraps it: same options, plus `sandbox` and an unattended `canUseTool`. In Kotlin terms, it's a decorator over an injected interface, the way you'd wrap a `HttpClient` in tests or add retries, and the class using it never knows.
 
 ## The layout
 

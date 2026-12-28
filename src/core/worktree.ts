@@ -163,3 +163,15 @@ export async function mergeBaseInto(repo: string, worktree: string, baseRef: str
     return "conflict";
   }
 }
+
+/**
+ * Brings the worktree's branch up to date with the base as GitHub has it now: the fetch must work (unlike mergeBaseInto's
+ * offline fallback). Returns the base's name ("origin/main"); throws when the fetch fails or the merge conflicts (undone).
+ */
+export async function updateFromBase(repo: string, worktree: string, baseRef: string): Promise<string> {
+  const remote = baseRef.match(/^refs\/remotes\/origin\/(.+)$/)?.[1];
+  if (remote) await gitAsync(repo, ["fetch", "origin", remote]);
+  const shown = baseRef.replace(/^refs\/remotes\//, "");
+  if ((await mergeBaseInto(repo, worktree, baseRef)) === "conflict") throw new Error(`merging ${shown} conflicted`);
+  return shown;
+}

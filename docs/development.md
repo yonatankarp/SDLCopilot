@@ -5,8 +5,9 @@
 ```
 src/server.ts       starts the lab: the real agent, your gh login, settings from the environment and flags
 src/app.ts          the composition root: settings, every feature in the order they run, the routes
-src/core/           runs tickets and knows no feature: runner (queue, SDK session, cost, requests, cancel), the
-                    feature contract, the core's statuses, store, models, permissions, web routes
+src/core/           runs tickets and knows no feature: runner (queue, agent session, cost, requests, cancel), the
+                    agent contract (agent.ts), the feature contract, the core's statuses, store, models, permissions, web routes
+src/agents/         one adapter per agent: claude/ (Claude Code, through its SDK)
 src/features/       one folder per feature, each with its phases, statuses, routes, columns and hooks:
                     context (the repo's CLAUDE.md and skills), gates (spec, plan, plan check), tasks (item-by-item
                     builds), checks (sandbox), visual (before/after screenshots), review, security (the security
@@ -25,12 +26,16 @@ templates/intent/   the built-in intent forms (Feature, Bug)
 
 The core never names a feature: phases, statuses, permission rules, columns and hooks come from `src/features/*`. A feature names only the core and itself. `test/core/architecture.test.ts` enforces it.
 
+## The agent rule
+
+The core and the features speak the lab's own words (`src/core/agent.ts`): abilities (`read`, `change`, `run`, `question`), actions, events and results. Only an adapter in `src/agents/<name>/` knows a vendor's SDK, tool names and messages, and only `src/server.ts` and `src/app.ts` pick them. `test/core/architecture.test.ts` enforces it, and every adapter passes the same tests (`test/agents/contract.ts`). See [design note 13](design-notes/steps/13-agents.md).
+
 ## Adding a phase
 
-A phase is an agent run with its own tools, model and output, added by a feature. The security review is a small example: [`src/features/security/`](../src/features/security/).
+A phase is an agent run with its own abilities, model and output, added by a feature. The security review is a small example: [`src/features/security/`](../src/features/security/).
 
 1. **Write the feature.** Export a `FeatureFactory` from `src/features/<name>/index.ts`: it takes the feature's settings and returns `(core) => Feature`. It may import the core, never another feature; reach another one with `core.feature("<name>")`. Give your `api` a type and add it to the core's `FeatureApis` from your own file (`declare module "../../core/feature.ts" { interface FeatureApis { <name>: YourApi } }`), so callers get its types without importing it. List the features yours can't work without in `requires`: the lab won't start without them.
-2. **Declare the phase** in `phases`: a `name`, an `order` (where its model picker shows: spec 10, plan 20, build 30, review 40, security 45), its `tools`, a default `model`, and a `schema` if it ends in structured output. `ownSession: true` runs it in a session of its own, so fix runs still resume the build's. `onSuccess` reads the output and decides what comes next.
+2. **Declare the phase** in `phases`: a `name`, an `order` (where its model picker shows: spec 10, plan 20, build 30, review 40, security 45), its `abilities`, a default `model`, and a `schema` if it ends in structured output. `ownSession: true` runs it in a session of its own, so fix runs still resume the build's. `onSuccess` reads the output and decides what comes next.
 3. **Add its statuses** in `statuses` (security adds `security_reviewing` and `security_failed`), and the home screen's wording in `summary`. A feature sets only its own statuses and the core's (`core.setStatus` throws otherwise): to move a ticket into another feature's status, call that feature's api. What other features need to know about a status is a flag on it (`workDone`, `stopped`, `activity`), not its name.
 4. **Hook it into the flow.** `afterBuild` runs after a build, in the order features are listed in `src/app.ts`. Start the run with `core.enqueue(...)`, or pass on with `next()`. When the run passes, `core.continueAfter("<name>", ...)` runs the next feature's step. To send findings back to the build, enqueue a fix run with `resume: true, fix: true`, and count rounds in your own slice of the job's counters: read it with `core.counters(job)`, and pass `counters: core.withCounters(job, { round })` to the run you queue. That keeps the later steps' counts and starts the earlier steps' over. A review-like step (a reviewer whose blocking findings go to a fix run, round after round) gets all of this from `reviewStep` in [`src/core/review-step.ts`](../src/core/review-step.ts): give it the phase, the failed status, the fix prompt and a `judge`, then call its `queue` from `afterBuild` and use its `reviewed` as `onSuccess`, as review and security do.
 5. **Write what it leaves.** `artifacts` returns the files it adds to the audit trail (`security.md`). To add to a pull request's description, return a part from `prBody` (an opening, a section, or a footer sentence). To tell the reviewers something, return it from `reviewContext`. Ship and the reviews collect these from every feature, so they never name yours.

@@ -3,8 +3,15 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { decide, decideWithLookup, isInside, parseRunView, safeNetworkHint } from "../../src/core/permissions.ts";
+import { toAction } from "../../src/agents/claude/index.ts";
+import * as rules from "../../src/core/permissions.ts";
+import { isInside, parseRunView, safeNetworkHint } from "../../src/core/permissions.ts";
 import type { Gh } from "../../src/core/git.ts";
+
+type After<F> = F extends (a: never, ...rest: infer R) => unknown ? R : never;
+// The rules judge actions: Claude's calls, as its adapter names them.
+const decide = (tool: string, input: Record<string, unknown>, ...rest: After<typeof rules.decide>) => rules.decide(toAction(tool, input), ...rest);
+const decideWithLookup = (tool: string, input: Record<string, unknown>, ...rest: After<typeof rules.decideWithLookup>) => rules.decideWithLookup(toAction(tool, input), ...rest);
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "lab-perm-")));
 const wt = path.join(root, "wt");

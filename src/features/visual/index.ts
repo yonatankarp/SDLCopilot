@@ -1,6 +1,5 @@
 import fs from "node:fs";
 import path from "node:path";
-import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import type { FeatureFactory, Run, SessionAdds, StepContext } from "../../core/feature.ts";
 import { HttpError } from "../../core/http.ts";
@@ -45,7 +44,6 @@ export interface VisualMeta {
 }
 
 type Block = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
-const TOOL_CAPTURE = "mcp__visual__capture";
 const TOOL_SHOTS = "mcp__visual__screenshots";
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "view";
 const tailOf = (s: string, n = 1500) => s.trim().slice(-n);
@@ -208,14 +206,11 @@ export const visual = ({ runCapture, platform = process.platform, baseOf, change
 
   /** Build phase: capture the working tree now, look, iterate. Failures come back as text. */
   function buildTools(run: Run, config: VisualOutput): SessionAdds {
-    const server = createSdkMcpServer({
-      name: "visual",
-      tools: [
-        tool(
-          "capture",
-          "Capture the approved views of the working tree (the UI as it is now) and return the images. Optionally name the views to capture.",
-          { views: z.array(z.string()).optional() },
-          async ({ views }) => {
+    return { labTools: { visual: [{
+          name: "capture",
+          description: "Capture the approved views of the working tree (the UI as it is now) and return the images. Optionally name the views to capture.",
+          input: { views: z.array(z.string()).optional() },
+          run: async ({ views }: { views?: string[] }) => {
             if (platform === "win32") return { content: [{ type: "text" as const, text: "The visual check isn't supported on Windows." }] };
             const out: Block[] = [];
             const dir = path.join(dataDir, "visual", run.ticket.id, `build-${Date.now()}`);
@@ -233,18 +228,16 @@ export const visual = ({ runCapture, platform = process.platform, baseOf, change
             }
             return { content: out.length ? out : [{ type: "text" as const, text: "No view matched." }] };
           },
-        ),
-      ],
-    });
-    return { mcpServers: { visual: server }, allowedTools: [TOOL_CAPTURE] };
+    }] } };
   }
 
   /** Review phase: the images the checks' captures made, labelled. */
   function reviewTools(run: Run): SessionAdds {
-    const server = createSdkMcpServer({
-      name: "visual",
-      tools: [
-        tool("screenshots", "The before and after images of the approved views, captured after the checks passed, each labelled with its view, kind of UI and colour scheme.", {}, async () => {
+    return { labTools: { visual: [{
+        name: "screenshots",
+        description: "The before and after images of the approved views, captured after the checks passed, each labelled with its view, kind of UI and colour scheme.",
+        input: {},
+        run: async () => {
           const item = latest(run.ticket.id);
           if (!item) return { content: [{ type: "text" as const, text: "No screenshots were captured." }] };
           const m = item.meta as unknown as VisualMeta;
@@ -253,10 +246,8 @@ export const visual = ({ runCapture, platform = process.platform, baseOf, change
             ...(s.after ? imageBlocks([{ label: `${s.surface} · ${s.view} · ${s.scheme} · after`, file: s.after }]) : [{ type: "text" as const, text: `${s.surface} · ${s.view} · ${s.scheme} · after: ${s.status === "removed" ? "removed" : "not captured"}` }]),
           ]);
           return { content: blocks.length ? blocks : [{ type: "text" as const, text: "No screenshots were captured." }] };
-        }),
-      ],
-    });
-    return { mcpServers: { visual: server }, allowedTools: [TOOL_SHOTS] };
+        },
+    }] } };
   }
 
   const dataUrl = (file?: string) => {

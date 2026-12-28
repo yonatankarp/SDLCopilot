@@ -2,11 +2,10 @@ import { PRODUCT_NAME } from "../../core/product.ts";
 import type { FeatureFactory } from "../../core/feature.ts";
 import { type Gh, githubOrigin } from "../../core/git.ts";
 import { HttpError, readJson, type Route } from "../../core/http.ts";
-import type { QueryFn } from "../../core/runner.ts";
 import { status, type StatusInfo } from "../../core/statuses.ts";
 import type { Ticket } from "../../core/store.ts";
 import { READY_LABEL, autoInFlight } from "./auto.ts";
-import { type BacklogIssue, formSections, getIssue, issueNow, listIssues, renderIssue, TRUSTED } from "./github.ts";
+import { type BacklogIssue, bodyBlockers, formSections, getIssue, issueBlockers, issueNow, listIssues, renderIssue, TRUSTED } from "./github.ts";
 import { prefillFrom } from "./prefill.ts";
 import { fingerprint, type Link as Suggestion, SUGGEST_SCHEMA, type SuggestIssue, suggestPrompt, validLinks } from "./suggest.ts";
 
@@ -30,8 +29,6 @@ export interface IssueSettings {
   gh: Gh;
   /** Is this a repo the lab offers (the tickets feature's rule)? Issues are only read for those. */
   allowed: (repo: string) => boolean;
-  /** For the backlog's suggested dependencies; without it there are none. */
-  query?: QueryFn;
   /** Start issues labelled "agent: ready" on a timer; absent or not enabled: the lab never reads issues on its own. */
   autoStart?: {
     enabled: boolean;
@@ -50,12 +47,18 @@ interface Link {
   url: string;
 }
 
+/** An open blocker: label is `#67` in the ticket issue's own repo, `owner/name#67` in another. */
+export type BlockerRef = { key: string; label: string; url: string; title: string };
+export type Unreadable = { key: string; label: string; why: string };
+/** What blocks a ticket's issue now; error: the read failed as a whole. */
+export type Blockers = { open: BlockerRef[]; unreadable: Unreadable[]; error: string };
+
 /**
  * Step 07b: a ticket can start from a GitHub issue you pick in the new-ticket dialog. The server reads the issue with
  * gh (the agent gets text, not tracker tools), comments when the ticket starts and when its PR opens, and the PR
  * says "Closes" so GitHub closes the issue on merge.
  */
-export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): FeatureFactory => (core) => {
+export const issues = ({ gh, allowed, autoStart }: IssueSettings): FeatureFactory => (core) => {
   const { store } = core;
   const linkOf = (ticketId: string): Link | undefined => {
     const r = store.db.prepare("SELECT repo, number, url FROM ticket_issues WHERE ticket_id = ?").get(ticketId) as Link | undefined;
@@ -115,7 +118,6 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
   };
   let running: Promise<{ links: Suggestion[]; costUsd: number }> | null = null;
   async function suggest(repos: unknown): Promise<{ links: Suggestion[]; costUsd: number }> {
-    if (!query) throw new HttpError(501, "Suggestions need the agent, which this server doesn't have");
     const lists = await Promise.all(githubRepos(repos).map(({ name, cwd }) => listIssues(gh, name, cwd).then((l) => l.map((i): SuggestIssue => ({ ...i, key: `${name}#${i.number}`.toLowerCase() })))));
     const backlog = lists.flat();
     const fp = fingerprint(backlog);
@@ -125,18 +127,11 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
     if (backlog.length < 2 || seen) return { links: pending(), costUsd: 0 }; // nothing changed since: no new call
     for (const a of accepted()) backlog.find((i) => i.key === a.issue_key)?.blockedBy.push(a.blocker_key);
     // shortcut: the balanced tier with no phase of its own (a phase would add a picker to every ticket); add one if it needs its own setting.
-    const options = { model: core.models.tiers.balanced, effort: "medium", tools: [], maxTurns: 2, outputFormat: { type: "json_schema", schema: SUGGEST_SCHEMA }, ...core.callOptions() } as never;
-    let got: { out: any; cost: number } | undefined;
-    for await (const msg of query({ prompt: suggestPrompt(backlog), options })) {
-      if (msg.type !== "result") continue;
-      if (msg.subtype !== "success") throw new Error(`the model ended with ${msg.subtype}`);
-      got = { out: msg.structured_output, cost: msg.total_cost_usd ?? 0 };
-    }
-    if (!got) throw new Error("the model returned no result");
+    const got = await core.askModel({ prompt: suggestPrompt(backlog), model: core.models.tiers.balanced, effort: "medium", schema: SUGGEST_SCHEMA });
     // Its cost counts in today's spend, under an id no ticket has.
-    if (got.cost > 0) store.db.prepare("INSERT INTO cost_log VALUES (?, ?, ?)").run("issues:suggest", got.cost, Date.now());
+    if (got.costUsd > 0) store.db.prepare("INSERT INTO cost_log VALUES (?, ?, ?)").run("issues:suggest", got.costUsd, Date.now());
     const decided = new Set((store.db.prepare("SELECT issue_key, blocker_key FROM issue_links WHERE state != 'pending'").all() as { issue_key: string; blocker_key: string }[]).map((r) => `${r.issue_key} ${r.blocker_key}`));
-    const links = validLinks(got.out?.links, backlog, decided);
+    const links = validLinks((got.output as { links?: unknown } | undefined)?.links, backlog, decided);
     store.db.exec("BEGIN");
     try {
       // The last run's for these issues, made from an older backlog; another tab's repo keeps its own.
@@ -148,7 +143,7 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
       store.db.exec("ROLLBACK");
       throw e;
     }
-    return { links: pending(), costUsd: got.cost }; // every tab's: the page keeps one list
+    return { links: pending(), costUsd: got.costUsd }; // every tab's: the page keeps one list
   }
 
   // Auto-start: every poll looks at the offered GitHub repos for open, unblocked "agent: ready" issues by trusted authors,
@@ -174,6 +169,49 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
     return false;
   };
   const errText = (e: unknown) => String((e as any)?.stderr || (e as Error)?.message || e).trim();
+  // A lab ticket linked to the issue has had its PR merged: the blocker is done even if GitHub hasn't closed it yet.
+  const mergedInLab = (key: string): boolean => {
+    const [repo, n] = key.split("#");
+    return (store.db.prepare("SELECT ticket_id FROM ticket_issues WHERE lower(repo) = lower(?) AND number = ?").all(repo, Number(n)) as { ticket_id: string }[])
+      .some((r) => store.getTicket(r.ticket_id)?.status === "merged");
+  };
+  // The open blockers of the ticket's issue, read now from the three sources (GitHub links, body phrases, accepted lab
+  // suggestions). null: the ticket has no issue. The graph is never stored.
+  async function blockersOf(t: Ticket): Promise<Blockers | null> {
+    const l = linkOf(t.id);
+    if (!l) return null;
+    let read: Awaited<ReturnType<typeof issueBlockers>>;
+    try {
+      read = await issueBlockers(gh, l.repo, l.number, t.repo);
+    } catch (e) {
+      return { open: [], unreadable: [], error: errText(e) };
+    }
+    const ownKey = `${l.repo}#${l.number}`.toLowerCase();
+    const seen = new Set([ownKey]);
+    const labelOf = (key: string) => (key.toLowerCase().startsWith(`${l.repo.toLowerCase()}#`) ? `#${key.split("#")[1]}` : key);
+    const open: BlockerRef[] = [];
+    const unreadable: Unreadable[] = [];
+    for (const b of read.linked) {
+      const k = b.key.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      if (b.open && !mergedInLab(k)) open.push({ key: k, label: labelOf(b.key), url: b.url, title: b.title });
+    }
+    const others = [...bodyBlockers(l.repo, read.body), ...accepted().filter((a) => a.issue_key === ownKey).map((a) => a.blocker_key)];
+    for (const raw of others) {
+      const k = raw.toLowerCase();
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const [repo, n] = k.split("#");
+      try {
+        const v = JSON.parse(await gh(["issue", "view", n, "-R", repo, "--json", "state,title,url"], t.repo));
+        if (v.state !== "CLOSED" && !mergedInLab(k)) open.push({ key: k, label: labelOf(k), url: v.url ?? `https://github.com/${repo}/issues/${n}`, title: v.title ?? "" });
+      } catch (e) {
+        unreadable.push({ key: k, label: labelOf(k), why: errText(e) });
+      }
+    }
+    return { open, unreadable, error: "" };
+  }
   // A ticket waiting for you whose issue was closed as completed (fixed by hand, or by another PR): its work is done.
   // One with a pull request is ship's to read (merged on GitHub). Its own issue only, so this runs with auto-start off too.
   // shortcut: one gh call per waiting ticket each look; batch them if many tickets wait at once.
@@ -266,10 +304,26 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
         const extra = new Map<string, string[]>();
         for (const a of accepted()) extra.set(a.issue_key, [...(extra.get(a.issue_key) ?? []), a.blocker_key]);
         const list = (await listIssues(gh, name, repo)).map(({ body, ...i }) => ({ ...i, blockedBy: [...i.blockedBy, ...(extra.get(`${name}#${i.number}`.toLowerCase()) ?? [])] }));
+        // Only open blockers show (R17): the same repo's are open when they're in the open list; another repo's is looked up once.
+        const openHere = new Set(list.map((i) => `${name}#${i.number}`.toLowerCase()));
+        const lookups = new Map<string, Promise<boolean>>();
+        const stillOpen = (key: string): Promise<boolean> => {
+          const k = key.toLowerCase();
+          if (k.startsWith(`${name.toLowerCase()}#`)) return Promise.resolve(openHere.has(k));
+          if (!lookups.has(k)) {
+            const [r, n] = k.split("#");
+            lookups.set(k, gh(["issue", "view", n, "-R", r, "--json", "state"], repo).then((o) => JSON.parse(o).state !== "CLOSED", () => true));
+          }
+          return lookups.get(k)!;
+        };
+        for (const i of list) {
+          const keep = await Promise.all(i.blockedBy.map(stillOpen));
+          i.blockedBy = i.blockedBy.filter((_, x) => keep[x]);
+        }
         return { github: name, issues: list };
       },
     },
-    { method: "GET", path: "/api/issues/suggestions", handle: () => ({ links: pending(), available: !!query }) },
+    { method: "GET", path: "/api/issues/suggestions", handle: () => ({ links: pending(), available: true }) },
     {
       method: "POST",
       path: "/api/issues/suggestions",
@@ -364,11 +418,13 @@ export const issues = ({ gh, allowed, query, autoStart }: IssueSettings): Featur
       },
       pollReady,
       closeFinished,
-      /** A part split off the ticket (the gates feature's split): a new issue that links back; null when the ticket has no issue. */
-      splitOff: async (t: Ticket, part: { title: string; body: string }): Promise<{ ref: string; url: string } | null> => {
+      blockersOf,
+      issueOf: (ticketId: string) => linkOf(ticketId),
+      /** A part split off the ticket (the gates feature's split): a new issue that links back, and waits for the ticket's issue when it needs the kept part (see bodyBlockers); null when the ticket has no issue. */
+      splitOff: async (t: Ticket, part: { title: string; body: string; needsKept?: boolean }): Promise<{ ref: string; url: string } | null> => {
         const l = linkOf(t.id);
         if (!l) return null;
-        const body = `${part.body}\n\n---\nSplit from ${l.repo}#${l.number} (${l.url}) by ${PRODUCT_NAME}: that issue was too big for one ticket.`;
+        const body = `${part.body}\n\n---\nSplit from ${l.repo}#${l.number} (${l.url}) by ${PRODUCT_NAME}: that issue was too big for one ticket.${part.needsKept ? `\nDepends on #${l.number}` : ""}`;
         const url = (await gh(["issue", "create", "-R", l.repo, "--title", part.title, "--body", body], t.repo)).trim().split("\n").at(-1)!;
         return { ref: `${l.repo}#${url.split("/").at(-1)}`, url };
       },
@@ -386,7 +442,11 @@ export interface IssuesApi {
   pollReady: () => Promise<{ started: string[] }>;
   /** Closes the waiting tickets whose issue was closed as completed (Done on GitHub); their ids. */
   closeFinished: () => Promise<string[]>;
-  splitOff: (t: Ticket, part: { title: string; body: string }) => Promise<{ ref: string; url: string } | null>;
+  /** The open blockers of the ticket's issue, read now; null when the ticket has no issue. */
+  blockersOf: (t: Ticket) => Promise<Blockers | null>;
+  /** The issue the ticket is linked to, if any. */
+  issueOf: (ticketId: string) => { repo: string; number: number; url: string } | undefined;
+  splitOff: (t: Ticket, part: { title: string; body: string; needsKept?: boolean }) => Promise<{ ref: string; url: string } | null>;
   splitDone: (t: Ticket, kept: string, made: { title: string; ref: string }[]) => Promise<void>;
 }
 

@@ -1,58 +1,38 @@
 import fs from "node:fs";
 import path from "node:path";
+import type { Ability, Action } from "./agent.ts";
 import type { Gh } from "./git.ts";
 
-/**
- * The only tools the build is offered at all (the SDK `tools` option). Anything else does not exist for it. No
- * AskUserQuestion (step 09): after an approved spec and plan, what's left is a detail the agent decides and names.
- */
-export const TOOLS = ["Read", "Glob", "Grep", "Edit", "Write", "Bash"];
+/** What the build may do. No questions (step 09): after an approved spec and plan, what's left is a detail the agent decides and names. */
+export const BUILD_ABILITIES: Ability[] = ["read", "change", "run"];
 
-/** Which input field holds the path for each file tool. */
-const PATH_FIELD: Record<string, string> = {
-  Read: "file_path",
-  Edit: "file_path",
-  Write: "file_path",
-  Glob: "path",
-  Grep: "path",
-};
-
-/** Bash commands that run without asking. Exact strings only: see the test for why a prefix or regex is unsafe. */
+/** Commands that run without asking. Exact strings only: see the test for why a prefix or regex is unsafe. */
 const SAFE_BASH = new Set(["git status", "git diff"]);
 
 /**
  * Policy: file tools inside the ticket's worktree run without asking, and so do two reads of the ticket's repo (`repo`):
- * Glob anywhere in it (names only), and Read, Grep or Glob in its `.git` (the worktree's log, refs, commit message),
+ * listing names anywhere in it, and any read in its `.git` (the worktree's log, refs, commit message),
  * except git's config files, where a remote URL can hold a token.
- * Everything else (Bash, questions, paths outside the worktree) waits for the human.
+ * Everything else (commands, questions, paths outside the worktree, what the adapter can't classify) waits for the human.
  */
-export function decide(tool: string, input: Record<string, unknown>, worktree: string, branch?: string, repo?: string): "allow" | "ask" {
-  if (tool === "Bash") return SAFE_BASH.has(String(input.command).trim()) || isSafeNetwork(String(input.command), branch) ? "allow" : "ask";
-  const field = PATH_FIELD[tool];
-  if (!field) return "ask";
-  const p = input[field];
-  // An absolute Glob pattern searches where it names, not the default cwd: judge it by its fixed leading folders.
-  if (p === undefined && tool === "Glob" && typeof input.pattern === "string" && path.isAbsolute(input.pattern)) {
-    const fixed = input.pattern.split(/[*?[{]/)[0];
-    return decide(tool, { path: fixed.endsWith(path.sep) ? fixed : path.dirname(fixed) }, worktree, branch, repo);
-  }
-  if (p === undefined && (tool === "Glob" || tool === "Grep")) return "allow"; // defaults to cwd, the worktree
-  if (typeof p !== "string") return "ask";
-  if (repo && readsRepo(tool, p, repo)) return "allow";
-  const rel = relativeInside(p, worktree);
+export function decide(action: Action, worktree: string, branch?: string, repo?: string): "allow" | "ask" {
+  if (action.type === "run") return SAFE_BASH.has(action.command.trim()) || isSafeNetwork(action.command, branch) ? "allow" : "ask";
+  if (action.type !== "read" && action.type !== "change") return "ask";
+  if (action.path === undefined || (action.type === "change" && action.how === "other")) return "ask";
+  if (repo && action.type === "read" && readsRepo(action.how, action.path, repo)) return "allow";
+  const rel = relativeInside(action.path, worktree);
   // git reads its config (hooks, fsmonitor, pager...) through `.git`: whoever writes there can make `git status` run anything.
   // Lowercase because macOS file systems are case-insensitive: `.GIT/config` is the same file.
   return rel !== null && !rel.split(path.sep).some((s) => s.toLowerCase() === ".git") ? "allow" : "ask";
 }
 
-/** A read-only tool reading the ticket's repo where that can't show a secret: names anywhere, or `.git` but its config. */
-function readsRepo(tool: string, p: string, repo: string): boolean {
-  if (!["Read", "Grep", "Glob"].includes(tool)) return false;
+/** Reading the ticket's repo where that can't show a secret: names anywhere, or `.git` but its config. */
+function readsRepo(how: "file" | "search" | "names", p: string, repo: string): boolean {
   const rel = relativeInside(p, repo);
   if (rel === null) return false;
-  if (tool === "Glob") return true;
+  if (how === "names") return true;
   const parts = rel.split(path.sep).map((x) => x.toLowerCase());
-  // Below .git only: a Grep or Read of .git itself searches everything in it, config included.
+  // Below .git only: a search or read of .git itself covers everything in it, config included.
   return parts[0] === ".git" && parts.length > 1 && !parts.some((x) => x.startsWith("config"));
 }
 
@@ -171,15 +151,14 @@ export const LOOKUP_TIMEOUT_MS = 15_000;
 
 /** decide, plus the one case that needs GitHub: `gh run view` of a run or job on the ticket's own branch. Slow or failed lookup: ask. */
 export async function decideWithLookup(
-  tool: string,
-  input: Record<string, unknown>,
+  action: Action,
   ticket: { worktree: string; branch: string; repo?: string },
   gh?: Gh,
   timeoutMs = LOOKUP_TIMEOUT_MS,
 ): Promise<"allow" | "ask"> {
-  if (decide(tool, input, ticket.worktree, ticket.branch, ticket.repo) === "allow") return "allow";
-  if (tool !== "Bash" || !gh || !ticket.branch) return "ask";
-  const target = parseRunView(String(input.command));
+  if (decide(action, ticket.worktree, ticket.branch, ticket.repo) === "allow") return "allow";
+  if (action.type !== "run" || !gh || !ticket.branch) return "ask";
+  const target = parseRunView(action.command);
   if (!target) return "ask";
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {

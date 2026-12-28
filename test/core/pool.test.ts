@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
-import type { QueryFn } from "../../src/core/runner.ts";
+import { type QueryFn } from "../../src/agents/claude/index.ts";
 import { openStore, type Ticket } from "../../src/core/store.ts";
 import { createTicket, envPath, makeLab, msg, result, until } from "../lab.ts";
 import { commitPaths } from "../../src/core/sandbox.ts";

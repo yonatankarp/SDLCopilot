@@ -24,7 +24,7 @@ The security reviewer starts a session of its own. It can read the code (Read, G
 
 ## Settings
 
-`MAX_REVIEW_ROUNDS`, `TEST_PATTERNS`, `TIER_REVIEW`, `MAX_SECURITY_ROUNDS`, `SECURITY_PATTERNS`, `TIER_SECURITY`.
+`MAX_REVIEW_ROUNDS`, `TEST_PATTERNS`, `TIER_REVIEW`, `MAX_SECURITY_ROUNDS`, `SECURITY_PATTERNS`, `TIER_SECURITY`. `AGENT_REVIEW` and `AGENT_SECURITY` give them to Codex instead of Claude ([Reviews by Codex](agents.md)).
 
 ## From round to round
 

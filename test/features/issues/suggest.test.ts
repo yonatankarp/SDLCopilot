@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import { Readable } from "node:stream";
 import type { Gh } from "../../../src/core/git.ts";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
-import type { QueryFn } from "../../../src/core/runner.ts";
+import { type QueryFn } from "../../../src/agents/claude/index.ts";
 import { openStore } from "../../../src/core/store.ts";
 import { issues } from "../../../src/features/issues/index.ts";
 import { MAX_LINKS, suggestPrompt, type SuggestIssue, validLinks } from "../../../src/features/issues/suggest.ts";
@@ -56,7 +56,7 @@ test("routes: a run proposes links and logs its cost; the same backlog makes no 
     yield { type: "result", subtype: "success", structured_output: { links: answer }, total_cost_usd: 0.02 } as never;
   })();
   const store = openStore(":memory:");
-  const lab = makeLab({ store, events: new EventEmitter(), more: [issues({ gh, query, allowed: (r) => r === repo })] });
+  const lab = makeLab({ store, events: new EventEmitter(), query, more: [issues({ gh, allowed: (r) => r === repo })] });
   const call = async (method: string, p: string, body?: unknown) => {
     const route = lab.routes().find((r) => r.method === method && r.path === p)!;
     return route.handle({ url: new URL(`http://x${p}?repo=${encodeURIComponent(repo)}`), params: [], req: Readable.from([JSON.stringify(body ?? {})]) } as never) as any;
@@ -108,7 +108,7 @@ test("routes: a run for one repo's tab leaves another repo's suggestions alone, 
     const name = /<issue key="([^#]+)#/.exec(String(prompt))![1];
     yield { type: "result", subtype: "success", structured_output: { links: [{ issue: `${name}#2`, blockedBy: `${name}#1`, reason: "r" }] }, total_cost_usd: 0.01 } as never;
   })();
-  const lab = makeLab({ store: openStore(":memory:"), events: new EventEmitter(), more: [issues({ gh, query, allowed: (r) => r === a || r === b })] });
+  const lab = makeLab({ store: openStore(":memory:"), events: new EventEmitter(), query, more: [issues({ gh, allowed: (r) => r === a || r === b })] });
   const suggest = (repos: string[]) => lab.routes().find((r) => r.method === "POST" && r.path === "/api/issues/suggestions")!
     .handle({ url: new URL("http://x/api/issues/suggestions"), params: [], req: Readable.from([JSON.stringify({ repos })]) } as never) as any;
 

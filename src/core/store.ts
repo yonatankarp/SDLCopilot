@@ -22,6 +22,8 @@ export interface Ticket {
   branch: string;
   worktree: string;
   sessionId: string | null;
+  /** The agent (adapter) whose session that is: only it can go on in it. None before the first session. */
+  sessionAgent?: string | null;
   costUsd: number;
   /** Cost of the ticket's earlier sessions: the SDK reports cost per session, and the build starts a new one. */
   priorCostUsd: number;
@@ -43,10 +45,10 @@ export interface Item {
   ts: number;
 }
 
-export type TicketPatch = Partial<Pick<Ticket, "status" | "phase" | "sessionId" | "costUsd" | "priorCostUsd">>;
+export type TicketPatch = Partial<Pick<Ticket, "status" | "phase" | "sessionId" | "sessionAgent" | "costUsd" | "priorCostUsd">>;
 export type Store = ReturnType<typeof openStore>;
 
-const PATCH_COLUMNS = { status: "status", phase: "phase", sessionId: "session_id", costUsd: "cost_usd", priorCostUsd: "prior_cost_usd" } as const;
+const PATCH_COLUMNS = { status: "status", phase: "phase", sessionId: "session_id", sessionAgent: "session_agent", costUsd: "cost_usd", priorCostUsd: "prior_cost_usd" } as const;
 
 /**
  * The core's schema changes, in order, from before features had their own (step 06f). Never edit one that has
@@ -100,6 +102,9 @@ const MIGRATIONS = [
   `ALTER TABLE tickets ADD COLUMN auto_approve INTEGER NOT NULL DEFAULT 0;`,
   // 10. The plan phase may ask (Planner decides off), chosen per ticket when it's made. Older ones: it decides.
   `ALTER TABLE tickets ADD COLUMN planner_asks INTEGER NOT NULL DEFAULT 0;`,
+  // 11 (#245). Which agent owns the ticket's session. Every session so far is Claude's.
+  `ALTER TABLE tickets ADD COLUMN session_agent TEXT;
+   UPDATE tickets SET session_agent = 'claude' WHERE session_id IS NOT NULL;`,
 ];
 
 function migrate(db: DatabaseSync): void {
@@ -150,6 +155,7 @@ export function openStore(file: string) {
     branch: r.branch,
     worktree: r.worktree,
     sessionId: r.session_id,
+    sessionAgent: r.session_agent,
     costUsd: r.cost_usd,
     priorCostUsd: r.prior_cost_usd,
     createdAt: r.created_at,

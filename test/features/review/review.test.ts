@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { REVIEW_TOOLS } from "../../../src/features/review/index.ts";
+import { claudeTools } from "../../../src/agents/claude/index.ts";
+import { REVIEW_ABILITIES } from "../../../src/features/review/index.ts";
 import { followUp, judge, renderReview, REVIEW_SCHEMA, reviewFixPrompt, reviewPrompt, rowFindings, stuck, type Finding } from "../../../src/features/review/prompts.ts";
 import { fixPrompt } from "../../../src/features/checks/prompts.ts";
 import type { CheckResult } from "../../../src/core/sandbox.ts";
@@ -26,7 +27,7 @@ test("a passing build is reviewed in a new session, read-only, on the review tie
   await done;
 
   assert.equal(calls.length, 2);
-  assert.deepEqual(calls[1].tools, REVIEW_TOOLS, "it reads; it can't edit, run commands or ask");
+  assert.deepEqual(calls[1].tools, claudeTools(REVIEW_ABILITIES), "it reads; it can't edit, run commands or ask");
   assert.equal(calls[1].resume, undefined, "it never saw the build's conversation");
   assert.deepEqual([calls[1].model, calls[1].effort], ["opus", "high"]);
   assert.match(prompts[1], /<diff>\ndiff --git a\/math\.js b\/math\.js\n\+fixed\n<\/diff>/);

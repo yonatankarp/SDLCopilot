@@ -1,6 +1,6 @@
-import { $, api, duration, el, money, report, stylesheet } from "../core/dom.js";
+import { $, api, duration, el, githubLink, money, report, stylesheet } from "../core/dom.js";
 import { registerItem } from "../core/conversation.js";
-import { activityNow, registerHead, registerNow } from "../core/drawer.js";
+import { activityNow, costLine, registerHead, registerNow } from "../core/drawer.js";
 import { blocks, sections } from "../core/doc.js";
 import { md } from "../core/markdown.js";
 import { registerTicketPart } from "../core/new-ticket.js";
@@ -204,13 +204,13 @@ function splitNow(t) {
   if (!split) return { turn: "you", say, next: "", body: [] };
   const where = t.issue ? "new GitHub issues, linked to this one" : "new tickets in SDLCopilot";
   const card = (p, kept) => el("li", { className: `split-part${kept ? " kept" : ""}` },
-    el("h4", {}, p.title), kept ? el("span", { className: "pill tone-success" }, "This ticket") : "", md(p.body || "(no description)"));
+    el("h4", {}, p.title), kept ? el("span", { className: "pill tone-success" }, "This ticket") : p.needsKept ? el("span", { className: "pill tone-attention" }, "After this ticket") : "", md(p.body || "(no description)"));
   const kept = split.parts[split.keep];
   const others = split.parts.filter((_, i) => i !== split.keep);
   const made = split.made ?? [];
   const body = [
     el("section", { className: "split-why" }, el("h3", {}, "This ticket looks too big"), el("p", {}, split.reason || "The spec proposes doing it as separate pieces of work."),
-      el("p", { className: "muted" }, "Smaller tickets cost less and loop less in review. Each part can be built and merged on its own.")),
+      el("p", { className: "muted" }, "Smaller tickets cost less and loop less in review. Each part is built and merged as a ticket of its own.")),
     el("section", {}, el("h3", {}, "This ticket keeps"), el("p", { className: "muted" }, "The spec below is written for this part only."), el("ul", { className: "split-parts" }, card(kept, true))),
     el("section", {}, el("h3", {}, `Split out: ${others.length} ${t.issue ? "issues" : "tickets"}`), el("p", { className: "muted" }, `Each becomes one of ${where}.${made.length ? ` ${made.length} already made: Split again makes the rest.` : ""}`),
       el("ul", { className: "split-parts" }, ...others.map((p) => card(p, false)))),
@@ -251,3 +251,21 @@ registerItem("plancheck", (it) => {
 registerItem("auto", (it) => el("div", { className: "item plancheck pass" }, it.text));
 
 registerNow("plan_checking", activityNow("The plan check"));
+
+// Waiting for the issues that block this one (a recorded state, not a history line; the setup items say what happened).
+registerItem("wait", null);
+registerNow("blocked_by", (t) => {
+  const b = t.blockers ?? { open: [], unreadable: [], error: "" };
+  const say = (t.summary?.phase ?? "Waiting for blockers").replace(/^./, (c) => c.toLowerCase());
+  const body = [el("section", { className: "waiting-for" },
+    el("h3", {}, "Waiting for"),
+    el("p", { className: "muted" }, "The plan starts when these close. The lab checks again on each PR poll and when a PR merges in the lab."),
+    ...b.open.map((o) => el("div", { className: "blocker" }, githubLink(o.url, o.label) ?? o.label, o.title ? ` ${o.title}` : "")))];
+  if (b.error) body.push(el("p", { className: "check-failed" }, `The last check failed: ${b.error}. The next look tries again.`));
+  if (b.unreadable?.length) body.push(el("p", { className: "muted" }, `Couldn't read: ${b.unreadable.map((u) => u.label).join(", ")}`));
+  body.push(el("p", { className: "spec-approved" }, "Spec approved: your approval is recorded."), costLine(t));
+  return { turn: "lab", say, next: "the plan starts when they close", body };
+});
+registerNow("blockers_checking", () => ({ turn: "lab", say: "checking what blocks it", next: "the plan starts when nothing does", body: [] }));
+// Blockers the lab couldn't read when the plan started: it didn't wait, and says so.
+registerHead((t) => (t.blockerNote ? [el("p", { className: "blocker-note" }, md(t.blockerNote))] : []));

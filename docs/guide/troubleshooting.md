@@ -30,6 +30,11 @@ See [Checks](checks.md).
 - **"Cost cap reached"**, with "The ticket has spent … of its … cost cap, so the lab didn't start the … run": the ticket reached `MAX_TICKET_USD`. **Continue** runs the held run once, a reply sends your message instead, **Cancel** ends the ticket. Raise `MAX_TICKET_USD` on the Settings screen if the cap is too low for your tickets.
 - **A run ends with `error_max_budget_usd`**: one run hit `MAX_BUDGET_USD` (or `MAX_BUILD_BUDGET_USD` for the build and its fixes). Raise it, or split the ticket into smaller ones.
 
+## Codex
+
+- **"Codex isn't installed" or "Codex isn't signed in for the lab"**: run the command in the message, then reply to the ticket. Being signed in for your own Codex isn't enough: the lab uses a Codex home of its own ([Reviews by Codex](agents.md)).
+- **"Codex doesn't offer the model …"**: your account doesn't have `CODEX_MODEL`. Choose one of those the message lists on the Settings screen.
+
 ## GitHub and shipping
 
 - **"Could not ship: …" with "Authentication failed", "could not read Username" or "Permission denied"**: git or `gh` has no login for GitHub. Run `gh auth login` and `gh auth setup-git`, check that `git push` works in the repo from a terminal, then press **Retry pull request**.

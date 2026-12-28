@@ -9,7 +9,7 @@ import { keepFocus, roveTabs } from "./ui.js";
 // what they mean and where each value comes from. A setting not described here still shows, as text, under Other.
 stylesheet("/css/core/settings.css");
 
-// kind: text, number (unit), money, list (comma-separated), toggle (on/off values), choice (options), model, tier.
+// kind: text, number (unit), money, list (comma-separated), toggle (on/off values), choice (options), agent (the server's), model, tier.
 const SECTIONS = [
   { id: "general", title: "General", blurb: "Where SDLCopilot finds repos, and how it starts.", tone: "--series-1", icon: ["M3 6.5h5l1.5 2H17v7.5H3z"], settings: {
     REPO_ROOTS: { title: "Repo folders", kind: "list", hint: "Folders searched for git repos you can pick." },
@@ -49,6 +49,11 @@ const SECTIONS = [
     AUTO_START: { title: "Start ready issues", kind: "toggle", on: "on", off: "off", fallback: "off", hint: "Starts open issues labelled \u201cagent: ready\u201d by owners, members and collaborators, in the GitHub repos you can pick." },
     ISSUE_POLL_MIN: { title: "Look for ready issues every", kind: "number", unit: "min", hint: "How often SDLCopilot looks for issues to start, while Start ready issues is on." },
   } },
+  { id: "agents", title: "Agents", blurb: "Which agent does each phase. Claude can do them all; Codex can do the reviews.", tone: "--tone-success", icon: ["M4 7h12v9H4z", "M10 4v3M7.5 11h.01M12.5 11h.01"], settings: {
+    AGENT_REVIEW: {},
+    AGENT_SECURITY: {},
+    CODEX_MODEL: { title: "Codex's model", kind: "text", hint: "What Codex runs on, whatever the phase's tier. Only models the lab knows the price of, so it can stop a run at its budget." },
+  } },
   { id: "models", title: "Models", blurb: "Which model each tier is, and each phase's tier and effort.", tone: "--tone-active", icon: ["M6 6h8v8H6z", "M8 3v3M12 3v3M8 14v3M12 14v3M3 8h3M3 12h3M14 8h3M14 12h3"], settings: {
     MODEL_STRONG: { title: "Strong tier", kind: "model", hint: "The model behind the strong tier: any name the agent SDK accepts." },
     MODEL_BALANCED: { title: "Balanced tier", kind: "model", hint: "The model behind the balanced tier: any name the agent SDK accepts." },
@@ -60,13 +65,15 @@ const PHASES = { security: "Security review" };
 const OTHER = { id: "other", title: "Other", blurb: "Settings without a section yet.", tone: "--tone-neutral", icon: ["M5 10h.01M10 10h.01M15 10h.01"], settings: {} };
 
 function describe(s) {
-  for (const sec of SECTIONS) if (sec.settings[s.name]) return { sec, meta: sec.settings[s.name] };
-  const phase = /^TIER_(.+)$/.exec(s.name);
+  const phase = /^(TIER|AGENT)_(.+)$/.exec(s.name);
   if (phase) {
-    const p = phase[1].toLowerCase();
+    const p = phase[2].toLowerCase();
     const title = PHASES[p] ?? stepLabel(p);
+    const why = Object.values(s.cannot ?? {}).join(". ");
+    if (phase[1] === "AGENT") return { sec: SECTIONS.find((x) => x.id === "agents"), meta: { title: `${title} phase`, kind: "agent", hint: why ? `${why}.` : `Who does the ${title.toLowerCase()}, from the next run on.` } };
     return { sec: SECTIONS.at(-1), meta: { title: `${title} phase`, kind: "tier", phase: p, hint: `The tier and effort a new ticket's ${title.toLowerCase()} phase starts with. The new-ticket form can change them.` } };
   }
+  for (const sec of SECTIONS) if (sec.settings[s.name]) return { sec, meta: sec.settings[s.name] };
   return { sec: OTHER, meta: { title: s.name, kind: "text" } };
 }
 const defaultOf = (s) => /\(default ([^)]*)\)/.exec(s.meaning)?.[1] ?? null;
@@ -103,11 +110,14 @@ function control(s, meta) {
     box.onchange = () => post(s.name, box.checked ? meta.on : meta.off);
     return box;
   }
-  if (meta.kind === "choice") {
-    const now = s.effective ?? meta.fallback;
+  if (meta.kind === "choice" || meta.kind === "agent") {
+    const agents = Object.fromEntries((last?.agents ?? []).map((a) => [a.name, a.label]));
+    const options = meta.options ?? Object.keys(agents).filter((a) => !s.cannot?.[a]);
+    const now = s.effective ?? meta.fallback ?? options[0];
+    if (options.length === 1) return el("span", { id, className: "setting-only" }, `${agents[options[0]]} only`);
     return el("div", { className: "segmented", role: "group", ariaLabel: meta.title, id },
-      ...meta.options.map((o) => {
-        const b = el("button", { type: "button", ariaPressed: String(o === now) }, o[0].toUpperCase() + o.slice(1));
+      ...options.map((o) => {
+        const b = el("button", { type: "button", ariaPressed: String(o === now) }, agents[o] ?? o[0].toUpperCase() + o.slice(1));
         b.onclick = () => o !== now && post(s.name, o);
         return b;
       }));
@@ -213,7 +223,7 @@ function render(data) {
   last = data;
   const { file, settings } = data;
   const sections = [...SECTIONS, OTHER].map((sec) => {
-    // In the order the section lists them; the phases' TIER_* after, in the server's order.
+    // In the order the section lists them; the phases' other TIER_* and AGENT_* after, in the server's order.
     const at = (s) => { const i = Object.keys(sec.settings).indexOf(s.name); return i < 0 ? Infinity : i; };
     return { sec, list: settings.filter((s) => describe(s).sec === sec).sort((a, b) => at(a) - at(b)) };
   }).filter((x) => x.list.length);

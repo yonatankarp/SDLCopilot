@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { startServer } from "../../src/app.ts";
 import type { Gh } from "../../src/core/git.ts";
-import type { QueryFn } from "../../src/core/runner.ts";
+import { claude, type QueryFn } from "../../src/agents/claude/index.ts";
 import { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
 import { createWorktree } from "../../src/core/worktree.ts";
 import { startFakeModel } from "./fake-model.ts";
@@ -134,11 +134,20 @@ const backlogGraphql = () => JSON.stringify({ data: { repository: { issues: { no
   ...i, createdAt: `2026-01-0${i.number}T00:00:00Z`, labels: { nodes: i.labels },
   blockedBy: { nodes: i === ISSUE_6 ? [{ number: 5, state: "OPEN", repository: { nameWithOwner: "octo/demo" } }] : [] },
 })) } } } });
-const isBacklogQuery = (args: string[]) => args[0] === "api" && args[1] === "graphql" && args.some((a) => a.includes("blockedBy"));
+const isBacklogQuery = (args: string[]) => args[0] === "api" && args[1] === "graphql" && args.some((a) => a.includes("blockedBy")) && !args.some((a) => a.includes("issue(number"));
+
+// One issue's blockers (a ticket from it): #7 is blocked by open #5; every other issue is in a repo without issue dependencies.
+const isBlockersQuery = (args: string[]) => args[0] === "api" && args[1] === "graphql" && args.some((a) => a.includes("issue(number"));
+const blockersGraphql = (args: string[]) => {
+  const n = Number(args.find((a) => a.startsWith("number="))?.slice("number=".length));
+  if (n !== 7) return JSON.stringify({ errors: [{ message: "Field 'blockedBy' doesn't exist on type 'Issue'" }] });
+  return JSON.stringify({ data: { repository: { issue: { body: "", blockedBy: { nodes: [{ number: 5, title: "Fix: add() subtracts", url: "https://github.com/octo/demo/issues/5", state: "OPEN", repository: { nameWithOwner: "octo/demo" } }] } } } } });
+};
 
 const gh: Gh = async (args) => {
   fs.appendFileSync(path.join(dir, "gh-calls.jsonl"), `${JSON.stringify(args)}\n`);
   const [cmd, sub] = args;
+  if (isBlockersQuery(args)) return blockersGraphql(args);
   if (isBacklogQuery(args)) return backlogGraphql();
   if (cmd === "issue" && sub === "view") return JSON.stringify(args[2] === "6" ? ISSUE_6 : ISSUE);
   if (cmd === "pr" && sub === "create") return "https://github.com/octo/demo/pull/1\n";
@@ -155,6 +164,7 @@ const demoGh: Gh = async (args) => {
   fs.appendFileSync(path.join(dir, "gh-calls.jsonl"), `${JSON.stringify(args)}\n`);
   const [cmd, sub] = args;
   const after = (flag: string) => args[args.indexOf(flag) + 1];
+  if (isBlockersQuery(args)) return blockersGraphql(args);
   if (isBacklogQuery(args)) return backlogGraphql();
   if (cmd === "issue" && sub === "view") return JSON.stringify(args[2] === "6" ? ISSUE_6 : ISSUE);
   if (cmd === "pr" && sub === "create") {
@@ -202,7 +212,7 @@ if (realSdk) {
 }
 const { token } = await startServer({
   env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(dir, "claude"), DATA_DIR: path.join(dir, "data"), REPO_ROOTS: path.join(dir, "repos"), PORT: process.env.E2E_PORT, PR_POLL_MIN: demo ? "0.05" : "60", MAX_PARALLEL: "3" },
-  query: realSdk ? sdkQuery : query,
+  agent: claude(realSdk ? sdkQuery : query),
   gh: demo ? demoGh : gh,
   ...(!realSdk && { runCheck: async () => ({ exitCode: 0, output: "ok", timedOut: false, durationMs: 1 }) }),
 });
@@ -257,7 +267,7 @@ if (process.env.E2E_SEED === "1") {
     parts: [
       { title: "Bot --avoid-endings flag", body: "The bot skips endings.\n\nAC1: with the flag, no run reaches an ending." },
       { title: "Narration tool", body: "A tool that narrates a scene.\n\nAC1: it narrates." },
-      { title: "Store packing", body: "Pack the store.\n\nAC1: the store packs." },
+      { title: "Store packing", body: "Pack the store.\n\nAC1: the store packs.", needsKept: true },
     ],
   } }) });
   seed("failed", "Seed failed", "failed", { items: (add) => add("error", "Something broke in the build", { costUsd: 0.1, turns: 3 }) });

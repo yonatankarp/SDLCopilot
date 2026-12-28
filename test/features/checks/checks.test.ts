@@ -10,7 +10,7 @@ import type { Item, Ticket } from "../../../src/core/store.ts";
 import { blockedHosts, cantStart, type RunCheck } from "../../../src/features/checks/sandbox.ts";
 import type { CheckResult } from "../../../src/core/sandbox.ts";
 import { openStore } from "../../../src/core/store.ts";
-import { mergeBaseInto } from "../../../src/core/worktree.ts";
+import { mergeBaseInto, updateFromBase } from "../../../src/core/worktree.ts";
 import { committedRepo, createTicket, makeLab, MODELS, PASS, FAIL, postRoute, setup, result } from "../../lab.ts";
 
 test("no agreed command: the build finishes without checks", async () => {
@@ -243,6 +243,38 @@ test("mergeBaseInto: merges the base's newer commits, reports nothing new, and u
   const head = git(wt, "rev-parse", "HEAD");
   assert.equal(await mergeBaseInto(dir, wt, base), "conflict");
   assert.equal(git(wt, "rev-parse", "HEAD"), head, "the branch is as it was");
+  assert.equal(git(wt, "status", "--porcelain"), "", "no merge left in progress");
+});
+
+test("updateFromBase fetches the base from origin and merges it; a fetch failure or conflict throws", async () => {
+  const git = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd, encoding: "utf8" }).trim();
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "lab-ufb-"));
+  const origin = path.join(tmp, "origin.git");
+  git(tmp, "init", "-q", "--bare", "-b", "main", origin);
+  const dir = path.join(tmp, "repo");
+  git(tmp, "clone", "-q", origin, dir);
+  fs.writeFileSync(path.join(dir, "math.js"), "start\n");
+  git(dir, "add", "-A"); git(dir, "commit", "-qm", "init"); git(dir, "branch", "-M", "main"); git(dir, "push", "-q", "origin", "main");
+  const wt = path.join(tmp, "wt");
+  git(dir, "worktree", "add", "-q", "-b", "agent/x", wt);
+  const other = path.join(tmp, "other");
+  git(tmp, "clone", "-q", origin, other);
+  const push = (file: string, text: string) => { fs.writeFileSync(path.join(other, file), text); git(other, "add", "-A"); git(other, "commit", "-qm", `change ${file}`); git(other, "push", "-q", "origin", "main"); return git(other, "rev-parse", "HEAD"); };
+  const ref = "refs/remotes/origin/main";
+
+  const sha = push("blocker.txt", "merged\n");
+  assert.equal(await updateFromBase(dir, wt, ref), "origin/main");
+  git(wt, "merge-base", "--is-ancestor", sha, "HEAD"); // throws when it isn't there
+  assert.ok(fs.existsSync(path.join(wt, "blocker.txt")));
+
+  git(dir, "remote", "set-url", "origin", path.join(tmp, "missing.git"));
+  await assert.rejects(updateFromBase(dir, wt, ref));
+  git(dir, "remote", "set-url", "origin", origin);
+
+  fs.writeFileSync(path.join(wt, "math.js"), "branch\n");
+  git(wt, "commit", "-qam", "branch edit");
+  push("math.js", "base\n");
+  await assert.rejects(updateFromBase(dir, wt, ref), /conflicted/);
   assert.equal(git(wt, "status", "--porcelain"), "", "no merge left in progress");
 });
 

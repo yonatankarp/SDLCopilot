@@ -48,6 +48,23 @@ export async function listIssues(gh: Gh, repo: string, cwd: string): Promise<Bac
   });
 }
 
+const ISSUE_BLOCKERS_QUERY = `query($owner: String!, $name: String!, $number: Int!) { repository(owner: $owner, name: $name) { issue(number: $number) {
+  body blockedBy(first: 50) { nodes { number title url state repository { nameWithOwner } } }
+} } }`;
+
+/** One issue's body and its GitHub "blocked by" links (open or not). Throws when gh fails, GraphQL answers errors (no issue dependencies) or the issue is missing. */
+export async function issueBlockers(gh: Gh, repo: string, number: number, cwd: string): Promise<{ body: string; linked: { key: string; title: string; url: string; open: boolean }[] }> {
+  const [owner, name] = repo.split("/");
+  const raw = JSON.parse(await gh(["api", "graphql", "-f", `query=${ISSUE_BLOCKERS_QUERY}`, "-f", `owner=${owner}`, "-f", `name=${name}`, "-F", `number=${number}`], cwd));
+  if (raw.errors?.length) throw new Error(raw.errors[0].message);
+  const issue = raw.data?.repository?.issue;
+  if (!issue) throw new Error("issue not found");
+  return {
+    body: issue.body ?? "",
+    linked: (issue.blockedBy?.nodes ?? []).map((b: any) => ({ key: `${b.repository.nameWithOwner}#${b.number}`, title: b.title ?? "", url: b.url ?? "", open: b.state === "OPEN" })),
+  };
+}
+
 /**
  * The issues a body says it waits for: "depends on #12", "blocked by owner/name#3, #4 and #5". Same repo when no repo
  * is named. The body is untrusted text: it's read for these references and nothing else.

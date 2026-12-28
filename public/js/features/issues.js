@@ -51,7 +51,14 @@ async function load() {
     list.replaceChildren(...issues.map((i) => {
       const b = el("button", { type: "button" }, `#${i.number} ${i.title}`);
       b.dataset.number = String(i.number);
-      return b;
+      // Open blockers only (the server dropped the closed ones); the issue can still be picked.
+      const by = i.blockedBy ?? [];
+      const links = by.flatMap((k, n) => {
+        const [r, num] = k.split("#");
+        const a = el("a", { href: `https://github.com/${r}/issues/${num}`, target: "_blank", rel: "noopener noreferrer" }, r.toLowerCase() === github?.toLowerCase() ? `#${num}` : k);
+        return n ? [", ", a] : [a];
+      });
+      return el("div", { className: "issue-option" }, b, ...(links.length ? [el("span", { className: "blocked-by" }, "blocked by ", ...links)] : []));
     }));
     link.disabled = !issues.length;
     link.textContent = issues.length ? "Start from an issue" : "No open issues";
