@@ -20,6 +20,9 @@ fs.mkdirSync(process.env.E2E_DIR!, { recursive: true });
 // The resolved path (macOS: /var is /private/var), as the lab stores a repo picked in the dialog: one repo, one path.
 const dir = fs.realpathSync.native(process.env.E2E_DIR!);
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=e2e", "-c", "user.email=e2e@example.invalid", ...args], { cwd, stdio: "pipe" });
+// An hour ago, but never before today's midnight: the board's "Done this week" starts on Monday 00:00, so a run just
+// after midnight on a Monday would date the seeded tickets into last week and hide them.
+const seedTime = () => Math.max(Date.now() - 3_600_000, new Date().setHours(0, 0, 0, 0));
 const repo = path.join(dir, "repos", "demo");
 fs.mkdirSync(repo, { recursive: true });
 git(dir, "init", "-q", "--bare", "-b", "main", "github.git");
@@ -220,7 +223,7 @@ if (process.env.E2E_SEED === "1") {
     if (real) fs.writeFileSync(path.join(wt.worktree, "math.js"), "export const add = (a, b) => a + b;\n");
     store.createTicket({
       id, repo: repoPath, title, prompt: title, models, status, phase: "build", branch: wt.branch, worktree: wt.worktree,
-      sessionId: null, costUsd: 1.5, priorCostUsd: 0, createdAt: Date.now() - 3_600_000,
+      sessionId: null, costUsd: 1.5, priorCostUsd: 0, createdAt: seedTime(),
     } as never);
     store.db.prepare("UPDATE tickets SET base_branch = 'main', pr_url = ?, check_command = ? WHERE id = ?").run(prUrl, checkCommand || null, id);
     const add = (kind: string, text: string, meta: Record<string, unknown> = {}) =>
@@ -282,7 +285,7 @@ if (process.env.E2E_LONG_TICKET === "1") {
   const id = "t-long-0001";
   store.createTicket({
     id, repo, title: "Long ticket", prompt: "A long one.", models: { spec: model, plan: model, build: model, review: model }, status: "plan_review", phase: "plan",
-    branch: "lab/long", worktree: path.join(dir, "worktrees", "long"), sessionId: null, costUsd: 12.34, priorCostUsd: 0, createdAt: Date.now() - 3_600_000,
+    branch: "lab/long", worktree: path.join(dir, "worktrees", "long"), sessionId: null, costUsd: 12.34, priorCostUsd: 0, createdAt: seedTime(),
   } as never);
   let n = 0;
   const add = (kind: string, text: string, meta: Record<string, unknown> = {}) => store.saveItem({ id: `${id}-${n++}`, ticketId: id, kind, text, meta, ts: Date.now() - 3_000_000 + n * 1000 } as never);
