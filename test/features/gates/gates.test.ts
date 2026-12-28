@@ -492,8 +492,27 @@ test("the plan text includes the rendered visual check", async () => {
   assert.deepEqual(plan.meta.visual, { skip: "no UI" });
 });
 
+test("parseTasks keeps each item's tests", async () => {
+  const tasks = [
+    { n: 1, title: "A", does: "d", criteria: [], checkCommand: "c", tests: [" a ", "", 5] },
+    { n: 2, title: "B", does: "d", criteria: [], checkCommand: "c" },
+  ];
+  const { store, runner, statusIs } = setup(async function* () {
+    yield planResult("full", tasks);
+  }, "plan");
+  const review = statusIs("plan_review");
+  runner.enqueue("t-1", "plan it");
+  await review;
+  const plan = store.listItems("t-1").find((i) => i.kind === "plan")!;
+  const kept = plan.meta.tasks as { tests: string[] }[];
+  assert.deepEqual(kept[0].tests, ["a"]);
+  assert.deepEqual(kept[1].tests, []);
+  const md = renderDoc(store.getTicket("t-1")!, store.listItems("t-1"), "plan")!;
+  assert.match(md, / Tests: a\./);
+});
+
 test("plan output stores the task list and plan.md shows it; the check prompt lists tasks from three items", async () => {
-  const tasks = [1, 2, 3].map((n) => ({ n, title: `Step ${n}`, does: "does it", criteria: n === 3 ? [] : [`AC${n}`], checkCommand: n === 2 ? "" : `check ${n}` }));
+  const tasks = [1, 2, 3].map((n) => ({ n, title: `Step ${n}`, does: "does it", criteria: n === 3 ? [] : [`AC${n}`], checkCommand: n === 2 ? "" : `check ${n}`, tests: [] }));
   const { store, runner, prompts, statusIs } = setup(async function* () {
     yield planResult("full", tasks);
   }, "plan");
@@ -668,7 +687,7 @@ test("the step 09 note describes Planner decides", () => {
 });
 
 test("proof: the build and item prompts carry your post-spec decisions, as the review prompt does", () => {
-  const h: Handoff = { spec: "AC1: add() adds.", request: "r", plan: "Change math.js.", tasks: [{ n: 1, title: "Fix add", does: "d", criteria: ["AC1"], checkCommand: "" }], decisions: ["Use BigInt, not Number."] };
+  const h: Handoff = { spec: "AC1: add() adds.", request: "r", plan: "Change math.js.", tasks: [{ n: 1, title: "Fix add", does: "d", criteria: ["AC1"], checkCommand: "", tests: [] }], decisions: ["Use BigInt, not Number."] };
   assert.match(reviewPrompt(h, "+x", ""), /<decisions>[\s\S]*Use BigInt/, "the reviewer judges against it");
   assert.match(buildPrompt("", "npm test", h, "b"), /Use BigInt, not Number\./, "the build is never told");
   assert.match(itemPrompt(h, 1, "none", { continuing: false, note: "" }, "b"), /Use BigInt, not Number\./, "nor is an item run");
