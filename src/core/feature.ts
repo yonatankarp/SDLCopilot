@@ -92,6 +92,8 @@ export interface ReviewContext {
   issue?: () => Promise<string>;
   /** The screens captured before and after the change ("" for none). */
   screens?: string;
+  /** The Tests first record (tests written before the build, their before and after results); "" for none. */
+  testsFirst?: string;
 }
 
 /** A feature's part of the plan: `key` in the plan's output, shown in the plan text through `render`. */
@@ -308,6 +310,6 @@ export interface ToolCall {
  * Ask you, with why (shown on the request; "" for none). `how` names it in the Debug tab. A feature can't allow:
  * allowing before the core's rule would skip it (.git, paths outside the worktree).
  */
-export type Decision = { ask: string; how: string };
+export type Decision = { ask: string; how: string } | { deny: string; how: string };
 
 export type { PermissionResult };

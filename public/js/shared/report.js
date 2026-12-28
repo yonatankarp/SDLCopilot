@@ -7,8 +7,8 @@ export const NOT_COUNTED = new Set(["Done", "Stopped"]);
 export const TOOL_ASK_STATUS = "needs_input";
 
 export const OUTCOME_PHASES = new Set(["spec", "plan", "build"]);
-export const PHASE_ORDER = ["spec", "plan", "plancheck", "build", "review", "security", "retro"];
-export const PHASE_LABELS = { spec: "Spec", plan: "Plan", plancheck: "Plan check", build: "Build", review: "Review", security: "Security review", retro: "Retro" };
+export const PHASE_ORDER = ["spec", "plan", "plancheck", "tests", "build", "review", "security", "retro"];
+export const PHASE_LABELS = { spec: "Spec", plan: "Plan", plancheck: "Plan check", tests: "Tests first", build: "Build", review: "Review", security: "Security review", retro: "Retro" };
 export const TIER_ORDER = ["strong", "balanced", "fast"];
 
 const phaseLabel = (phase) => (phase == null ? "no phase recorded" : (PHASE_LABELS[phase] ?? phase));

@@ -286,6 +286,13 @@ export const gates = ({ start, updateBranch }: GateSettings = {}): FeatureFactor
     return true;
   }
 
+  /** Starts the build: item by item when the plan has enough items (tasks), otherwise one run. */
+  function startBuild(ticketId: string, note: string, byYou: boolean): void {
+    const h = handoff(store, ticketId);
+    const branch = store.getTicket(ticketId)!.branch;
+    if (!core.feature("tasks")?.start(ticketId, note, byYou)) enqueue(ticketId, buildPrompt(note, checkCommandOf(ticketId) ?? "", h, branch), byYou ? { byYou: true } : {});
+  }
+
   /** Your verdict on the spec or the plan, or one made without you (`by`: the plan check's, auto-approve's). False: it isn't waiting for one. */
   function decide(kind: Doc, ticketId: string, approve: boolean, feedback: string, edited?: string, by?: { kind: string; text: string }): boolean {
     const t = store.getTicket(ticketId);
@@ -315,9 +322,7 @@ export const gates = ({ start, updateBranch }: GateSettings = {}): FeatureFactor
       store.db.prepare("UPDATE tickets SET check_command = ? WHERE id = ?").run(checkCommand, ticketId);
       addItem(ticketId, note);
       milestone(ticketId, "plan approved");
-      const h = handoff(store, ticketId);
-      const branch = store.getTicket(ticketId)!.branch;
-      if (!core.feature("tasks")?.start(ticketId, feedback, !by)) enqueue(ticketId, buildPrompt(feedback, checkCommand, h, branch), { byYou: !by });
+      if (!core.feature("testsfirst")?.start(ticketId, feedback, !by)) startBuild(ticketId, feedback, !by);
     }
     return true;
   }
@@ -456,6 +461,7 @@ export const gates = ({ start, updateBranch }: GateSettings = {}): FeatureFactor
       planWhenFree,
       recheckBlocked,
       resumeWait,
+      startBuild,
       /** Which document waits for your review: "spec" or "plan" (null: neither). */
       waiting: (t: Ticket) => (t.status === "spec_review" ? "spec" : t.status === "plan_review" ? "plan" : null),
     } satisfies GatesApi,
@@ -508,6 +514,7 @@ export interface GatesApi {
   recheckBlocked: () => Promise<void>;
   /** Resume on a stopped wait: waits again and checks. False: no wait was stopped. */
   resumeWait: (ticketId: string) => boolean;
+  startBuild: (ticketId: string, note: string, byYou: boolean) => void;
   waiting: (t: Ticket) => "spec" | "plan" | null;
 }
 

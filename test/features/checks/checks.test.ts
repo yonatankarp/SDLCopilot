@@ -11,7 +11,7 @@ import { blockedHosts, cantStart, type RunCheck } from "../../../src/features/ch
 import type { CheckResult } from "../../../src/core/sandbox.ts";
 import { openStore } from "../../../src/core/store.ts";
 import { mergeBaseInto, updateFromBase } from "../../../src/core/worktree.ts";
-import { createTicket, makeLab, MODELS, PASS, FAIL, setup, result } from "../../lab.ts";
+import { committedRepo, createTicket, makeLab, MODELS, PASS, FAIL, postRoute, setup, result } from "../../lab.ts";
 
 test("no agreed command: the build finishes without checks", async () => {
   const { runner, checkCalls, statusIs } = setup(async function* () {
@@ -103,20 +103,8 @@ test("cancelling while checks run stops them and cancels the ticket", async () =
   assert.ok(!store.listItems("t-1").some((i) => i.kind === "check"), "a killed check is not a result");
 });
 
-/** A git repo with one commit: a worktree the fingerprint can read. */
-function repo(): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-checks-"));
-  const git = (...a: string[]) => execFileSync("git", a, { cwd: dir, stdio: "ignore" });
-  git("init", "-q");
-  fs.writeFileSync(path.join(dir, "math.js"), "export const add = (a, b) => a - b;\n");
-  fs.writeFileSync(path.join(dir, ".gitignore"), "node_modules/\n");
-  git("add", "-A");
-  git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init");
-  return dir;
-}
-
 test("treeOf: changes with tracked and new files, not with ignored ones or the agent's index", async () => {
-  const dir = repo();
+  const dir = committedRepo();
   const t0 = (await treeOf(dir))!;
   assert.match(t0, /^[0-9a-f]{40,64}$/);
   fs.mkdirSync(path.join(dir, "node_modules"));
@@ -140,7 +128,7 @@ function git(dir: string, ...a: string[]): string {
 }
 
 test("treeOf: a same-size edit in the index's own second counts (racily clean)", async () => {
-  const dir = repo();
+  const dir = committedRepo();
   const file = path.join(dir, "math.js");
   const index = path.join(dir, ".git", "index");
   const T = 1_600_000_000;
@@ -181,7 +169,7 @@ test("treeOf: works without an index and always cleans up", async () => {
 });
 
 test("a fix round that changes no files stops the rounds: it would fail the same way", async () => {
-  const worktree = repo();
+  const worktree = committedRepo();
   const { store, runner, calls, checkCalls, statusIs } = setup(async function* () {
     yield result(0.01);
   }, "build", { checkCommand: "npm test", checks: [FAIL], maxFixRounds: 3, worktree });
@@ -194,7 +182,7 @@ test("a fix round that changes no files stops the rounds: it would fail the same
 });
 
 test("a fix round that changes no files merges the base branch's newer commits and checks again (2096, d57d)", async () => {
-  const worktree = repo();
+  const worktree = committedRepo();
   const merges: string[] = [];
   const { store, checkCalls, calls, runner, statusIs } = setup(async function* () {
     yield result(0.01);
@@ -209,7 +197,7 @@ test("a fix round that changes no files merges the base branch's newer commits a
 });
 
 test("the base merge runs once per chain: still failing on the same files after it, the rounds stop", async () => {
-  const worktree = repo();
+  const worktree = committedRepo();
   let merges = 0;
   const { store, checkCalls, runner, statusIs } = setup(async function* () {
     yield result(0.01);
@@ -223,7 +211,7 @@ test("the base merge runs once per chain: still failing on the same files after 
 });
 
 test("a base merge that conflicts stops the rounds and says the lab undid it", async () => {
-  const worktree = repo();
+  const worktree = committedRepo();
   const { store, checkCalls, runner, statusIs } = setup(async function* () {
     yield result(0.01);
   }, "build", { checkCommand: "npm test", checks: [FAIL], maxFixRounds: 3, worktree, mergeBase: async () => "conflict" });
@@ -235,7 +223,7 @@ test("a base merge that conflicts stops the rounds and says the lab undid it", a
 });
 
 test("mergeBaseInto: merges the base's newer commits, reports nothing new, and undoes a conflict", async () => {
-  const dir = repo();
+  const dir = committedRepo();
   const git = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd, encoding: "utf8" }).trim();
   const base = git(dir, "symbolic-ref", "--short", "HEAD");
   const wt = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "lab-wt-")), "wt");
@@ -291,7 +279,7 @@ test("updateFromBase fetches the base from origin and merges it; a fetch failure
 });
 
 test("a fix round that changes a file gets another round", async () => {
-  const worktree = repo();
+  const worktree = committedRepo();
   let runs = 0;
   const { checkCalls, runner, statusIs } = setup(async function* () {
     fs.writeFileSync(path.join(worktree, "math.js"), `// try ${++runs}\n`);
@@ -316,7 +304,7 @@ test("an unknown fingerprint (not a repo) never stops the rounds", async () => {
 });
 
 test("after the rounds stop, your message gets a fix round even if nothing changed: you may have fixed the environment", async () => {
-  const worktree = repo();
+  const worktree = committedRepo();
   const NEW = { ...FAIL, output: "a real failure, now that the dependencies are there" };
   const { prompts, checkCalls, runner, statusIs } = setup(async function* () {
     yield result(0.01);
@@ -334,11 +322,6 @@ test("after the rounds stop, your message gets a fix round even if nothing chang
 });
 
 /** The retry route, called as the server would. */
-const retryRoute = (runner: ReturnType<typeof setup>["runner"], id = "t-1") => {
-  const route = runner.routes().find((r) => new RegExp(r.path).test(`/api/tickets/${id}/checks/retry`))!;
-  return route.handle({ params: [id] } as never);
-};
-
 test("retry runs the agreed checks again without an agent run: a pass moves on", async () => {
   const { store, runner, calls, checkCalls, statusIs } = setup(async function* () {
     yield result(0.01);
@@ -349,7 +332,7 @@ test("retry runs the agreed checks again without an agent run: a pass moves on",
   assert.equal(calls.length, 1);
 
   const done = statusIs("done");
-  await retryRoute(runner);
+  await postRoute(runner, "checks/retry");
   await done;
   assert.equal(calls.length, 1, "no agent run");
   assert.equal(checkCalls.length, 2);
@@ -357,7 +340,7 @@ test("retry runs the agreed checks again without an agent run: a pass moves on",
 });
 
 test("a retry after the fix rounds are used up gets exactly one more fix round; its failure stops again", async () => {
-  const worktree = repo(); // nothing changes between checks: the "no file changed" guard must not block the retry's round
+  const worktree = committedRepo(); // nothing changes between checks: the "no file changed" guard must not block the retry's round
   const NEW = { ...FAIL, output: "still failing: new output" };
   const { store, runner, calls, prompts, checkCalls, statusIs } = setup(async function* () {
     yield result(0.01);
@@ -369,7 +352,7 @@ test("a retry after the fix rounds are used up gets exactly one more fix round; 
   assert.equal(checkCalls.length, 2);
 
   waiting = statusIs("checks_failed");
-  await retryRoute(runner);
+  await postRoute(runner, "checks/retry");
   await waiting;
   assert.equal(checkCalls.length, 4, "the retry's check, then the extra round's");
   assert.equal(calls.length, 3, "exactly one extra fix run");
@@ -379,7 +362,7 @@ test("a retry after the fix rounds are used up gets exactly one more fix round; 
   assert.ok(!store.listItems("t-1").some((i) => i.kind === "error" && /No file changed/.test(i.text)), "the retry is not blocked by the unchanged tree");
 
   waiting = statusIs("checks_failed");
-  await retryRoute(runner);
+  await postRoute(runner, "checks/retry");
   await waiting;
   assert.equal(calls.length, 4, "each click buys one round, no more");
   assert.equal(checkCalls.length, 6);
@@ -389,7 +372,7 @@ test("retry is refused unless the checks failed", async () => {
   const { runner } = setup(async function* () {
     yield result(0.01);
   }, "build", { checkCommand: "npm test", maxFixRounds: 0 });
-  await assert.rejects(async () => retryRoute(runner), (e: { status?: number }) => e.status === 409);
+  await assert.rejects(async () => postRoute(runner, "checks/retry"), (e: { status?: number }) => e.status === 409);
 });
 
 test("cancelling a retry ends the ticket as cancelled", async () => {
@@ -409,7 +392,7 @@ test("cancelling a retry ends the ticket as cancelled", async () => {
   const waiting = statusIs("checks_failed");
   runner.enqueue("t-1", "build", { resume: true });
   await waiting;
-  await retryRoute(runner);
+  await postRoute(runner, "checks/retry");
   await running;
   assert.equal(store.getTicket("t-1")!.status, "checking");
   const cancelled = statusIs("cancelled");
@@ -556,4 +539,11 @@ test("verification.md uses the approved plan's CI-only list, not a pending revis
   const md = renderVerification(T, [plan({ found: true, steps: [STEPS[0]] }), plan({ found: true, steps: [STEPS[1]] }, "pending")])!;
   assert.ok(md.includes("windows-latest"));
   assert.ok(!md.includes("deploy-test"));
+});
+
+test("renderVerification: a Tests first section, also when no check ran", () => {
+  const md = renderVerification(T, [], "## Tests first\n\nSkipped: there is no check command.\n");
+  assert.ok(md);
+  assert.match(md, /Skipped: there is no check command\./);
+  assert.match(md, /No check ran/);
 });

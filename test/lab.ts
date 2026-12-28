@@ -16,6 +16,7 @@ import type { CheckResult } from "../src/core/sandbox.ts";
 import { debug } from "../src/features/debug/index.ts";
 import { gates } from "../src/features/gates/index.ts";
 import { tasks } from "../src/features/tasks/index.ts";
+import { testsFirst } from "../src/features/testsfirst/index.ts";
 import { security as securityFeature, type SecuritySettings } from "../src/features/security/index.ts";
 import { review, type ReviewSettings } from "../src/features/review/index.ts";
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
@@ -47,11 +48,14 @@ export interface TestLab {
   /** Gates: brings a ticket's branch up to date with its base after a wait. */
   updateBranch?: (t: Ticket) => Promise<string>;
   mergeBase?: CheckSettings["mergeBase"];
+  /** Installs the tests-first feature (off by default, so a test not about it keeps its flow). It runs the checks' runner. */
+  testsFirst?: boolean;
 }
 
 const noQuery: QueryFn = () => (async function* () {})();
 
 export function makeLab(t: TestLab) {
+  const runCheck: RunCheck = t.runCheck ?? (async () => ({ exitCode: 0, output: "", timedOut: false, durationMs: 1 }));
   const deps: LabDeps = {
     store: t.store,
     events: t.events ?? new EventEmitter(),
@@ -63,7 +67,8 @@ export function makeLab(t: TestLab) {
     maxParallel: t.maxParallel,
     features: [
       gates({ start: t.start, updateBranch: t.updateBranch }),
-      checks({ runCheck: t.runCheck ?? (async () => ({ exitCode: 0, output: "", timedOut: false, durationMs: 1 })), maxFixRounds: t.maxFixRounds ?? 3, lastRoundModel: "plan", agentSandbox: t.agentSandbox, mergeBase: t.mergeBase }),
+      checks({ runCheck, maxFixRounds: t.maxFixRounds ?? 3, lastRoundModel: "plan", agentSandbox: t.agentSandbox, mergeBase: t.mergeBase }),
+      ...(t.testsFirst ? [testsFirst({ runCheck })] : []),
       tasks(),
       ...(t.review ? [review(t.review)] : []),
       ...(t.security ? [securityFeature(t.security)] : []),
@@ -97,6 +102,24 @@ export function createTicket(store: Store, over: Partial<TestTicket> = {}): void
   store.createTicket(t);
   store.db.prepare("UPDATE tickets SET check_command = ?, base_branch = ?, pr_url = ? WHERE id = ?").run(checkCommand, baseBranch, prUrl, t.id);
 }
+
+/** A git repo with one commit holding math.js and .gitignore (a worktree for the tests that run git in it). */
+export function committedRepo(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "lab-checks-"));
+  const git = (...a: string[]) => execFileSync("git", a, { cwd: dir, stdio: "ignore" });
+  git("init", "-q");
+  fs.writeFileSync(path.join(dir, "math.js"), "export const add = (a, b) => a - b;\n");
+  fs.writeFileSync(path.join(dir, ".gitignore"), "node_modules/\n");
+  git("add", "-A");
+  git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "init");
+  return dir;
+}
+
+/** Calls the POST route of a ticket whose path ends in `path` ("checks/retry", "tests/build-anyway"). */
+export const postRoute = (runner: ReturnType<typeof setup>["runner"], path: string, id = "t-1") => {
+  const route = runner.routes().find((r) => new RegExp(r.path).test(`/api/tickets/${id}/${path}`))!;
+  return route.handle({ params: [id] } as never);
+};
 
 /** An empty git repo, with origin set to `origin` when given. */
 export function gitRepo(origin: string | null = null): string {
@@ -154,6 +177,7 @@ export function setup(
     review = undefined as ReviewSettings | undefined, security = undefined as SecuritySettings | undefined, worktree = "/tmp/wt-t-1",
     maxBuildBudgetUsd = undefined as number | undefined, maxTicketUsd = undefined as number | undefined, costUsd = 0,
     autoApprove = false, plannerAsks = false, models = MODELS as PhaseModels, start = undefined as TestLab["start"], more = [] as FeatureFactory[], mergeBase = undefined as TestLab["mergeBase"],
+    testsFirst = false, agentSandbox = undefined as TestLab["agentSandbox"],
   } = {},
 ) {
   const store = openStore(":memory:");
@@ -173,7 +197,7 @@ export function setup(
   };
   const recorded: string[] = [];
   const record = (_s: unknown, _id: string, milestone: string) => void recorded.push(milestone);
-  const runner = makeLab({ store, events, query, runCheck: runCheck ?? fakeCheck, maxFixRounds, record, review, security, maxBuildBudgetUsd, maxTicketUsd, start, more, mergeBase });
+  const runner = makeLab({ store, events, query, runCheck: runCheck ?? fakeCheck, maxFixRounds, record, review, security, maxBuildBudgetUsd, maxTicketUsd, start, more, mergeBase, testsFirst, agentSandbox });
   createTicket(store, { phase, worktree, checkCommand, costUsd, autoApprove, plannerAsks, models });
   const deltas: unknown[] = [];
   events.on("delta", (d) => deltas.push(d));
@@ -211,6 +235,10 @@ export const SPLIT = {
 /** The plan check's verdict: AC1 covered (passed) or not. */
 export const planCheck = (covered: boolean, problems: string[] = []) =>
   msg({ type: "result", subtype: "success", result: "", structured_output: { summary: "Checked.", criteria: [{ id: "AC1", covered, how: covered ? "step 1, test add" : "no test" }], problems }, total_cost_usd: 0.02, num_turns: 2, session_id: "s-check" });
+
+/** The test step's answer: the tests it wrote. Its own session id, so a send-back or a retry resumes it. */
+export const testsResult = (written: unknown[], cost = 0.01) =>
+  msg({ type: "result", subtype: "success", result: "{json}", structured_output: { written }, total_cost_usd: cost, num_turns: 2, session_id: "s-t" });
 
 export const isSecurity = (o: Options) => Boolean((o.outputFormat as any)?.schema?.properties?.findings?.items?.properties?.exploit);
 

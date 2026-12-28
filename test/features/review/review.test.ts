@@ -546,3 +546,11 @@ test("the reviewer's context comes from the features (reviewContext): the docs, 
   assert.equal(issueReads, 1, "the issue is read once, when the review starts");
   assert.equal(store.listItems("t-1").find((i) => i.kind === "review")!.meta.visual, "Screens: web · Home");
 });
+
+test("the review prompt carries the Tests first record", () => {
+  const rec = "## Tests first\n\n| Test | File | Criteria | Command | Before | After |\n|---|---|---|---|---|---|\n| adds | test/a.test.ts | AC1 | npm test | failed | passed |";
+  const p = reviewPrompt({ request: "r", plan: "p" }, "diff", "npm test", undefined, "", "", rec);
+  assert.match(p, /<tests-first>/);
+  assert.match(p, /\| adds \| test\/a\.test\.ts \| AC1 \| npm test \| failed \| passed \|/);
+  assert.doesNotMatch(reviewPrompt({ request: "r", plan: "p" }, "diff", "npm test"), /tests-first/);
+});

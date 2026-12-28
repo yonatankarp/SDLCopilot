@@ -14,6 +14,8 @@
 | 10 | 2026-12-27 18:07:21 UTC | full check | build | passed | 0 | 104.5s |
 | 11 | 2026-12-27 18:49:33 UTC | full check | build | failed | 1 | 131.8s |
 | 12 | 2026-12-27 18:53:20 UTC | full check | after fix 1 | passed | 0 | 99.2s |
+| 13 | 2026-12-27 18:57:30 UTC | full check | build | failed | 2 | 0.4s |
+| 14 | 2026-12-27 18:57:47 UTC | full check | after fix 1 | failed | 2 | 0.3s |
 
 ## Run 1
 
@@ -2068,6 +2070,36 @@ Updating the branch of ticket t-1: spawn git ENOENT
 ℹ skipped 14
 ℹ todo 0
 ℹ duration_ms 98513.972625
+```
+
+## Run 13
+
+Command: `npx tsc && npm test`
+
+End of the output:
+
+```
+test/features/checks/checks.test.ts(13,1): error TS1185: Merge conflict marker encountered.
+test/features/checks/checks.test.ts(16,1): error TS1185: Merge conflict marker encountered.
+test/features/checks/checks.test.ts(19,1): error TS1185: Merge conflict marker encountered.
+test/lab.ts(69,1): error TS1185: Merge conflict marker encountered.
+test/lab.ts(72,1): error TS1185: Merge conflict marker encountered.
+test/lab.ts(76,1): error TS1185: Merge conflict marker encountered.
+```
+
+## Run 14
+
+Command: `npx tsc && npm test`
+
+End of the output:
+
+```
+test/features/checks/checks.test.ts(13,1): error TS1185: Merge conflict marker encountered.
+test/features/checks/checks.test.ts(16,1): error TS1185: Merge conflict marker encountered.
+test/features/checks/checks.test.ts(19,1): error TS1185: Merge conflict marker encountered.
+test/lab.ts(69,1): error TS1185: Merge conflict marker encountered.
+test/lab.ts(72,1): error TS1185: Merge conflict marker encountered.
+test/lab.ts(76,1): error TS1185: Merge conflict marker encountered.
 ```
 
 ## CI only

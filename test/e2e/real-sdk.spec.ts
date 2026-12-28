@@ -26,6 +26,8 @@ test("a ticket runs on the real SDK: its sandboxed Bash runs unasked, its Write 
   await page.getByRole("button", { name: "Approve and plan" }).click({ timeout: 60_000 });
   // No plan gate: the plan check approves it (step 09). Its record is in the conversation.
   await expect(page.locator(".item.plancheck.pass").first()).toContainText("Plan check: passed", { timeout: 60_000 });
+  // The test step has nothing to write here: it says so and the build starts.
+  await expect(page.locator(".item.testsfirst", { hasText: "no tests to write" }).first()).toContainText("no tests to write", { timeout: 60_000 });
   const card = page.locator("#board .row, #board .chip", { hasText: title });
   await expect(card).toContainText("PR open", { timeout: 90_000 });
 

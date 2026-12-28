@@ -694,3 +694,9 @@ test("the split route answers 400 to a non-boolean split and 502 when splitting 
   await assert.rejects(call({ split: "yes" }), (e: unknown) => e instanceof HttpError && e.status === 400 && e.message === "split must be true or false");
   await assert.rejects(call({ split: true }), (e: unknown) => e instanceof HttpError && e.status === 502 && e.message === "Could not split the ticket: HTTP 502: Bad Gateway");
 });
+
+test("the plan prompt says a separate step writes the named tests first", () => {
+  const p = planPrompt("x");
+  assert.match(p, /separate test step writes the tests you name before the build/);
+  assert.match(p, /its file, the case it covers and the acceptance criteria/);
+});
