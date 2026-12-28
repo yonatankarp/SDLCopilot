@@ -194,7 +194,7 @@ export const testsFirst = (s: TestsFirstSettings): FeatureFactory => (core) => {
         return { deny: ONLY_TESTS, how: "tests first: not a test file" };
       }
       const files = protectedFiles(ticket.id);
-      return files.length && changesTest(tool, input, ticket.worktree, files.map(escape))
+      return files.length && changesTest(tool, input, ticket.worktree, files.map(escape), job.conflicts)
         ? { ask: "A run wants to change a test written before the build", how: "asked you (test written before the build)" }
         : undefined;
     },

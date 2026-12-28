@@ -146,6 +146,13 @@ test("the agent's Bash: sandboxed in the build, test files read-only in a fix ru
   assert.deepEqual(calls[1].sandbox!.filesystem?.denyWrite?.toSorted(), [...[".git", "test/math.test.js", "test/new.test.js"].map((f) => path.join(wt, f)), ...gitReadOnly, ...gradleScripts].toSorted());
 
   s = settled();
+  lab.enqueue("t-1", "resolve conflicts", { resume: true, fix: true, conflicts: ["test/math.test.js"] });
+  await s;
+  const resolving = calls.pop()!.sandbox!.filesystem?.denyWrite;
+  assert.ok(!resolving?.includes(path.join(wt, "test/math.test.js")), "the conflicted test is writable");
+  assert.ok(resolving?.includes(path.join(wt, "test/new.test.js")), "every other test stays read-only");
+
+  s = settled();
   lab.enqueue("t-1", "plan", { phase: "plan" });
   await s;
   assert.equal(calls[2].sandbox, undefined, "the plan has no Bash");
