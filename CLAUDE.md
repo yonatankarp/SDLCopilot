@@ -78,3 +78,11 @@ CI steps the check leaves out:
 - The `audit` job (`node ci/audit.ts`; pull requests, pushes, nightly, manual) checks the advisory database, not the code: a new advisory would fail every ticket. On pull requests it also fetches the base branch from GitHub.
 - The `e2e` job (`npm run e2e`; pull requests, pushes, nightly, manual) needs Chromium and system packages installed outside the sandbox, and it starts the real sandbox.
 - The nightly report (`test.yml`, nightly), the evals reminder (`evals.yml`, pull requests) and Dependabot auto-merge (`dependabot.yml`, Dependabot pull requests) need a GitHub token and GitHub events, and they check no code.
+
+
+## New phase
+- A new phase adds a column to the steps track. Do not set a `label` that differs from the capitalised phase name: `test/core/app.test.ts` asserts the steps list, and only a differing label is listed. Check that the e2e test "no step name is cut off" still passes at the track's width, and that e2e assertions on `.item.<feature>` match by text, not `.first()`.
+
+
+## Shared constants
+- A feature may not import another feature. If two features need the same constant or helper (for example `docs/agentic`, the artifacts root), move it to `src/core` and import it in both. Do not copy it. Say in the handoff what moved to core.
