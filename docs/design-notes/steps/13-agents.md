@@ -29,6 +29,7 @@ We tried it before building it, and what we saw decided the design:
 - **A refused edit ends Codex's whole turn.** The adapter then tells it why in the same session and lets it go on, at most three times.
 - **Tokens per call come without a split.** During a turn the only number is a call's total, so what the call before had is priced as cached and the rest as new input. The turn's own count replaces that at its end.
 - **Typed answers are a tool.** ACP has none, so the agent calls `submit_result`, checked against the phase's schema.
+- **The agent isn't trusted, though it is jailed.** It can write to its run's folder, so the lab checks the answer there again and follows no link. It can leave processes behind that hold its output open, so the lab waits for its process to exit, not for its output to end, and the jail stops what is left. The jail also stops by itself when the lab is gone. On macOS it finds what is left by looking once a second, so a process that leaves its parent in between can be missed: it stays in the sandbox, but runs on.
 
 Not built: resuming a session. Only phases with a session of their own run on it, so nothing resumes; the shared tests check it for adapters that promise it.
 
@@ -46,4 +47,4 @@ The stored record: an item's `tool` and `input` are the agent's own words, and a
 
 ## Tests
 
-The tests' fakes still play the SDK's `query`, now behind the real Claude adapter, so the whole suite checks the adapter as well. `test/agents/contract.ts` is what every adapter owes the lab; it runs against Claude's adapter, the ACP adapter (over a scripted agent in a process of its own) and a fake agent. `test/core/sandbox.test.ts` runs a program in Codex's real sandbox and has it try to change the worktree. The one ticket on the real SDK is in the e2e tests.
+The tests' fakes still play the SDK's `query`, now behind the real Claude adapter, so the whole suite checks the adapter as well. `test/agents/contract.ts` is what every adapter owes the lab; it runs against Claude's adapter, the ACP adapter (over a scripted agent in a process of its own) and a fake agent. `test/core/sandbox.test.ts` runs a program in Codex's real sandbox and has it try to get out, and kills the lab to see the agent end. The one ticket on the real SDK is in the e2e tests.

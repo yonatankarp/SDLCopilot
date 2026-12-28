@@ -194,11 +194,18 @@ test("writable folders are readable and writable in the policy, on top of the us
 test("AC5: the whole agent process is jailed: no write to the worktree by any program, no reading your home, no other host", { skip: win ? "Codex doesn't run on Windows" : sbx.skip }, async () => {
   const { p } = fixture();
   const at = (d: string) => (fs.mkdirSync(path.join(p.home, d), { recursive: true }), path.join(p.home, d));
-  const dir = at("run"), home = at("lab/codex");
-  fs.writeFileSync(path.join(p.home, "lab", "lab.db"), "s3cret");
+  // The lab's data and the ticket's repository outside your home, so each is closed on its own.
+  const outside = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "lab-outside-")));
+  const dir = at("run"), home = path.join(outside, "lab", "codex"), git = path.join(outside, "repo", ".git");
+  fs.mkdirSync(home, { recursive: true });
+  fs.mkdirSync(path.join(git, "worktrees", "t-1"), { recursive: true });
+  fs.writeFileSync(path.join(git, "config"), "s3cret");
+  fs.rmSync(path.join(p.worktree, ".git"), { recursive: true, force: true });
+  fs.writeFileSync(path.join(p.worktree, ".git"), `gitdir: ${path.join(git, "worktrees", "t-1")}\n`);
+  fs.writeFileSync(path.join(outside, "lab", "lab.db"), "s3cret");
   const agent = path.join(dir, "agent.cjs");
   fs.writeFileSync(agent, `
-    const fs = require("fs"), { execFileSync } = require("child_process"), out = {};
+    const fs = require("fs"), { execFileSync, spawn } = require("child_process"), out = {};
     const attempt = (name, f) => { try { out[name] = String(f() ?? "ok"); } catch (e) { out[name] = "failed"; } };
     const wt = ${JSON.stringify(p.worktree)}, home = ${JSON.stringify(p.home)};
     attempt("read", () => fs.readFileSync(wt + "/code.txt", "utf8"));
@@ -207,13 +214,20 @@ test("AC5: the whole agent process is jailed: no write to the worktree by any pr
     attempt("remove", () => fs.rmSync(wt + "/code.txt"));
     attempt("command", () => execFileSync("/bin/sh", ["-c", "echo gone > '" + wt + "/code.txt'"], { stdio: "ignore" }));
     attempt("secret", () => fs.readFileSync(home + "/secret.txt", "utf8"));
-    attempt("labData", () => fs.readFileSync(home + "/lab/lab.db", "utf8"));
+    attempt("labData", () => fs.readFileSync(${JSON.stringify(path.join(outside, "lab", "lab.db"))}, "utf8"));
+    attempt("gitRead", () => fs.readFileSync(${JSON.stringify(path.join(git, "config"))}, "utf8"));
+    attempt("gitWrite", () => fs.writeFileSync(${JSON.stringify(path.join(git, "config"))}, "gone"));
+    attempt("shared", () => fs.writeFileSync("/tmp/claude/lab-test-" + process.pid, "x"));
+    attempt("temp", () => fs.mkdtempSync(require("os").tmpdir() + "/x-"));
+    const left = spawn(process.execPath, ["-e", "setTimeout(() => {}, 20000)"], { detached: true, stdio: "ignore" });
+    left.unref();
+    out.left = left.pid;
     attempt("own", () => fs.writeFileSync(${JSON.stringify(home)} + "/session", "x"));
-    attempt("net", () => execFileSync("curl", ["-sf", "--max-time", "5", "https://example.com"], { stdio: "ignore" }));
-    console.log(JSON.stringify(out));`);
+    try { execFileSync("curl", ["-sS", "--max-time", "5", "https://example.com"], { stdio: "pipe" }); out.net = "ok"; } catch (e) { out.net = String(e.stderr); }
+    setTimeout(() => console.log(JSON.stringify(out)), 1500); // the jail looks at what runs once a second`);
   const jail = codexJail({ command: process.execPath, dir, worktree: p.worktree, home, env: process.env, userHome: p.home });
   jail.command.push(agent);
-  const child = spawn(process.execPath, [path.join(import.meta.dirname, "../../src/agents/acp/jail.ts"), JSON.stringify(jail)], { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [path.join(import.meta.dirname, "../../src/agents/acp/jail.ts"), JSON.stringify(jail)], { cwd: dir, env: { ...process.env, CLAUDE_CODE_TMPDIR: dir }, stdio: ["ignore", "pipe", "pipe"] });
   let out = "", err = "";
   child.stdout.on("data", (d) => (out += d));
   child.stderr.on("data", (d) => (err += d));
@@ -222,8 +236,28 @@ test("AC5: the whole agent process is jailed: no write to the worktree by any pr
   const got = JSON.parse(out);
   assert.equal(got.read, "code");
   assert.equal(got.own, "ok");
-  for (const k of ["edit", "create", "remove", "command", "secret", "labData", "net"]) assert.notEqual(got[k], "ok", k);
+  assert.ok(got.temp.startsWith(dir), `its temporary files stay in the run's folder: ${got.temp}`);
+  assert.match(got.net, /403/, "the sandbox's own proxy refused the host");
+  // On Linux its number is the sandbox's own, and says nothing out here.
+  if (process.platform === "darwin") await until(() => { try { process.kill(got.left, 0); return false; } catch { return true; } }, "the end of what it left behind");
+  assert.equal(fs.readFileSync(path.join(git, "config"), "utf8"), "s3cret");
+  for (const k of ["edit", "create", "remove", "command", "secret", "labData", "gitRead", "gitWrite", "shared"]) assert.notEqual(got[k], "ok", k);
   assert.ok(!JSON.stringify(got).includes("s3cret"));
   assert.equal(fs.readFileSync(path.join(p.worktree, "code.txt"), "utf8"), "code");
   assert.ok(!fs.existsSync(path.join(p.worktree, "new.txt")));
+});
+
+test("the agent ends with the lab: killed outright, the lab leaves no agent running and spending", { skip: win ? "Codex doesn't run on Windows" : sbx.skip }, async () => {
+  const { p } = fixture();
+  const at = (d: string) => (fs.mkdirSync(path.join(p.home, d), { recursive: true }), path.join(p.home, d));
+  const dir = at("run"), home = at("lab/codex"), beat = path.join(dir, "beat");
+  const agent = path.join(dir, "agent.cjs");
+  // It doesn't care that its input ended.
+  fs.writeFileSync(agent, `setInterval(() => require("fs").writeFileSync(${JSON.stringify(beat)}, String(Date.now())), 100); setTimeout(() => process.exit(), 30000);`);
+  const jail = codexJail({ command: process.execPath, dir, worktree: p.worktree, home, env: process.env, userHome: p.home });
+  jail.command.push(agent);
+  const args = [path.join(import.meta.dirname, "../../src/agents/acp/jail.ts"), JSON.stringify(jail)];
+  const lab = spawn(process.execPath, ["-e", `require("child_process").spawn(process.execPath, ${JSON.stringify(args)}, { cwd: ${JSON.stringify(dir)}, stdio: ["pipe", "ignore", "ignore"] }); setTimeout(() => {}, 30000)`], { stdio: "ignore" });
+  await until(() => fs.existsSync(beat), "the agent's start").finally(() => lab.kill("SIGKILL"));
+  await until(() => Date.now() - fs.statSync(beat).mtimeMs > 1_000, "the agent's end", 15_000);
 });

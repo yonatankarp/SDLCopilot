@@ -4,7 +4,8 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import type { Agent } from "../../core/agent.ts";
-import { ENV_KEEP, realpathOr, toolchainDirs } from "../../core/sandbox.ts";
+import { isInside } from "../../core/permissions.ts";
+import { ENV_KEEP, realpathOr, RUNTIME_DIR, toolchainDirs } from "../../core/sandbox.ts";
 import type { Settings } from "../../core/settings.ts";
 import { acp, type Price } from "../acp/index.ts";
 import type { Jail } from "../acp/jail.ts";
@@ -40,7 +41,8 @@ const DOMAINS = ["chatgpt.com", "*.chatgpt.com", "auth.openai.com", "api.openai.
 const CONFIG = { features: { shell_tool: false, unified_exec: false }, web_search: "disabled", project_doc_max_bytes: 0 };
 
 /** env: the lab's, read at each run (PATH, CODEX_MODEL). home: Codex's own, apart from yours: your ~/.codex can bring tools and hooks that run without asking. */
-export function codex({ env, home }: { env: NodeJS.ProcessEnv; home: string }): Agent {
+export function codex({ env, home: at }: { env: NodeJS.ProcessEnv; home: string }): Agent {
+  const home = path.resolve(at); // it starts in another folder
   const signIn = `CODEX_HOME="${home}" ${COMMAND} login`;
   const model = () => env.CODEX_MODEL ?? CODEX_SETTINGS.CODEX_MODEL.default!;
   return acp({
@@ -57,13 +59,14 @@ export function codex({ env, home }: { env: NodeJS.ProcessEnv; home: string }): 
     },
     launch: ({ dir, cwd, worktree }) => {
       const jail = codexJail({ command: which(COMMAND, env.PATH)!, dir, worktree, home: realpathOr(home), env });
+      fs.mkdirSync(path.join(dir, "tmp"));
       const kept = Object.fromEntries(ENV_KEEP.flatMap((k) => (env[k] === undefined ? [] : [[k, env[k]]])));
       return spawn(process.execPath, [path.join(import.meta.dirname, "..", "acp", "jail.ts"), JSON.stringify(jail)], {
         cwd,
         stdio: ["pipe", "pipe", "pipe"],
         env: {
           ...kept, // no key or token of yours: Codex signs in with what is in its home
-          HOME: dir, TMPDIR: dir, CODEX_HOME: home, NO_BROWSER: "1", INITIAL_AGENT_MODE: "read-only", CODEX_CONFIG: JSON.stringify(CONFIG),
+          HOME: dir, CLAUDE_CODE_TMPDIR: path.join(dir, "tmp"), CODEX_HOME: realpathOr(home), NO_BROWSER: "1", INITIAL_AGENT_MODE: "read-only", CODEX_CONFIG: JSON.stringify(CONFIG),
           // The sandbox keeps programs from macOS's certificate service; the same certificates are in this file.
           ...(process.platform === "darwin" && { SSL_CERT_FILE: "/etc/ssl/cert.pem", CODEX_CA_CERTIFICATE: "/etc/ssl/cert.pem" }),
         },
@@ -78,17 +81,36 @@ export function codexJail(o: { command: string; dir: string; worktree: string; h
   const lab = path.join(import.meta.dirname, "..", "..", "..");
   const zod = path.dirname(realpathOr(createRequire(import.meta.url).resolve("zod/package.json")));
   const worktree = realpathOr(o.worktree);
+  // npm puts only a link in its bin folder: the program itself, and the packages it needs, are elsewhere.
+  const program = realpathOr(o.command);
+  const [around, ...inPackages] = program.split(`${path.sep}node_modules${path.sep}`);
+  const npm = inPackages.length > 0;
+  const repo = repoOf(worktree);
   return {
-    command: [o.command],
+    command: [npm ? program : o.command],
     allowedDomains: DOMAINS,
     filesystem: {
-      denyRead: [userHome, path.dirname(o.home)], // the lab's data folder too, wherever it is
+      // The lab's data folder too, and the ticket's repository, wherever they are: a remote's URL can hold a token.
+      denyRead: [userHome, path.dirname(o.home), ...(repo && !isInside(repo, userHome) ? [repo] : []), ...sharedTmp()],
       // The lab's own code and zod: its tools run in here.
-      allowRead: [worktree, o.dir, o.home, ...toolchainDirs({ ...o.env, PATH: `${o.env.PATH ?? ""}${path.delimiter}${path.dirname(process.execPath)}` }, userHome), path.join(lab, "src"), path.join(lab, "package.json"), zod],
+      allowRead: [worktree, o.dir, o.home, RUNTIME_DIR, ...(npm ? [path.join(around, "node_modules")] : []), ...toolchainDirs({ ...o.env, PATH: `${o.env.PATH ?? ""}${path.delimiter}${path.dirname(process.execPath)}` }, userHome), path.join(lab, "src"), path.join(lab, "package.json"), zod],
       allowWrite: [o.dir, o.home],
-      denyWrite: [worktree],
+      denyWrite: [worktree, ...sharedTmp()],
     },
   };
+}
+
+/** The sandbox runtime lets every program write here, and others keep their files in it. */
+const sharedTmp = () => ["/tmp/claude", "/private/tmp/claude"].filter((d) => fs.existsSync(d));
+
+/** The repository a worktree belongs to, from its .git file; null: it is a repository itself, or none. */
+function repoOf(worktree: string): string | null {
+  try {
+    const gitDir = /^gitdir: (.+)$/m.exec(fs.readFileSync(path.join(worktree, ".git"), "utf8"))![1];
+    return realpathOr(path.resolve(worktree, gitDir, "..", "..", ".."));
+  } catch {
+    return null;
+  }
 }
 
 function which(name: string, PATH = ""): string | null {

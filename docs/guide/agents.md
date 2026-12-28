@@ -22,17 +22,18 @@ If Codex isn't installed or signed in, or your account doesn't have the model, t
 
 ## What holds it
 
-- The whole Codex process runs in the lab's sandbox. It can't write the ticket's worktree, by an edit or by a command. It can't read your home folder or the lab's data, except its own Codex home, and it reaches OpenAI's hosts only.
+- The whole Codex process runs in the lab's sandbox. It can't write the ticket's worktree, by an edit or by a command. It can't read your home folder, the lab's data or the ticket's repository, except its own Codex home and the folder it is installed in, and it reaches OpenAI's hosts only.
 - It has no shell and no web search. It reads the repository through three tools of the lab's: list files, read a file, search. They refuse `.git` and anything outside the worktree.
 - It starts in an empty folder, so an `AGENTS.md` or Codex settings in the change under review don't steer it.
 - Your keys and tokens aren't in its environment.
 - Its answer has to fit the review's format. A wrong one goes back to it a few times, then the review fails.
+- It ends with its run, and with the lab, even if the lab is killed.
 
 **The code it reads goes to OpenAI**, as what Claude reads goes to Anthropic.
 
 ## Cost
 
-The lab prices the tokens Codex reports with OpenAI's API prices and stops the run at `MAX_BUDGET_USD`; the cost counts toward the ticket's cap. If you signed in with a ChatGPT plan, that is what the run would have cost, not what you are billed. While Codex works the lab knows only how many tokens each call used in all, so a run can pass its budget a little before it stops.
+The lab prices the tokens Codex reports with OpenAI's API prices and stops the run at `MAX_BUDGET_USD`; the cost counts toward the ticket's cap. If you signed in with a ChatGPT plan, that is what the run would have cost, not what you are billed. While Codex works the lab knows only how many tokens each call used in all, so a run can pass its budget a little before it stops. A Codex that reports no tokens at all fails the run, because the lab couldn't hold it to a budget.
 
 ## What it can't do yet
 

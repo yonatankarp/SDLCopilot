@@ -6,7 +6,7 @@ import { PassThrough } from "node:stream";
 import type { Ability, Action, Agent, AgentEvent, AgentRequest, AgentResult, AgentRun, Usage } from "../../core/agent.ts";
 import { usd } from "../../core/agent.ts";
 import { rpc, RpcError } from "./rpc.ts";
-import { SERVER, SUBMIT, type ToolsConfig } from "./tools.ts";
+import { answerSchema, SERVER, SUBMIT, type ToolsConfig } from "./tools.ts";
 
 // Any agent that speaks the Agent Client Protocol (agentclientprotocol.com), for phases that only read. ACP agents may
 // ask before they act but don't have to, so what holds one is around it: the vendor's `launch` puts the whole process in
@@ -36,6 +36,9 @@ export interface Vendor {
 const MAX_NUDGES = 3;
 /** How long a cancelled agent has to end its turn, with what it spent, before it is killed. */
 const GRACE_MS = 5_000;
+/** How long its process has to go before it is killed outright; the jail's own grace is 2 seconds. */
+const EXIT_MS = 5_000;
+const MAX_ANSWER = 5_000_000;
 const AUTH_REQUIRED = -32000;
 
 export function acp(v: Vendor): Agent {
@@ -68,6 +71,7 @@ function session(v: Vendor, r: AgentRequest, emit: (ev: AgentEvent) => void) {
   const out = path.join(dir, "answer.json");
   const started = Date.now();
   let child: ChildProcess | undefined;
+  let gone = false;
   let id = "";
   let peer: ReturnType<typeof rpc> | undefined;
   let why: "budget" | "turns" | "cancelled" | null = null; // the lab ended it
@@ -81,7 +85,12 @@ function session(v: Vendor, r: AgentRequest, emit: (ev: AgentEvent) => void) {
   let guess = 0; // the prompt under way, see `spend`
   let context = 0;
 
-  const kill = () => void child?.kill("SIGTERM");
+  let hard: ReturnType<typeof setTimeout> | undefined;
+  const kill = () => {
+    if (!child?.pid || gone) return;
+    child.kill("SIGTERM");
+    hard ??= setTimeout(() => child!.kill("SIGKILL"), EXIT_MS);
+  };
   function stop(reason: NonNullable<typeof why>): void {
     if (why) return;
     why = reason;
@@ -106,6 +115,7 @@ function session(v: Vendor, r: AgentRequest, emit: (ev: AgentEvent) => void) {
   }
   /** A prompt ended: its real count replaces the guess. A cancelled one may not have all of it, so never less than guessed. */
   function settle(u: any): void {
+    if (!why && !guess && typeof u?.inputTokens !== "number") throw new Error(`${v.label} didn't say how many tokens it used, so the lab can't hold it to a budget.`);
     const n = (x: unknown) => (typeof x === "number" ? x : 0);
     const t = { input: n(u?.inputTokens), cacheRead: n(u?.cachedReadTokens), cacheWrite: n(u?.cachedWriteTokens), output: n(u?.outputTokens) };
     for (const k of Object.keys(t) as (keyof Usage)[]) usage[k] += t[k];
@@ -181,7 +191,8 @@ function session(v: Vendor, r: AgentRequest, emit: (ev: AgentEvent) => void) {
     fs.mkdirSync(cwd);
     const config = path.join(dir, "tools.json");
     fs.writeFileSync(config, JSON.stringify({ root: r.cwd!, schema: r.schema, out } satisfies ToolsConfig));
-    child = v.launch({ dir, cwd, worktree: r.cwd! });
+    const c = (child = v.launch({ dir, cwd, worktree: r.cwd! }));
+    c.on("exit", () => ((gone = true), clearTimeout(hard)));
     let stderr = "";
     child.stderr!.on("data", (d) => (stderr = (stderr + d).slice(-2000)));
     peer = rpc(child.stdout!, child.stdin!, (method, params) => {
@@ -190,7 +201,12 @@ function session(v: Vendor, r: AgentRequest, emit: (ev: AgentEvent) => void) {
       throw new RpcError(`The lab has no ${method}`, -32601); // no files, no terminals: we said so in initialize
     });
     child.on("error", (e) => peer!.close(e));
-    child.on("close", (code) => peer!.close(new Error(`${v.label} ended by itself (exit ${code})${stderr.trim() ? `: ${stderr.trim()}` : ""}`)));
+    // exit, not close: a program it left behind can hold its output open for ever. A moment for its last words.
+    c.on("exit", (code) => setTimeout(() => {
+      peer!.close(new Error(`${v.label} ended by itself (exit ${code})${stderr.trim() ? `: ${stderr.trim()}` : ""}`));
+      c.stdout!.destroy();
+      c.stderr!.destroy();
+    }, 200));
 
     const init = await peer.request("initialize", { protocolVersion: 1, clientInfo: { name: "lab", version: "1" }, clientCapabilities: {} });
     if (init.protocolVersion !== 1) throw new Error(`${v.label} speaks version ${init.protocolVersion} of the Agent Client Protocol; the lab knows version 1.`);
@@ -215,7 +231,7 @@ function session(v: Vendor, r: AgentRequest, emit: (ev: AgentEvent) => void) {
       const end = await peer.request("session/prompt", { sessionId: id, prompt: [{ type: "text", text: prompt }] });
       flush();
       settle(end.usage);
-      const answer = r.schema && fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, "utf8")) : undefined;
+      const answer = r.schema && readAnswer(out, r.schema);
       if (answer !== undefined && why !== "cancelled") return { stop: "finished", detail: end.stopReason, output: answer };
       if (why) return { stop: why, detail: why };
       if (spent > r.maxBudgetUsd) return { stop: "budget", detail: "budget" };
@@ -238,15 +254,37 @@ function session(v: Vendor, r: AgentRequest, emit: (ev: AgentEvent) => void) {
       const signIn = e instanceof RpcError && e.code === AUTH_REQUIRED;
       return { stop: "failed" as const, detail: signIn ? "not signed in" : "failed", errors: [signIn ? v.signIn() : e.message] };
     })
-    .then((end): AgentResult => {
+    .then(async (end): Promise<AgentResult> => {
       flush();
       clearTimeout(grace);
       r.signal.removeEventListener("abort", abort);
-      kill();
-      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+      // Its process first: the ticket doesn't go on beside it, and it could still write to the folder.
+      if (child?.pid && !gone) {
+        await new Promise((ended) => (child!.once("exit", ended), kill()));
+      }
+      try {
+        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
+      } catch (e) {
+        console.error(`Could not remove ${dir}: ${(e as Error).message}`); // in the system's temp folder: not worth the run
+      }
       return { type: "result", text: lastText, errors: [], ...end, costUsd: usd(spent + guess), turns, usage, ms: Date.now() - started };
     });
   return { done, stop, kill };
+}
+
+/** The answer in the run's file, if it is one. The agent can write there, so it is checked as if it came from outside. */
+function readAnswer(file: string, schema: Record<string, unknown>): unknown {
+  let fd: number | undefined;
+  try {
+    // No link to follow, no pipe to wait on.
+    fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    const s = fs.fstatSync(fd);
+    return s.isFile() && s.size <= MAX_ANSWER ? answerSchema(schema).safeParse(JSON.parse(fs.readFileSync(fd, "utf8"))).data : undefined;
+  } catch {
+    return undefined;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
 }
 
 /** What the agent has to know about the lab, after its task. */

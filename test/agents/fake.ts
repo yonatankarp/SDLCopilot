@@ -1,3 +1,4 @@
+import type { Trick } from "./acp-agent.ts";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -69,7 +70,7 @@ export function fakeAgent(moves: Move[], o: { name?: string; can?: Capability[];
 }
 
 /** The real ACP adapter over a scripted agent (acp-agent.ts), a process of its own but in no sandbox. A token costs $1 a million. */
-export function scriptedAcp(moves: Move[], o: { vendor?: Partial<Vendor>; log?: string; auth?: boolean } = {}): Agent {
+export function scriptedAcp(moves: Move[], o: { vendor?: Partial<Vendor>; log?: string; auth?: boolean; trick?: Trick } = {}): Agent {
   return acp({
     name: "codex",
     label: "Codex",
@@ -79,7 +80,7 @@ export function scriptedAcp(moves: Move[], o: { vendor?: Partial<Vendor>; log?: 
     price: () => ({ input: 1, cached: 1, cacheWrite: 1, output: 1 }),
     signIn: () => "Sign in first.",
     launch: ({ cwd, worktree }) =>
-      spawn(process.execPath, [path.join(import.meta.dirname, "acp-agent.ts")], { cwd, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, MOVES: JSON.stringify({ moves, worktree, log: o.log, auth: o.auth }) } }),
+      spawn(process.execPath, [path.join(import.meta.dirname, "acp-agent.ts")], { cwd, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, MOVES: JSON.stringify({ moves, worktree, log: o.log, auth: o.auth, trick: o.trick }) } }),
     ...o.vendor,
   });
 }

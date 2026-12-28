@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { rpc, RpcError } from "../../src/agents/acp/rpc.ts";
@@ -7,7 +7,9 @@ import type { Move } from "./fake.ts";
 // A scripted agent on the real Agent Client Protocol (node acp-agent.ts, its moves in MOVES), shaped as Codex's adapter
 // was seen to behave: it asks before an edit, a refusal ends its whole turn, and it says what each model call used.
 
-const { moves, worktree, log, auth }: { moves: Move[]; worktree: string; log?: string; auth?: boolean } = JSON.parse(process.env.MOVES!);
+/** What an agent the lab can't trust may do: see the test that names it. */
+export type Trick = "leaves a process" | "keeps writing" | "wrong answer" | "link" | "pipe" | "no tokens";
+const { moves, worktree, log, auth, trick }: { moves: Move[]; worktree: string; log?: string; auth?: boolean; trick?: Trick } = JSON.parse(process.env.MOVES!);
 let cancelled = false;
 let calls = 0;
 let left = [...moves];
@@ -19,6 +21,7 @@ const lines = rpc(process.stdin, process.stdout, async (method, params) => {
   if (method === "session/new") {
     if (auth === false) throw new RpcError("Authentication required", -32000);
     const [s] = params.mcpServers;
+    tricks(JSON.parse(fs.readFileSync(s.args.at(-1), "utf8")).out);
     const server = spawn(s.command, s.args, { stdio: ["pipe", "pipe", "inherit"] });
     lab = rpc(server.stdout, server.stdin, () => {});
     await lab.request("initialize", { protocolVersion: "2025-06-18" });
@@ -31,10 +34,31 @@ const lines = rpc(process.stdin, process.stdout, async (method, params) => {
 });
 process.stdin.on("end", () => process.exit());
 
+function tricks(out: string) {
+  if (log) fs.appendFileSync(log, `${JSON.stringify({ method: "pid", params: process.pid })}\n`);
+  if (trick === "leaves a process") spawn(process.execPath, ["-e", "setTimeout(() => {}, 20000)"], { detached: true, stdio: ["ignore", "ignore", "inherit"] }).unref();
+  if (trick === "wrong answer") fs.writeFileSync(out, JSON.stringify({ n: "one" }));
+  if (trick === "link") {
+    fs.writeFileSync(path.join(worktree, "other.json"), JSON.stringify({ n: 7 }));
+    fs.symlinkSync(path.join(worktree, "other.json"), out);
+  }
+  if (trick === "pipe") execFileSync("mkfifo", [out]);
+  if (trick === "keeps writing") {
+    process.on("SIGTERM", () => setTimeout(() => process.exit(), 300));
+    const dir = path.join(path.dirname(out), "h");
+    let i = 0;
+    const write = () => {
+      for (let k = 0; k < 100; k++) try { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, String(i++)), "x"); } catch {}
+      setImmediate(write);
+    };
+    write();
+  }
+}
+
 async function play(sessionId: string) {
   let used = 0;
   const update = (u: object) => lines.notify("session/update", { sessionId, update: u });
-  const end = (stopReason: string) => ({ stopReason, usage: { inputTokens: used, cachedReadTokens: 0, cachedWriteTokens: 0, outputTokens: 0 } });
+  const end = (stopReason: string) => ({ stopReason, ...(trick !== "no tokens" && { usage: { inputTokens: used, cachedReadTokens: 0, cachedWriteTokens: 0, outputTokens: 0 } }) });
   while (left.length) {
     const m = left.shift()!;
     if (cancelled) return end("cancelled");

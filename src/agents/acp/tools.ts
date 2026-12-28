@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import vm from "node:vm";
 import { z } from "zod";
 import { relativeInside } from "../../core/permissions.ts";
 import { rpc, RpcError } from "./rpc.ts";
@@ -14,6 +15,8 @@ export interface ToolsConfig {
   schema?: Record<string, unknown>;
   /** Where a valid answer goes. */
   out: string;
+  /** How long one search may take (default SEARCH_MS). */
+  searchMs?: number;
 }
 
 /** The server's name to the agent. */
@@ -23,6 +26,8 @@ const MAX_CHARS = 60_000;
 const MAX_FILE = 2_000_000;
 /** Wrong answers the agent hears about in full; after that it is told to stop, and the run fails. */
 const MAX_TRIES = 3;
+/** The agent writes the pattern, and some take for ever. */
+const SEARCH_MS = 10_000;
 
 const str = (description: string) => ({ type: "string", description });
 const TOOLS = [
@@ -66,11 +71,14 @@ function capped(lines: Iterable<string>): string {
   return out.join("\n");
 }
 
+/** The answer's check. The lab checks again what the run's file holds: the agent can write there. */
+export const answerSchema = (schema: Record<string, unknown>) => z.fromJSONSchema(schema as Parameters<typeof z.fromJSONSchema>[0]);
+
 /** The tools as the MCP server calls them; a thrown error is what the agent hears. */
 export function labTools(c: ToolsConfig) {
   const root = fs.realpathSync.native(c.root);
   const show = (f: string) => path.relative(root, f).split(path.sep).join("/");
-  const answer = c.schema && z.fromJSONSchema(c.schema as Parameters<typeof z.fromJSONSchema>[0]);
+  const answer = c.schema && answerSchema(c.schema);
   let tries = 0;
   const run: Record<string, (a: any) => string> = {
     list_files: ({ path: p }) => capped((function* () { for (const f of walk(inside(root, p))) yield show(f); })()) || "No files.",
@@ -80,13 +88,14 @@ export function labTools(c: ToolsConfig) {
     },
     search: ({ pattern, path: p }) => {
       const re = new RegExp(pattern);
-      return capped((function* () {
+      const found = () => capped((function* () {
         for (const f of walk(inside(root, p))) {
           let s: string;
           try { s = text(f); } catch { continue; }
           for (const [i, l] of s.split("\n").entries()) if (re.test(l)) yield `${show(f)}:${i + 1}: ${l.slice(0, 300)}`;
         }
-      })()) || "No matches.";
+      })());
+      return (vm.runInNewContext("found()", { found }, { timeout: c.searchMs ?? SEARCH_MS }) as string) || "No matches.";
     },
     ...(answer && {
       [SUBMIT]: (a) => {

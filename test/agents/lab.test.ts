@@ -98,7 +98,7 @@ const REVIEW = { summary: "It subtracts.", findings: [] as object[], criteria: [
 const BLOCKING = { id: "", severity: "blocking", file: "math.js", title: "add subtracts", detail: "Use +." };
 
 /** A ticket built by one agent and reviewed by Codex's adapter over a scripted agent: rounds are the reviews' moves, in order. */
-function reviewedByCodex(rounds: Move[][], over: { env?: Record<string, string>; maxBudgetUsd?: number } = {}) {
+function reviewedByCodex(rounds: Move[][], over: { env?: Record<string, string>; maxBudgetUsd?: number; maxTicketUsd?: number } = {}) {
   const store = openStore(":memory:");
   const built: AgentRequest[] = [];
   const builder = fakeAgent([{ say: "Built it." }, { spend: 0.01 }], { name: "claude", seen: built });
@@ -109,7 +109,7 @@ function reviewedByCodex(rounds: Move[][], over: { env?: Record<string, string>;
   const env: Record<string, string> = { AGENT_REVIEW: "codex", AGENT_SECURITY: "codex", ...over.env };
   const lab = makeLab({
     store, agent: builder, review: { maxRounds: 2, diff: () => "+change" }, security: { maxRounds: 1, diff: () => "+change", patterns: [] },
-    over: { others: [reviewer], env, ...(over.maxBudgetUsd && { maxBudgetUsd: over.maxBudgetUsd, maxBuildBudgetUsd: 1 }) },
+    over: { others: [reviewer], env, ...(over.maxBudgetUsd && { maxBudgetUsd: over.maxBudgetUsd, maxBuildBudgetUsd: 1 }), ...(over.maxTicketUsd && { maxTicketUsd: over.maxTicketUsd }) },
   });
   lab.enqueue("t-1", "Build it.");
   const end = () => until(() => ["done", "failed", "review_failed", "security_failed", "cost_cap"].includes(store.getTicket("t-1")!.status), "the end", 20_000);
@@ -170,6 +170,14 @@ test("AC7: a Codex review over its budget is cancelled, and what it cost counts 
   assert.equal(store.getTicket("t-1")!.status, "review_failed");
   assert.equal(store.getTicket("t-1")!.costUsd, 0.07, "the build's 0.01 and the review's 0.06");
   assert.ok(!store.listItems("t-1").some((i) => i.kind === "review"), "its answer didn't count");
+});
+
+test("AC7: what Codex spends counts toward the ticket's cap: its review reaches it, and the fix it asks for waits for you", async () => {
+  const { store, built, end } = reviewedByCodex([[{ spend: 0.06 }, { answer: { ...REVIEW, findings: [BLOCKING] } }]], { maxTicketUsd: 0.05 });
+  await end();
+  assert.equal(store.getTicket("t-1")!.status, "cost_cap");
+  assert.equal(store.getTicket("t-1")!.costUsd, 0.07);
+  assert.equal(built.length, 1, "no fix run");
 });
 
 test("AC8: Codex missing or not signed in stops the ticket with what to do; Claude doesn't review instead", { skip: process.platform === "win32" }, async () => {

@@ -7,10 +7,11 @@ import { type Agent, agentFor, type AgentEvent, type AgentRequest, type AgentRes
 import { claude } from "../../src/agents/claude/index.ts";
 import { toAction } from "../../src/agents/acp/index.ts";
 import { labTools } from "../../src/agents/acp/tools.ts";
+import { RUNTIME_DIR } from "../../src/core/sandbox.ts";
 import { codex, CODEX_SETTINGS, codexJail } from "../../src/agents/codex/index.ts";
 import { REVIEW_SCHEMA } from "../../src/features/review/prompts.ts";
 import { SECURITY_SCHEMA } from "../../src/features/security/prompts.ts";
-import { committedRepo } from "../lab.ts";
+import { committedRepo, until } from "../lab.ts";
 import { type Move, scriptedAcp } from "./fake.ts";
 
 // What the ACP adapter adds to the shared contract (contract.ts), and Codex on top of it. The real sandbox: test/core/sandbox.test.ts.
@@ -106,6 +107,51 @@ test("cost: what a call had before is priced as cached, a run over its turns sto
   assert.deepEqual([turns.result.stop, turns.result.turns], ["turns", 2]);
 });
 
+const gone = (pid: number) => { try { process.kill(pid, 0); return false; } catch { return true; } };
+
+test("cancel ends the agent's process before the run ends, even when something it left behind holds its output open", { skip: process.platform === "win32" }, async () => {
+  for (const trick of [undefined, "leaves a process"] as const) {
+    const stop = new AbortController();
+    const log = path.join(tmp(), "log");
+    const pid = () => Number(/"pid","params":(\d+)/.exec(fs.existsSync(log) ? fs.readFileSync(log, "utf8") : "")?.[1]);
+    const run = play([{ wait: true }], { signal: stop.signal }, { log, trick });
+    await until(() => !!pid(), "the agent's start");
+    const at = Date.now();
+    stop.abort();
+    assert.equal((await run).result.stop, "cancelled");
+    assert.ok(Date.now() - at < 5_000, `${trick}: it took ${Date.now() - at} ms`);
+    assert.ok(gone(pid()), "its process is gone");
+  }
+});
+
+test("an agent that still writes to its folder while it is stopped: the run ends as it should, and the folder goes", { skip: process.platform === "win32" }, async () => {
+  const { result, calls } = await play([good], {}, { trick: "keeps writing" });
+  assert.deepEqual([result.stop, result.output], ["finished", { n: 1 }]);
+  assert.ok(!fs.existsSync(calls.find((c) => c.method === "session/new")!.params.cwd));
+});
+
+test("an answer the agent wrote by itself, not through submit_result: checked again, and never a link or a pipe", { skip: process.platform === "win32" }, async () => {
+  for (const trick of ["wrong answer", "link", "pipe"] as const) {
+    const { result } = await play([{ say: "Done." }], {}, { trick });
+    assert.deepEqual([trick, result.stop, result.output], [trick, "failed", undefined]);
+  }
+});
+
+test("an agent that doesn't say what it used can't be held to a budget: the run fails and says so", async () => {
+  const { result } = await play([good], {}, { trick: "no tokens" });
+  assert.equal(result.stop, "failed");
+  assert.match(result.errors[0], /Codex didn't say how many tokens it used/);
+  assert.equal(result.output, undefined);
+});
+
+test("a search that would never end is stopped, and the tools go on", () => {
+  const root = tmp();
+  fs.writeFileSync(path.join(root, "a.txt"), `${"a".repeat(60)}!`);
+  const { run } = labTools({ root, out: path.join(root, "out"), searchMs: 200 });
+  assert.throws(() => run.search({ pattern: "^(a+)+$" }), /timed out/);
+  assert.match(run.search({ pattern: "a!" }), /a\.txt:1/);
+});
+
 test("the lab's tools read the worktree and nothing else", () => {
   const root = committedRepo(), outside = tmp();
   fs.writeFileSync(path.join(outside, "secret.txt"), "s3cret");
@@ -186,11 +232,21 @@ test("Codex's process gets no secret of yours, and a config with no shell and no
 test("Codex's sandbox: the worktree read only, your home closed, OpenAI's hosts and no others", () => {
   const user = tmp();
   const at = (p: string) => (fs.mkdirSync(path.join(user, p), { recursive: true }), path.join(user, p));
-  const o = { command: "codex-acp", dir: tmp(), worktree: at(".lab/worktrees/t-1"), home: at(".lab/codex"), env: { PATH: `${at(".nvm/v26/bin")}:/usr/bin` }, userHome: user };
-  const { filesystem: f, allowedDomains } = codexJail(o);
-  assert.deepEqual(f.denyRead, [user, path.join(user, ".lab")]);
-  assert.deepEqual(f.allowRead!.filter((p) => String(p).startsWith(user)), [o.worktree, o.home, path.join(user, ".nvm/v26")]);
-  assert.deepEqual([f.allowWrite, f.denyWrite], [[o.dir, o.home], [o.worktree]]);
+  const program = path.join(at(".npm-global/lib/node_modules/codex-acp"), "index.js"), command = path.join(at(".npm-global/bin"), "codex-acp");
+  fs.writeFileSync(program, "");
+  fs.symlinkSync(program, command);
+  // Its repository outside your home: closed on its own.
+  const repo = tmp();
+  fs.mkdirSync(path.join(repo, ".git/worktrees/t-1"), { recursive: true });
+  const o = { command, dir: tmp(), worktree: at(".lab/worktrees/t-1"), home: at(".lab/codex"), env: { PATH: `${at(".nvm/v26/bin")}:/usr/bin` }, userHome: user };
+  fs.writeFileSync(path.join(o.worktree, ".git"), `gitdir: ${path.join(repo, ".git/worktrees/t-1")}\n`);
+  const jail = codexJail(o), { filesystem: f, allowedDomains } = jail;
+  const shared = ["/tmp/claude", "/private/tmp/claude"].filter((d) => fs.existsSync(d)); // others' files; the runtime opens it
+  assert.deepEqual(f.denyRead, [user, path.join(user, ".lab"), repo, ...shared]);
+  assert.deepEqual(jail.command, [program], "npm's link leads out of the folders it may read");
+  assert.ok(f.allowRead!.includes(RUNTIME_DIR), "Linux starts a helper of the runtime's inside the sandbox");
+  assert.deepEqual(f.allowRead!.filter((p) => String(p).startsWith(user)), [o.worktree, o.home, path.join(user, ".npm-global/lib/node_modules"), path.join(user, ".nvm/v26")]);
+  assert.deepEqual([f.allowWrite, f.denyWrite], [[o.dir, o.home], [o.worktree, ...shared]]);
   assert.ok(allowedDomains.every((d) => /(^|\.)(openai|chatgpt)\.com$/.test(d)));
 });
 

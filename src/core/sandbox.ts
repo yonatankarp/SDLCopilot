@@ -32,7 +32,7 @@ const MAX_OUTPUT = 64_000;
 const KILL_GRACE_MS = 2_000;
 // The runtime's own helpers (Linux runs vendor/seccomp/*/apply-seccomp inside the sandbox): readable even when the lab
 // is installed in your home, which the sandbox denies. Before, a PATH entry in node_modules/.bin opened it by chance.
-const RUNTIME_DIR = path.dirname(fs.realpathSync(createRequire(import.meta.url).resolve("@anthropic-ai/sandbox-runtime/package.json")));
+export const RUNTIME_DIR = path.dirname(fs.realpathSync(createRequire(import.meta.url).resolve("@anthropic-ai/sandbox-runtime/package.json")));
 // Only these reach the check. Everything else (API keys, tokens in your shell env) stays out.
 // SDKMAN_*: where toolchains live (Gradle finds a project's JDK there). ANDROID_*: the Android SDK, for Android
 // Gradle builds. The last lines: what Windows programs need.
