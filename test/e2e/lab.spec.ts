@@ -736,6 +736,44 @@ test("Accept all accepts every suggestion shown, one after another", async ({ pa
   expect(decided).toEqual(["octo/demo#6<octo/demo#5:true", "octo/demo#5<octo/demo#6:true"]);
 });
 
+test("an issue someone is on already: last in the Backlog, in a section of its own, and marked in the graph and the picker", async ({ page }) => {
+  await page.route(/\/api\/issues\?repo=/, async (route) => {
+    const { github, issues } = await (await route.fetch()).json();
+    const base = { ...issues.find((i: any) => i.number === 6), blockedBy: [], claim: null };
+    const pr = { number: 42, url: "https://github.com/octo/demo/pull/42" };
+    return route.fulfill({ json: { github, issues: [{ ...base, number: 11, title: "Free one" }, { ...base, number: 12, title: "In review", claim: { pr, assignees: [] } }, { ...base, number: 13, title: "Taken one", claim: { pr: null, assignees: ["bo"] } }] } });
+  });
+  await page.goto(`/#token=${fs.readFileSync(path.join(dir, "token"), "utf8")}`);
+  await page.getByRole("navigation", { name: "Screens" }).getByRole("link", { name: /^Backlog/ }).click();
+  const backlog = page.getByRole("region", { name: "Backlog" });
+  await expect(backlog.locator(".row-title")).toHaveText(["#11 Free one", "#12 In review", "#13 Taken one"]);
+  const axe = async () => {
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      const { violations } = await new AxeBuilder({ page }).include("#backlog").withTags(["wcag2a", "wcag2aa"]).analyze();
+      expect(violations.map((v) => `${colorScheme} ${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+  };
+  const claimed = backlog.getByRole("region", { name: "Someone is on these" });
+  await expect(claimed.locator(".row-title")).toHaveText(["#12 In review", "#13 Taken one"]);
+  await expect(claimed.getByRole("link", { name: "PR #42 open" })).toHaveAttribute("href", "https://github.com/octo/demo/pull/42");
+  await expect(claimed.getByText("Assigned to bo")).toBeVisible();
+  await expect(claimed.getByRole("button", { name: "Start" })).toHaveCount(2);
+  await axe();
+  await page.screenshot({ path: test.info().outputPath("backlog.png") });
+  await backlog.getByRole("button", { name: "Graph" }).click();
+  await expect(backlog.getByRole("link", { name: "#13 Taken one: Assigned to bo" })).toBeVisible();
+  await axe();
+  await page.screenshot({ path: test.info().outputPath("graph.png") });
+  await backlog.getByRole("button", { name: "List" }).click();
+  const dialog = await openDialog(page, dir);
+  await dialog.getByRole("button", { name: "Start from an issue" }).click();
+  await expect(dialog.locator(".issue-option", { hasText: "#13 Taken one" })).toContainText("Assigned to bo");
+  await expect(dialog.locator(".issue-option", { hasText: "#11 Free one" }).locator(".claimed")).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath("picker.png") });
+});
+
 test("a backlog with no dependencies still draws its issues as unconnected boxes; one a ticket took is left out", async ({ page }) => {
   await page.route(/\/api\/issues\?repo=/, async (route) => {
     const { github, issues } = await (await route.fetch()).json();

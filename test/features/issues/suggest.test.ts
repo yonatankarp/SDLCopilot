@@ -11,7 +11,7 @@ import { MAX_LINKS, suggestPrompt, type SuggestIssue, validLinks } from "../../.
 import { gitRepo, issueNode, makeLab } from "../../lab.ts";
 
 const issue = (n: number, extra: Partial<SuggestIssue> = {}): SuggestIssue => ({
-  key: `o/r#${n}`, number: n, title: `Issue ${n}`, author: "ana", labels: [], createdAt: "2026-01-01", updatedAt: "2026-01-01", body: `Body ${n}`, blockedBy: [], association: "NONE", ...extra,
+  key: `o/r#${n}`, number: n, title: `Issue ${n}`, author: "ana", labels: [], createdAt: "2026-01-01", updatedAt: "2026-01-01", body: `Body ${n}`, blockedBy: [], claim: null, association: "NONE", ...extra,
 });
 
 test("suggested links are kept only between issues it was sent, once each, and never one already there or decided", () => {

@@ -233,6 +233,7 @@ export const issues = ({ gh, allowed, autoStart }: IssueSettings): FeatureFactor
     }
     return done;
   }
+  const said = new Set<string>();
   async function pollOnce(): Promise<{ started: string[] }> {
     const started: string[] = [];
     if (!autoStart?.enabled) return { started };
@@ -246,10 +247,15 @@ export const issues = ({ gh, allowed, autoStart }: IssueSettings): FeatureFactor
         console.error(`Auto-start: could not read the issues of ${name}: ${errText(e)}`);
       }
     }
+    for (const { name, issue: i } of fetched) {
+      if (!i.claim || !i.labels.some((l) => l.toLowerCase() === READY_LABEL) || linked(name, i.number)) continue;
+      const why = `Auto-start: left ${name}#${i.number} alone: ${i.claim.pr ? `pull request #${i.claim.pr.number} is open for it` : `it is assigned to ${i.claim.assignees.join(", ")}`}`;
+      if (!said.has(why)) said.add(why), console.log(why); // once, not at every look
+    }
     const open = new Set(fetched.map((f) => `${f.name}#${f.issue.number}`.toLowerCase()));
     const extra = accepted();
     const candidates = fetched
-      .filter(({ name, issue: i }) => i.labels.some((l) => l.toLowerCase() === READY_LABEL) && TRUSTED.includes(i.association) && !linked(name, i.number))
+      .filter(({ name, issue: i }) => i.labels.some((l) => l.toLowerCase() === READY_LABEL) && TRUSTED.includes(i.association) && !i.claim && !linked(name, i.number))
       .map((f) => ({ ...f, key: `${f.name}#${f.issue.number}`.toLowerCase() }))
       .sort((a, b) => (a.issue.createdAt < b.issue.createdAt ? -1 : a.issue.createdAt > b.issue.createdAt ? 1 : a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     for (const { name, cwd, issue: i, key } of candidates) {
@@ -304,6 +310,7 @@ export const issues = ({ gh, allowed, autoStart }: IssueSettings): FeatureFactor
         const extra = new Map<string, string[]>();
         for (const a of accepted()) extra.set(a.issue_key, [...(extra.get(a.issue_key) ?? []), a.blocker_key]);
         const list = (await listIssues(gh, name, repo)).map(({ body, ...i }) => ({ ...i, blockedBy: [...i.blockedBy, ...(extra.get(`${name}#${i.number}`.toLowerCase()) ?? [])] }));
+        list.sort((a, b) => Number(!!a.claim) - Number(!!b.claim)); // what someone is on already goes last
         // Only open blockers show (R17): the same repo's are open when they're in the open list; another repo's is looked up once.
         const openHere = new Set(list.map((i) => `${name}#${i.number}`.toLowerCase()));
         const lookups = new Map<string, Promise<boolean>>();

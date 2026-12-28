@@ -25,25 +25,37 @@ export interface BacklogIssue extends IssueSummary {
   blockedBy: string[];
   /** The author's association with the repo (OWNER, MEMBER, COLLABORATOR, CONTRIBUTOR, NONE…). */
   association: string;
+  /** Someone works on it outside the lab: an open pull request that closes it, or assignees and you aren't one. Null: nobody known. */
+  claim: Claim | null;
+}
+export interface Claim {
+  pr: { number: number; url: string } | null;
+  assignees: string[];
 }
 
-const BACKLOG_QUERY = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) {
+const BACKLOG_QUERY = `query($owner: String!, $name: String!) { viewer { login } repository(owner: $owner, name: $name) {
   issues(states: OPEN, first: 100, orderBy: { field: CREATED_AT, direction: DESC }) { nodes {
     number title body createdAt updatedAt author { login } authorAssociation labels(first: 20) { nodes { name } }
     blockedBy(first: 50) { nodes { number state repository { nameWithOwner } } }
+    assignees(first: 10) { nodes { login } } closedByPullRequestsReferences(first: 10) { nodes { number url state } }
   } } } }`;
 
 /** The open issues, with their GitHub "blocked by" links and the ones their body names, in one query. */
 export async function listIssues(gh: Gh, repo: string, cwd: string): Promise<BacklogIssue[]> {
   const [owner, name] = repo.split("/");
   const raw = JSON.parse(await gh(["api", "graphql", "-f", `query=${BACKLOG_QUERY}`, "-f", `owner=${owner}`, "-f", `name=${name}`], cwd));
+  const you = raw.data?.viewer?.login;
   return (raw.data?.repository?.issues?.nodes ?? []).map((i: any) => {
+    const open = (i.closedByPullRequestsReferences?.nodes ?? []).find((p: any) => p.state === "OPEN");
+    const logins: string[] = (i.assignees?.nodes ?? []).map((a: any) => a.login);
+    const assignees = logins.includes(you) ? [] : logins;
     const linked = (i.blockedBy?.nodes ?? []).filter((b: any) => b.state === "OPEN").map((b: any) => `${b.repository.nameWithOwner}#${b.number}`);
     const self = `${repo}#${i.number}`;
     return {
       number: i.number, title: i.title, author: i.author?.login ?? "", labels: (i.labels?.nodes ?? []).map((l: any) => l.name),
       association: i.authorAssociation ?? "NONE", createdAt: i.createdAt, updatedAt: i.updatedAt, body: i.body ?? "",
       blockedBy: [...new Set([...linked, ...bodyBlockers(repo, i.body ?? "")])].filter((b) => b !== self),
+      claim: open || assignees.length ? { pr: open ? { number: open.number, url: open.url } : null, assignees } : null,
     };
   });
 }

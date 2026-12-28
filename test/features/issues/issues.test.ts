@@ -414,6 +414,29 @@ test("closed, unlabelled or blocked issues wait", async () => {
   assert.equal(r.start.mock.callCount(), 1);
 });
 
+test("an issue someone is on already waits, and the server says why once; free again, it starts", async (t) => {
+  const log = t.mock.method(console, "log", () => {});
+  const r = readyLab();
+  const bo = { assignees: { nodes: [{ login: "bo" }] } };
+  r.backlog["octo/demo"] = [node(1, bo), node(2, { closedByPullRequestsReferences: { nodes: [{ number: 9, state: "OPEN", url: "https://github.com/octo/demo/pull/9" }] } }), node(3, { ...bo, labels: { nodes: [] } })];
+  assert.deepEqual((await r.poll()).started, []);
+  assert.deepEqual((await r.poll()).started, []);
+  assert.equal(r.calls.filter((c) => c[0] === "issue").length, 0, "no comment and no label change");
+  assert.deepEqual(log.mock.calls.map((c) => c.arguments[0]).filter((l) => String(l).startsWith("Auto-start")),
+    ["Auto-start: left octo/demo#1 alone: it is assigned to bo", "Auto-start: left octo/demo#2 alone: pull request #9 is open for it"]);
+  r.backlog["octo/demo"] = [node(1), node(2)];
+  await r.poll();
+  assert.deepEqual(startedIssues(r), ["demo#1", "demo#2"]);
+});
+
+test("the picker lists what someone is on already last", async () => {
+  const r = readyLab();
+  r.backlog["octo/demo"] = [node(9, { assignees: { nodes: [{ login: "bo" }] } }), node(8), node(7)];
+  const route = r.lab.routes().find((x) => x.path === "/api/issues")!;
+  const out = (await route.handle({ url: new URL(`http://x/api/issues?repo=${encodeURIComponent(DIRS["octo/demo"])}`), params: [] } as never)) as { issues: { number: number; claim: unknown }[] };
+  assert.deepEqual(out.issues.map((i) => [i.number, !!i.claim]), [[8, false], [7, false], [9, true]]);
+});
+
 test("one ticket per issue unless it was cancelled", async () => {
   for (const status of ["queued", "running", "needs_input", "failed", "interrupted", "pr_open", "merged"]) {
     const x = readyLab(); // a fresh lab: one linked ticket, in this status only

@@ -3,7 +3,7 @@ import { current, registerScreen } from "../core/screens.js";
 import { registerHead } from "../core/drawer.js";
 import { openNewTicket, prefillTicket, registerTicketPart } from "../core/new-ticket.js";
 import { onRedraw, redraw, repoName, shownRepo, state } from "../core/state.js";
-import { orderBacklog } from "./issues/deps.js";
+import { claimText, orderBacklog } from "./issues/deps.js";
 import { dependencyGraph } from "./issues/graph.js";
 
 // Issues: for a repo on GitHub, the new-ticket dialog offers its open issues. Picking one fills the request with
@@ -58,7 +58,7 @@ async function load() {
         const a = el("a", { href: `https://github.com/${r}/issues/${num}`, target: "_blank", rel: "noopener noreferrer" }, r.toLowerCase() === github?.toLowerCase() ? `#${num}` : k);
         return n ? [", ", a] : [a];
       });
-      return el("div", { className: "issue-option" }, b, ...(links.length ? [el("span", { className: "blocked-by" }, "blocked by ", ...links)] : []));
+      return el("div", { className: "issue-option" }, b, i.claim ? claimBadge(i) : "", ...(links.length ? [el("span", { className: "blocked-by" }, "blocked by ", ...links)] : []));
     }));
     link.disabled = !issues.length;
     link.textContent = issues.length ? "Start from an issue" : "No open issues";
@@ -71,6 +71,13 @@ async function load() {
     link.hidden = true;
     note.replaceChildren(loadFailed("the issues", err));
   }
+}
+
+/** Who is on it already; a pull request is a link. */
+function claimBadge(i) {
+  const { pr } = i.claim;
+  const text = claimText(i);
+  return pr ? el("a", { className: "claimed", href: pr.url, target: "_blank", rel: "noopener noreferrer" }, text) : el("span", { className: "claimed" }, text);
 }
 
 link.onclick = () => {
@@ -261,7 +268,8 @@ function backlogRow(i, anyBlocked) {
   start.onclick = () => startFrom(i);
   const name = el("a", { className: "row-title", href: `https://github.com/${i.github}/issues/${i.number}`, target: "_blank", rel: "noopener noreferrer" }, `#${i.number} ${i.title}`);
   const deps = i.cycle ? [el("span", { className: "dep cycle", title: "These issues wait on each other, so they can't be ordered" }, "In a dependency cycle")] : [];
-  if (i.ready && anyBlocked) deps.push(el("span", { className: "dep ready" }, "Ready"));
+  if (i.claim) deps.unshift(claimBadge(i));
+  if (i.ready && anyBlocked && !i.claim) deps.push(el("span", { className: "dep ready" }, "Ready"));
   for (const b of i.blockers) {
     const [repo, n] = b.split("#");
     deps.push(el("a", { className: "dep blocked", href: `https://github.com/${repo}/issues/${n}`, target: "_blank", rel: "noopener noreferrer" }, `Blocked by ${refText(i, b)}`));
@@ -293,6 +301,19 @@ onRedraw("board", () => {
   if (current().id === "backlog") drawBacklog();
 });
 
+/** The list: what you can start, then what someone is on already. */
+function backlogGroups(open) {
+  const anyBlocked = open.some((o) => o.blockers.length);
+  const rows = (issues) => el("div", { className: "backlog-list" }, ...issues.map((i) => backlogRow(i, anyBlocked)));
+  const claimed = open.filter((i) => i.claim);
+  const free = open.filter((i) => !i.claim);
+  return [
+    ...(free.length ? [rows(free)] : []),
+    ...(claimed.length ? [el("section", { className: "claimed-issues", ariaLabel: "Someone is on these" }, el("h3", {}, "Someone is on these"),
+      el("p", { className: "muted" }, "Auto-start leaves them alone. You can still start one yourself."), rows(claimed))] : []),
+  ];
+}
+
 function drawBacklog() {
   const only = shownRepo();
   const taken = takenIssues();
@@ -323,5 +344,5 @@ function drawBacklog() {
   root.replaceChildren(
     el("div", { className: "suggest-bar" }, el("h2", {}, `${open.length} open issue${open.length === 1 ? "" : "s"}`), ...tools),
     ...(links.length ? [el("div", { role: "group", ariaLabel: "Suggested dependencies", className: "backlog-list" }, ...links.map(suggestionRow), acceptAllBar(links))] : []),
-    graph || el("div", { className: "backlog-list" }, ...open.map((i) => backlogRow(i, open.some((o) => o.blockers.length)))));
+    ...(graph ? [graph] : backlogGroups(open)));
 }
