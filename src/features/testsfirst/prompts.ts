@@ -115,6 +115,21 @@ ${h.plan}
 ${decisionsBlock(h.decisions)}`;
 }
 
+/** The test step for one item of an item-by-item build: part 1's prompt, limited to that item's tests. */
+export function itemTestsPrompt(h: Handoff, item: { n: number; title: string; does: string; criteria: string[]; tests: string[] }, checkCommand: string): string {
+  return `${testsPrompt(h, checkCommand)}
+<item>
+This plan is built item by item. You are writing the tests for item ${item.n}: ${item.title}.
+${item.does}
+${item.criteria.length ? `Criteria: ${item.criteria.join(", ")}.\n` : ""}
+Write only these tests, for item ${item.n}:
+${item.tests.map((t) => `- ${t}`).join("\n")}
+
+The earlier items are built and committed. The later items' tests are written in their own turn, so don't write them. Don't change existing lines of the test files written for the earlier items; add after them. Return only the tests you wrote now.
+</item>
+`;
+}
+
 /** Tests that didn't fail go back to the test step, with the end of their command's output. */
 export function sendBackPrompt(rows: TestRow[], unlisted: string[]): string {
   const bullets = rows.filter((r) => r.before !== "failed").map((r) =>
@@ -141,11 +156,13 @@ export function renderRound(rows: TestRow[], unlisted: string[] = []): string {
 }
 
 type Step = { step: string; ts: number; meta: Record<string, unknown> };
-const stepsOf = (items: Item[]): Step[] => items.filter((i) => i.kind === "testsfirst").map((i) => ({ step: String(i.meta.step), ts: i.ts, meta: i.meta }));
+/** The test-first steps of one item (`item`), or of the one-run build (no `meta.item`) when `item` is undefined. */
+const stepsOf = (items: Item[], item?: number): Step[] =>
+  items.filter((i) => i.kind === "testsfirst" && (typeof i.meta.item === "number" ? i.meta.item : undefined) === item).map((i) => ({ step: String(i.meta.step), ts: i.ts, meta: i.meta }));
 
 /** The rows of the last round since the last start, with the committed step when the tests were committed. */
-export function lastRound(items: Item[]): { rows: TestRow[]; committed?: Step } {
-  const steps = stepsOf(items);
+export function lastRound(items: Item[], item?: number): { rows: TestRow[]; committed?: Step } {
+  const steps = stepsOf(items, item);
   const from = steps.findLastIndex((s) => s.step === "started") + 1;
   const mine = steps.slice(from);
   const round = mine.findLast((s) => s.step === "round");
@@ -161,16 +178,15 @@ function afterOf(items: Item[], row: TestRow, committedAt: number, commands: Set
   return c.meta.timedOut || blockedHosts(c.text) ? "couldn't run" : "failed";
 }
 
-/** The Tests first section of verification.md and the reviewer's record; null when the step never ran. */
-export function renderTestsFirst(items: Item[]): string | null {
-  const steps = stepsOf(items);
-  if (!steps.length) return null;
-  const out = ["## Tests first", ""];
+/** The body of the Tests first section (for one item, or the one-run build): its lines. */
+function renderBody(items: Item[], item?: number): string[] {
+  const steps = stepsOf(items, item);
+  const out: string[] = [];
   const started = steps.findLastIndex((s) => s.step === "started");
   const skipped = steps.findLast((s) => s.step === "skipped");
-  if (skipped && steps.lastIndexOf(skipped) > started) return [...out, `Skipped: ${String(skipped.meta.reason)}.`].join("\n");
-  const { rows, committed } = lastRound(items);
-  if (!rows.length) return [...out, committed ? "The test step listed no tests." : "The test step has not finished."].join("\n");
+  if (skipped && steps.lastIndexOf(skipped) > started) return [...out, `Skipped: ${String(skipped.meta.reason)}.`];
+  const { rows, committed } = lastRound(items, item);
+  if (!rows.length) return [...out, committed ? "The test step listed no tests." : "The test step has not finished."];
   const commands = new Set(rows.filter((r) => r.before === "failed" || r.before === "passed").map((r) => r.command));
   const anyway = !!committed?.meta.builtAnyway;
   out.push("| Test | File | Criteria | Command | Before | After |", "|---|---|---|---|---|---|");
@@ -182,5 +198,25 @@ export function renderTestsFirst(items: Item[]): string | null {
   const shared = new Map<string, string[]>();
   for (const r of rows) if (r.together && r.before === "failed") shared.set(r.command, [...(shared.get(r.command) ?? []), r.name]);
   for (const [command, names] of shared) out.push("", `Checked together: \`${command}\` ran once for ${names.map((n) => `\`${n}\``).join(", ")}, so a failure can't say which of them failed.`);
+  return out;
+}
+
+/** One item's record (its tests with before and after results, or its skip note); null when the item has no steps. */
+export function itemRecord(items: Item[], n: number): string | null {
+  return stepsOf(items, n).length ? renderBody(items, n).join("\n") : null;
+}
+
+/** The Tests first section of verification.md and the reviewer's record; null when the step never ran. In an item-by-item build, one part per item. */
+export function renderTestsFirst(items: Item[]): string | null {
+  const all = items.filter((i) => i.kind === "testsfirst");
+  if (!all.length) return null;
+  const nums = [...new Set(all.map((i) => i.meta.item).filter((n): n is number => typeof n === "number"))].sort((a, b) => a - b);
+  const out = ["## Tests first", ""];
+  if (!nums.length) return [...out, ...renderBody(items)].join("\n");
+  nums.forEach((n, k) => {
+    const title = all.findLast((i) => i.meta.item === n && typeof i.meta.itemTitle === "string")?.meta.itemTitle;
+    if (k) out.push("");
+    out.push(`### Item ${n}${title ? `: ${String(title)}` : ""}`, "", ...renderBody(items, n));
+  });
   return out.join("\n");
 }

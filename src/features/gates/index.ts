@@ -18,6 +18,7 @@ function parseTasks(v: unknown): TaskItem[] {
     does: typeof t.does === "string" ? t.does : "",
     criteria: Array.isArray(t.criteria) ? t.criteria.filter((c): c is string => typeof c === "string") : [],
     checkCommand: typeof t.checkCommand === "string" ? t.checkCommand.trim() : "",
+    tests: Array.isArray(t.tests) ? t.tests.filter((x): x is string => typeof x === "string").map((x) => x.trim()).filter(Boolean) : [],
   }));
 }
 

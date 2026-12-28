@@ -29,7 +29,8 @@ export const tasks = (): FeatureFactory => (core) => {
   }
   const current = (id: string) => rows(id).find((r) => r.state !== "done");
   const itemMode = (id: string) => rows(id).length > 0;
-  const progress = (id: string) => renderProgress(store.getTicket(id)!, rows(id), rows(id).length) ?? "";
+  const testsOf = (id: string) => (n: number) => core.feature("testsfirst")?.itemRecord(store.listItems(id), n) ?? null;
+  const progress = (id: string) => renderProgress(store.getTicket(id)!, rows(id), rows(id).length, testsOf(id)) ?? "";
 
   /** The last check run of this item (or of the full check): passed, failed, or none when it had no check. */
   function checkOf(id: string, scope: string): Row["check"] {
@@ -45,6 +46,15 @@ export const tasks = (): FeatureFactory => (core) => {
     store.updateTicket(id, { sessionId: null });
     // tasks.md is updated at each item's start too: the audit commit lands before the run begins.
     if (!opts.continuing) milestone(id, n === 1 ? "tasks planned" : `item ${n} of ${total} started`);
+    // A new item's tests are written first; a retry or continuation never writes them again (they are committed already).
+    if (!opts.continuing && core.feature("testsfirst")?.startItem(id, n, opts.note, !!opts.byYou)) return;
+    buildItem(id, n, opts);
+  }
+
+  /** Queues the item's build run (after its test step, or right away). */
+  function buildItem(id: string, n: number, opts: { continuing: boolean; note: string; byYou?: boolean }): void {
+    const total = rows(id).length;
+    store.updateTicket(id, { sessionId: null }); // the test step's session isn't the build's
     const label = `item ${n} of ${total}${opts.continuing ? ", continued" : ""}`;
     enqueue(id, gates().itemPrompt(id, n, progress(id), { continuing: opts.continuing, note: opts.note }), { label, ...(opts.byYou && { byYou: true }) }); // no resume: a fresh session
   }
@@ -68,10 +78,11 @@ export const tasks = (): FeatureFactory => (core) => {
       /** True when the approved plan is built item by item (enough task-list items). */
       itemByItem: (ticketId: string): boolean => handoff(ticketId).tasks.length >= MIN_ITEMS,
       /** What checks runs now: the current item's command, or the full command once every item is done. */
-      checkFor(ticket: Ticket): { command: string; label: string } | null {
+      buildItem: (ticketId: string, n: number, note: string, byYou: boolean): void => buildItem(ticketId, n, { continuing: false, note, byYou }),
+      checkFor(ticket: Ticket): { command: string; label: string; n?: number } | null {
         if (!itemMode(ticket.id)) return null;
         const cur = current(ticket.id);
-        if (cur) return { command: handoff(ticket.id).tasks.find((t) => t.n === cur.n)?.checkCommand ?? "", label: `item ${cur.n}` };
+        if (cur) return { command: handoff(ticket.id).tasks.find((t) => t.n === cur.n)?.checkCommand ?? "", label: `item ${cur.n}`, n: cur.n };
         const full = core.view(ticket).checkCommand;
         return { command: typeof full === "string" ? full : "", label: "full check" };
       },
@@ -145,14 +156,16 @@ export const tasks = (): FeatureFactory => (core) => {
       const cur = all.find((r) => r.state !== "done");
       return { taskProgress: { n: cur ? cur.n : all.length, total: all.length, title: cur ? cur.title : "full check and review", stopped: stopped(t.status) } };
     },
-    artifacts: (t: Ticket) => ({ "tasks.md": renderProgress(t, rows(t.id), rows(t.id).length) }),
+    artifacts: (t: Ticket) => ({ "tasks.md": renderProgress(t, rows(t.id), rows(t.id).length, testsOf(t.id)) }),
   };
 };
 
 export interface TasksApi {
   start: (ticketId: string, note: string, byYou?: boolean) => boolean;
   itemByItem: (ticketId: string) => boolean;
-  checkFor: (ticket: Ticket) => { command: string; label: string } | null;
+  /** Queues item n's build run, after its test step. */
+  buildItem: (ticketId: string, n: number, note: string, byYou: boolean) => void;
+  checkFor: (ticket: Ticket) => { command: string; label: string; n?: number } | null;
 }
 
 declare module "../../core/feature.ts" {

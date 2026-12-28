@@ -103,6 +103,8 @@ export interface TaskItem {
   does: string;
   criteria: string[];
   checkCommand: string;
+  /** The names of the tests (from Changes) this item's test step writes right before the item is built. */
+  tests: string[];
 }
 export interface PlanOutput {
   plan: string;
@@ -130,8 +132,9 @@ export function planSchema(extra: { key: string; schema: Record<string, unknown>
             does: { type: "string", description: "What it changes, pointing at the plan's Changes" },
             criteria: { type: "array", items: { type: "string" }, description: "The acceptance criteria (AC1, ...) it helps prove; empty without a spec" },
             checkCommand: { type: "string", description: "One command that proves this item" },
+            tests: { type: "array", items: { type: "string" }, description: "The names of the tests (from Changes) this item's test step writes right before the item is built; empty when the item adds none" },
           },
-          required: ["n", "title", "does", "criteria", "checkCommand"],
+          required: ["n", "title", "does", "criteria", "checkCommand", "tests"],
           additionalProperties: false,
         },
       },
@@ -168,7 +171,7 @@ Anything the reviewer should decide or watch out for. Write "None" if there are 
 ${decides ? `\n## Decided without you\nEach choice you made without asking, in one line. Write "none" if there are none.\n` : ""}
 \`checkCommand\` is one ${CHECK_SHELL} command, run from the repository root, that proves the work: this repo's own tests, lint or build, including tests your plan adds. Find it in the build files, README or CI config; the repo may use any language or build tool. After the build, the server runs it automatically, in a sandbox that reaches only the internet hosts the user allowed (often none), with an empty private HOME: assume it can't install or download anything that isn't already there. Use an empty string if there is nothing meaningful to run, and say so in the plan. Don't write one-off inline scripts as the check.
 
-\`tasks\` is the ordered task list: small items, each buildable in one run, each with its own \`checkCommand\` (one command, run the same way as the full check, that passes once that item is done). Each item has a number, a short title, what it changes (pointing at the plan's Changes) and the acceptance criteria it helps prove (\`criteria\`: AC1, AC2, ...; empty when there is no spec). Every acceptance criterion must be listed by some item. A small change gets one or two items.
+\`tasks\` is the ordered task list: small items, each buildable in one run, each with its own \`checkCommand\` (one command, run the same way as the full check, that passes once that item is done). Each item has a number, a short title, what it changes (pointing at the plan's Changes) and the acceptance criteria it helps prove (\`criteria\`: AC1, AC2, ...; empty when there is no spec). Every acceptance criterion must be listed by some item. \`tests\` names the tests from Changes this item adds; in a build of three or more items, each item's tests are written and checked to fail right before that item is built. A small change gets one or two items.
 
 \`blocker\` is an empty string, unless the work can't be built from this branch as it is: the code the task changes isn't here (it lives on another branch), or it needs access or a decision only the person has. Then say why in one or two sentences, and name the branch to start from if you know it. The person can't approve a blocked plan: they move the ticket to another branch, or answer, and you plan again. Don't ask to be moved to another branch, and don't plan around a blocker with a "blocked" task.
 
@@ -180,7 +183,7 @@ ${task}`;
 
 /** The task list as a Markdown numbered list. */
 export function renderTasks(tasks: TaskItem[]): string {
-  return tasks.map((t) => `${t.n}. **${t.title}**: ${t.does}${t.criteria.length ? ` (${t.criteria.join(", ")})` : ""} Check: ${t.checkCommand ? `\`${t.checkCommand}\`` : "none"}`).join("\n");
+  return tasks.map((t) => `${t.n}. **${t.title}**: ${t.does}${t.criteria.length ? ` (${t.criteria.join(", ")})` : ""} Check: ${t.checkCommand ? `\`${t.checkCommand}\`` : "none"}${t.tests?.length ? ` Tests: ${t.tests.join(", ")}.` : ""}`).join("\n");
 }
 
 export function revisePrompt(phase: "spec" | "plan", feedback: string): string {

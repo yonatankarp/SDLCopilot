@@ -7,7 +7,7 @@ import { relativeInside } from "../../core/permissions.ts";
 import type { CheckResult, RunCheck } from "../../core/sandbox.ts";
 import { status } from "../../core/statuses.ts";
 import { changesTest, TEST_PATTERNS } from "../../core/tests.ts";
-import { classify, lastRound, parseWritten, renderRound, renderTestsFirst, sendBackPrompt, TESTS_SCHEMA, testsPrompt, type TestRow } from "./prompts.ts";
+import { classify, itemRecord, itemTestsPrompt, lastRound, parseWritten, renderRound, renderTestsFirst, sendBackPrompt, TESTS_SCHEMA, testsPrompt, type TestRow } from "./prompts.ts";
 import type { TestsFirstApi } from "./api.ts";
 import path from "node:path";
 
@@ -64,13 +64,21 @@ export const testsFirst = (s: TestsFirstSettings): FeatureFactory => (core) => {
     const c = core.view(store.getTicket(id)!).checkCommand;
     return typeof c === "string" ? c : "";
   };
-  const skip = (id: string, reason: string) => void addItem(id, { kind: "testsfirst", text: `Tests first skipped: ${reason}.`, meta: { step: "skipped", reason } });
+  /** The item the test step is for (item-by-item builds), from the last start; empty in a one-run build. */
+  const scopeOf = (id: string): { item?: number; itemTitle?: string } => {
+    const m = items(id).findLast((i) => i.kind === "testsfirst" && i.meta.step === "started")?.meta;
+    return typeof m?.item === "number" ? { item: m.item, itemTitle: String(m.itemTitle ?? "") } : {};
+  };
+  const skip = (id: string, reason: string, scope: { item?: number; itemTitle?: string } = {}) =>
+    void addItem(id, { kind: "testsfirst", text: `Tests first skipped: ${reason}.`, meta: { step: "skipped", reason, ...scope } });
   const committing = new Set<string>();
 
   /** Moves on to the build, with the note the plan was approved with. */
   function toBuild(id: string): void {
     const { note, byYou } = startedOf(id);
     store.updateTicket(id, { phase: "build" });
+    const { item } = scopeOf(id);
+    if (item !== undefined) return core.feature("tasks")!.buildItem(id, item, note, byYou);
     gates().startBuild(id, note, byYou);
   }
 
@@ -81,19 +89,20 @@ export const testsFirst = (s: TestsFirstSettings): FeatureFactory => (core) => {
     try {
       await core.feature("artifacts")?.idle(id); // an audit commit in flight would take the index with it
       const t = store.getTicket(id)!;
+      const scope = scopeOf(id);
       const files = changedTestFiles(t.worktree, patterns());
       let sha = "";
       if (files.length) {
         const git = labGit(t.worktree);
         git("add", "--", ...files);
-        git("commit", "--no-verify", "-m", `${PRODUCT_SLUG}: ${id} tests first: ${t.title}`, "--", ...files);
+        git("commit", "--no-verify", "-m", scope.item !== undefined ? `${PRODUCT_SLUG}: ${id} tests first, item ${scope.item}: ${scope.itemTitle}` : `${PRODUCT_SLUG}: ${id} tests first: ${t.title}`, "--", ...files);
         sha = git("rev-parse", "--short", "HEAD").trim();
       }
       const text = files.length
         ? `${builtAnyway ? "Built anyway: " : ""}Committed ${files.length} test file${files.length === 1 ? "" : "s"} written before the build (${sha}). The build can't change them without asking.`
         : `${builtAnyway ? "Built anyway: " : ""}No test files changed, so there is nothing to commit.`;
-      addItem(id, { kind: "testsfirst", text, meta: { step: "committed", sha, files, builtAnyway, auto } });
-      milestone(id, "tests committed");
+      addItem(id, { kind: "testsfirst", text, meta: { step: "committed", sha, files, builtAnyway, auto, ...scope } });
+      milestone(id, scope.item !== undefined ? `item ${scope.item} tests committed` : "tests committed");
       toBuild(id);
     } catch (err) {
       addItem(id, { kind: "error", text: `Could not commit the tests: ${err instanceof Error ? err.message : err}`, meta: {} });
@@ -110,7 +119,7 @@ export const testsFirst = (s: TestsFirstSettings): FeatureFactory => (core) => {
     const tests = parseWritten((result.output as { written?: unknown } | undefined)?.written, worktree);
     const changed = new Set(changedTestFiles(worktree, patterns()));
     if (!tests.length && !changed.size) {
-      skip(id, "no tests to write");
+      skip(id, "no tests to write", scopeOf(id));
       return toBuild(id);
     }
     setStatus(id, "tests_checking");
@@ -126,7 +135,7 @@ export const testsFirst = (s: TestsFirstSettings): FeatureFactory => (core) => {
     const proven = rows.length > 0 && rows.every((r) => r.before === "failed") && !unlisted.length;
     const mine = items(id);
     const round = mine.slice(mine.findLastIndex((i) => i.kind === "testsfirst" && i.meta.step === "started") + 1).filter((i) => i.meta.step === "round").length + 1;
-    addItem(id, { kind: "testsfirst", text: renderRound(rows, unlisted), meta: { step: "round", round, rows, unlisted, proven } });
+    addItem(id, { kind: "testsfirst", text: renderRound(rows, unlisted), meta: { step: "round", round, rows, unlisted, proven, ...scopeOf(id) } });
     if (proven) return commitAndBuild(id, false, false);
 
     const auto = run.ticket.autoApprove;
@@ -153,7 +162,7 @@ export const testsFirst = (s: TestsFirstSettings): FeatureFactory => (core) => {
   /** The tests that didn't fail in the last round (and the changed files no test was listed for). */
   const unproven = (id: string): { rows: TestRow[]; unlisted: string[] } => {
     const round = items(id).findLast((i) => i.kind === "testsfirst" && i.meta.step === "round");
-    return { rows: lastRound(items(id)).rows.filter((r) => r.before !== "failed"), unlisted: Array.isArray(round?.meta.unlisted) ? (round.meta.unlisted as string[]) : [] };
+    return { rows: lastRound(items(id), scopeOf(id).item).rows.filter((r) => r.before !== "failed"), unlisted: Array.isArray(round?.meta.unlisted) ? (round.meta.unlisted as string[]) : [] };
   };
 
   return {
@@ -189,7 +198,12 @@ export const testsFirst = (s: TestsFirstSettings): FeatureFactory => (core) => {
       if ((job.phase ?? ticket.phase) === "tests") {
         if (action.type !== "change") return undefined;
         const rel = action.path !== undefined ? relativeInside(action.path, ticket.worktree) : null;
-        if (rel !== null && patterns().some((re) => re.test(rel.split(path.sep).join("/")))) return undefined;
+        if (rel !== null && patterns().some((re) => re.test(rel.split(path.sep).join("/")))) {
+          const files = protectedFiles(ticket.id);
+          return files.length && changesTest(action, ticket.worktree, files.map(escape), job.conflicts)
+            ? { ask: "A run wants to change a test written before the build", how: "asked you (test written before the build)" }
+            : undefined;
+        }
         return { deny: ONLY_TESTS, how: "tests first: not a test file" };
       }
       const files = protectedFiles(ticket.id);
@@ -198,30 +212,53 @@ export const testsFirst = (s: TestsFirstSettings): FeatureFactory => (core) => {
         : undefined;
     },
     reviewContext: (t) => ({ testsFirst: renderTestsFirst(items(t.id)) ?? "" }),
-    api: { start, protectedFiles, commands, record: renderTestsFirst } satisfies TestsFirstApi,
+    api: { start, protectedFiles, commands, record: renderTestsFirst, startItem, itemRecord } satisfies TestsFirstApi,
   };
 
-  /** The test files the test step committed (the last commit). */
+  /** The test files the test step committed: in item mode every item's (cumulative), else the last commit's. */
   function protectedFiles(id: string): string[] {
-    const c = items(id).findLast((i) => i.kind === "testsfirst" && i.meta.step === "committed");
-    return Array.isArray(c?.meta.files) ? (c.meta.files as string[]) : [];
+    const committed = items(id).filter((i) => i.kind === "testsfirst" && i.meta.step === "committed");
+    const filesOf = (c: { meta: Record<string, unknown> }) => (Array.isArray(c.meta.files) ? (c.meta.files as string[]) : []);
+    if (committed.some((c) => typeof c.meta.item === "number")) return [...new Set(committed.filter((c) => typeof c.meta.item === "number").flatMap(filesOf))];
+    const c = committed.at(-1);
+    return c ? filesOf(c) : [];
   }
 
   /** The distinct commands to run again after the checks pass: those that ran in the last round, once the tests are committed. */
-  function commands(id: string): string[] {
-    const { rows, committed } = lastRound(items(id));
-    if (!committed) return [];
-    return [...new Set(rows.filter((r) => r.before === "failed" || r.before === "passed").map((r) => r.command))];
+  function commands(id: string, item?: number): string[] {
+    const all = items(id);
+    const ofItem = (n?: number) => {
+      const { rows, committed } = lastRound(all, n);
+      return committed ? rows.filter((r) => r.before === "failed" || r.before === "passed").map((r) => r.command) : [];
+    };
+    if (item !== undefined) return [...new Set(ofItem(item))];
+    const numbers = [...new Set(all.filter((i) => i.kind === "testsfirst" && typeof i.meta.item === "number").map((i) => i.meta.item as number))];
+    return [...new Set(numbers.length ? numbers.flatMap(ofItem) : ofItem())];
   }
 
   /** Starts the test step after the plan is approved. False: skipped (with a note), so the build starts as usual. */
   function start(id: string, note: string, byYou: boolean): boolean {
     const command = checkCommandOf(id);
     if (!command) return skip(id, "there is no check command"), false;
-    if (core.feature("tasks")?.itemByItem(id)) return skip(id, "the plan is built item by item"), false;
+    if (core.feature("tasks")?.itemByItem(id)) return false; // each item's own step notes its skip (startItem)
     store.updateTicket(id, { phase: "tests" });
     addItem(id, { kind: "testsfirst", text: "Tests first: a test step writes the tests the plan names, and the lab checks they fail before the build.", meta: { step: "started", note, byYou } });
     enqueue(id, testsPrompt(gates().handoff(id), command), { label: "tests first", ...(byYou && { byYou: true }) }); // no resume: a fresh session
+    return true;
+  }
+
+  /** Starts the test step for one item, right before its build. False: skipped (with a note), so the item's build starts as usual. */
+  function startItem(id: string, n: number, note: string, byYou: boolean): boolean {
+    const task = gates().handoff(id).tasks.find((t) => t.n === n);
+    if (!task) return false;
+    const scope = { item: n, itemTitle: task.title };
+    const command = task.checkCommand || checkCommandOf(id);
+    if (!command) return skip(id, "there is no check command", scope), false;
+    if (!task.tests.length) return skip(id, "the plan names no tests for this item", scope), false;
+    store.updateTicket(id, { phase: "tests" });
+    addItem(id, { kind: "testsfirst", text: `Tests first, item ${n}: a test step writes the tests the plan names for this item, and the lab checks they fail before it is built.`, meta: { step: "started", note, byYou, ...scope } });
+    const total = gates().handoff(id).tasks.length;
+    enqueue(id, itemTestsPrompt(gates().handoff(id), task, command), { label: `tests first, item ${n} of ${total}`, ...(byYou && { byYou: true }) }); // no resume: a fresh session
     return true;
   }
 };
