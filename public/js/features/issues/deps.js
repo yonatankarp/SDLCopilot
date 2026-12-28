@@ -4,7 +4,8 @@
  * Orders issues ({ key: "owner/name#n", blockedBy: [key], labels, createdAt }) so each comes after the issues it waits
  * for. Among the issues free to go next: the one that unblocks the most, then a bug, then the oldest.
  * Returns each issue with blockers (the open issues it waits for, from this list), ready (none), and cycle (it's in a
- * loop of issues waiting on each other). Those can't be ordered, nor what waits on them: they go last.
+ * loop of issues waiting on each other). Those can't be ordered, nor what waits on them: they go after the rest.
+ * An issue someone works on outside the lab (claim) goes last of all, even when others wait for it.
  * shortcut: a blocker outside the list (closed, another repo the lab doesn't offer, or past the 100 newest open issues
  * of its repo) is ignored; fetch blockers by number if that turns out to hide real ones.
  */
@@ -16,7 +17,8 @@ export function orderBacklog(list) {
   const dependents = new Map(issues.map((i) => [i.key, []]));
   for (const [key, bs] of blockers) for (const b of bs) dependents.get(b).push(key);
   const bug = (i) => i.labels.some((l) => /bug/i.test(l));
-  const first = (a, b) => dependents.get(b.key).length - dependents.get(a.key).length || bug(b) - bug(a) || a.createdAt.localeCompare(b.createdAt);
+  const claimed = (i) => Number(!!i.claim);
+  const first = (a, b) => claimed(a) - claimed(b) || dependents.get(b.key).length - dependents.get(a.key).length || bug(b) - bug(a) || a.createdAt.localeCompare(b.createdAt);
   const waiting = new Map([...blockers].map(([k, bs]) => [k, bs.length]));
   const free = issues.filter((i) => !waiting.get(i.key));
   const out = [];
@@ -33,8 +35,11 @@ export function orderBacklog(list) {
     return walk(key);
   };
   const rest = issues.filter((i) => !placed.has(i.key)).sort(first);
-  return [...out, ...rest].map((i) => ({ ...i, blockers: blockers.get(i.key), ready: !blockers.get(i.key).length, cycle: !placed.has(i.key) && inCycle(i.key) }));
+  return [...out, ...rest].sort((a, b) => claimed(a) - claimed(b)).map((i) => ({ ...i, blockers: blockers.get(i.key), ready: !blockers.get(i.key).length, cycle: !placed.has(i.key) && inCycle(i.key) }));
 }
+
+/** Who is on an issue outside the lab, in words: "PR #12 open", "Assigned to bo"; "" for nobody known. */
+export const claimText = ({ claim }) => [claim?.pr && `PR #${claim.pr.number} open`, claim?.assignees.length && `Assigned to ${claim.assignees.join(", ")}`].filter(Boolean).join(" · ");
 
 /**
  * Where each issue sits in the dependency graph: issues from orderBacklog, in its order. Every issue is placed, except

@@ -1,4 +1,4 @@
-import { graphLayout } from "./deps.js";
+import { claimText, graphLayout } from "./deps.js";
 
 // The backlog as a graph: a card per issue (one with no link sits in the first column), in columns by how deep it waits, with an
 // arrow from each blocker to what it blocks. Cards are HTML (the board's own look), arrows an SVG under them.
@@ -70,7 +70,7 @@ export function dependencyGraph(list, { label, taken, start }) {
   for (const n of nodes) {
     const { x, y } = at.get(n.key);
     const [repo, num] = n.key.split("#");
-    const [tone, status] = n.cycle ? ["cycle", "In a cycle"] : taken(n) ? ["taken", "Ticket started"] : n.ready ? ["ready", "Ready"]
+    const [tone, status] = n.cycle ? ["cycle", "In a cycle"] : taken(n) ? ["taken", "Ticket started"] : n.claim ? ["claimed", claimText(n)] : n.ready ? ["ready", "Ready"]
       : ["waits", `Waits on ${n.blockers.map(name).join(", ")}`];
     // The link covers the card (CSS), so the whole card opens the issue; Start sits above it. A link can't hold a button.
     const link = document.createElement("a");
