@@ -319,6 +319,7 @@ test("Split with no GitHub issue: the other parts start as lab tickets, the tick
   assert.deepEqual(started.map((b) => [b.repo, b.title, b.autoApprove]), [["/tmp/repo", "Bot --avoid-endings flag", false], ["/tmp/repo", "Store packing", false]]);
   assert.deepEqual(started.map((b) => b.plannerDecides), [true, true]);
   assert.match(String(started[0].prompt), /^The flag\.\n\nAC1: the bot avoids endings\.\n\n\(Split from ticket t-1: t\.\)$/);
+  assert.match(String(started[1].prompt), /\(Split from ticket t-1: t\. It builds on that ticket's work, "Narration tool", which has to be merged first\.\)$/);
   const t = store.getTicket("t-1")!;
   assert.equal(t.title, "Narration tool");
   assert.match(t.prompt, /^The tool\.[\s\S]*- Bot --avoid-endings flag: ticket t-new-1\n- Store packing: ticket t-new-2[\s\S]*original request, for context only:\n\np$/);

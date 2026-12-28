@@ -17,6 +17,8 @@ export interface SpecOutput {
 export interface SplitPart {
   title: string;
   body: string;
+  /** It can't start before the kept part is merged. */
+  needsKept?: boolean;
 }
 /** The spec's proposal to split the ticket: no parts, no split. `keep`: the part this ticket keeps (from 0). */
 export interface SplitProposal {
@@ -42,8 +44,9 @@ export const SPEC_SCHEMA = {
             properties: {
               title: { type: "string", description: "A short title, like an issue title" },
               body: { type: "string", description: "What the part covers and its acceptance criteria, in Markdown, enough to start from alone" },
+              needsKept: { type: "boolean", description: "True when this part can't be built before the part this ticket keeps is merged; false for the kept part itself" },
             },
-            required: ["title", "body"],
+            required: ["title", "body", "needsKept"],
             additionalProperties: false,
           },
         },
@@ -69,7 +72,7 @@ The request is the intent, usually a filled-in form: a section per answered fiel
 Don't guess requirements: a guess here gets built exactly as guessed. If something is unclear or has real options (scope, edge cases, limits, behavior on errors), ask with AskUserQuestion before writing.
 
 Too big for one ticket? Judge this before writing. Propose a split (\`split\`) when the request bundles independent deliverables: pieces that could each be built, reviewed and merged on their own and still be useful (for example "a CLI flag, a new tool, and a packaging change"), or when the spec would need more than about 12 acceptance criteria. A title or request that lists several things ("A, B and C") usually bundles several deliverables: propose a split unless they only work together. Don't split steps of one feature that only work together, a change and its tests, docs or migration, or a few related fixes in the same code.
-When you split: \`parts\` lists every part (two or more), each with a title like an issue title and a body (what it covers and its acceptance criteria, in Markdown, enough to start a ticket from it alone). \`keep\` is the index (from 0) of the part this ticket keeps: usually the one to build first, or the one the others need. \`reason\` says why in one or two sentences. Write \`spec\` for the kept part only. The person decides: split, or keep it as one (then you are asked for the spec of the whole request).
+When you split: \`parts\` lists every part (two or more), each with a title like an issue title and a body (what it covers and its acceptance criteria, in Markdown, enough to start a ticket from it alone). \`keep\` is the index (from 0) of the part this ticket keeps: usually the one to build first, or the one the others need. \`needsKept\` is true on a part that builds on the kept part, so it waits until that one is merged; false when it could start today. \`reason\` says why in one or two sentences. Write \`spec\` for the kept part only. The person decides: split, or keep it as one (then you are asked for the spec of the whole request).
 No split: \`parts\` is empty, \`keep\` is 0 and \`reason\` is empty.
 
 Return the spec as structured output: \`spec\`, Markdown with exactly these sections:

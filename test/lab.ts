@@ -233,7 +233,7 @@ export const SPLIT = {
   parts: [
     { title: "Bot --avoid-endings flag", body: "The flag.\n\nAC1: the bot avoids endings." },
     { title: "Narration tool", body: "The tool.\n\nAC1: it narrates." },
-    { title: "Store packing", body: "Packing.\n\nAC1: it packs." },
+    { title: "Store packing", body: "Packing.\n\nAC1: it packs.", needsKept: true },
   ],
 };
 

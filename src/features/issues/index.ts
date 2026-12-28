@@ -420,11 +420,11 @@ export const issues = ({ gh, allowed, autoStart }: IssueSettings): FeatureFactor
       closeFinished,
       blockersOf,
       issueOf: (ticketId: string) => linkOf(ticketId),
-      /** A part split off the ticket (the gates feature's split): a new issue that links back; null when the ticket has no issue. */
-      splitOff: async (t: Ticket, part: { title: string; body: string }): Promise<{ ref: string; url: string } | null> => {
+      /** A part split off the ticket (the gates feature's split): a new issue that links back, and waits for the ticket's issue when it needs the kept part (see bodyBlockers); null when the ticket has no issue. */
+      splitOff: async (t: Ticket, part: { title: string; body: string; needsKept?: boolean }): Promise<{ ref: string; url: string } | null> => {
         const l = linkOf(t.id);
         if (!l) return null;
-        const body = `${part.body}\n\n---\nSplit from ${l.repo}#${l.number} (${l.url}) by ${PRODUCT_NAME}: that issue was too big for one ticket.`;
+        const body = `${part.body}\n\n---\nSplit from ${l.repo}#${l.number} (${l.url}) by ${PRODUCT_NAME}: that issue was too big for one ticket.${part.needsKept ? `\nDepends on #${l.number}` : ""}`;
         const url = (await gh(["issue", "create", "-R", l.repo, "--title", part.title, "--body", body], t.repo)).trim().split("\n").at(-1)!;
         return { ref: `${l.repo}#${url.split("/").at(-1)}`, url };
       },
@@ -446,7 +446,7 @@ export interface IssuesApi {
   blockersOf: (t: Ticket) => Promise<Blockers | null>;
   /** The issue the ticket is linked to, if any. */
   issueOf: (ticketId: string) => { repo: string; number: number; url: string } | undefined;
-  splitOff: (t: Ticket, part: { title: string; body: string }) => Promise<{ ref: string; url: string } | null>;
+  splitOff: (t: Ticket, part: { title: string; body: string; needsKept?: boolean }) => Promise<{ ref: string; url: string } | null>;
   splitDone: (t: Ticket, kept: string, made: { title: string; ref: string }[]) => Promise<void>;
 }
 

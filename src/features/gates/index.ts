@@ -26,7 +26,7 @@ function parseSplit(v: unknown): SplitProposal | undefined {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
   const parts = (Array.isArray(o.parts) ? o.parts : [])
     .filter((p): p is Record<string, unknown> => !!p && typeof p === "object" && typeof p.title === "string" && !!p.title.trim())
-    .map((p): SplitPart => ({ title: String(p.title).trim(), body: typeof p.body === "string" ? p.body.trim() : "" }));
+    .map((p): SplitPart => ({ title: String(p.title).trim(), body: typeof p.body === "string" ? p.body.trim() : "", ...(p.needsKept === true && { needsKept: true }) }));
   if (parts.length < 2) return undefined;
   const keep = Number.isInteger(o.keep) && (o.keep as number) >= 0 && (o.keep as number) < parts.length ? (o.keep as number) : 0;
   return { reason: typeof o.reason === "string" ? o.reason.trim() : "", keep, parts };
@@ -357,7 +357,7 @@ export const gates = ({ start, updateBranch }: GateSettings = {}): FeatureFactor
         if (issue) made.push({ i, title: part.title, ...issue });
         else {
           if (!start) throw new Error("This server can't start tickets for the other parts");
-          const other = await start({ repo: t.repo, title: part.title, prompt: `${part.body}\n\n(Split from ticket ${t.id}: ${t.title}.)`, autoApprove: t.autoApprove, plannerDecides: !t.plannerAsks });
+          const other = await start({ repo: t.repo, title: part.title, prompt: `${part.body}\n\n(Split from ticket ${t.id}: ${t.title}.${part.needsKept ? ` It builds on that ticket's work, "${kept.title}", which has to be merged first.` : ""})`, autoApprove: t.autoApprove, plannerDecides: !t.plannerAsks });
           made.push({ i, title: part.title, ref: other.id });
         }
         save();
