@@ -23,7 +23,7 @@ Agentic SDLC lab: open this link once, your browser keeps the token:
   http://localhost:3457/#token=Ogvi…Abe0
 ```
 
-Later starts load the hash and print the plain address. The tab you opened keeps working across restarts. Lost the token (new browser, cleared storage)? Delete `token-hash` and restart for a new link.
+Later starts load the hash and print the plain address. The tab you opened keeps working across restarts. Lost the token (new browser, cleared storage)? Run `npm run link`: it adds one more token, so each browser can have its own and the others keep working. `token-hash` holds one hash per line. To sign every browser out, delete `token-hash` and restart.
 
 Every `/api/` request must send that token in an `X-Lab-Token` header; without it the server answers 401. The page and `app.js` stay public: they hold no secret.
 
@@ -33,7 +33,7 @@ Every `/api/` request must send that token in an `X-Lab-Token` header; without i
 | Check it on every `/api/` request | `src/guard.ts`, `hasApiToken` |
 | Read it from the link, keep it, send it | `public/app.js`, top of the file |
 
-If you know Spring or Ktor: `hasApiToken` is a filter in front of every route, like a `OncePerRequestFilter` or Ktor's `authenticate { }` block, only with one fixed secret instead of users.
+If you know Spring or Ktor: `hasApiToken` is a filter in front of every route, like a `OncePerRequestFilter` or Ktor's `authenticate { }` block, only with a list of fixed secrets (one per browser) instead of users.
 
 This is how Jupyter protects its notebook server, which has the same problem: a local web page that can run code.
 
@@ -60,7 +60,7 @@ It is after `#` in the link because browsers never send the fragment to a server
 |---|---|
 | Save the token in a file | One approved `cat` gives it the token: the trick this step is meant to stop. |
 | Set it yourself in an environment variable | The agent's process inherits the server's environment, so `echo $LAB_TOKEN` shows it. |
-| **Save only its hash** (chosen) | Reading the file gives nothing usable. To get in, the agent would have to replace the file and restart the server: two unusual commands to approve. |
+| **Save only its hash** (chosen) | Reading the file gives nothing usable. To get in, the agent would have to write its own hash to the file: an unusual command to approve. |
 
 It's how a database stores password hashes rather than passwords; in Kotlin terms, the file holds what a `PasswordEncoder` stores. Password hashes are slow on purpose (bcrypt, argon2) because people pick guessable passwords. This token is 32 random bytes, nothing to guess, so a plain SHA-256 is enough.
 
@@ -71,7 +71,7 @@ It's how a database stores password hashes rather than passwords; in Kotlin term
 ## What it doesn't stop
 
 - An approved command that reads the browser's profile files from disk, or that attaches a debugger to the server process.
-- An approved write to `token-hash` (a hash of the agent's own token) followed by a server restart.
+- An approved write to `token-hash` (a hash of the agent's own token). The server reads the file again when a token doesn't match, so it needs no restart, and your own browser stays signed in, so you wouldn't notice.
 
 All of these need you to approve something unusual. The token makes the attack need a much more visible command, not an impossible one.
 - It's one more layer, not a replacement: the permission gate from step 01 is still what decides what the agent can run.

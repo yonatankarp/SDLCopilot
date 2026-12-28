@@ -146,10 +146,10 @@ export async function startServer({ env: given, agent, gh, runCheck, flags: argv
   fs.mkdirSync(worktreeRoot, { recursive: true });
   assertNotInWorktree(path.dirname(import.meta.dirname), worktreeRoot);
   const tokenFile = path.join(dataDir, "token-hash");
-  let { hash: tokenHash, token: newToken } = loadOrCreateTokenHash(tokenFile);
+  let { hashes: tokenHashes, token: newToken } = loadOrCreateTokenHash(tokenFile);
   // A token that doesn't match may be one `npm run link` just made: read the file again before saying no.
   const tokenOk = (headers: http.IncomingHttpHeaders, url: URL) =>
-    hasApiToken(headers, url, tokenHash) || hasApiToken(headers, url, (tokenHash = loadOrCreateTokenHash(tokenFile).hash));
+    hasApiToken(headers, url, tokenHashes) || hasApiToken(headers, url, (tokenHashes = loadOrCreateTokenHash(tokenFile).hashes));
 
   const store = openStore(path.join(dataDir, "lab.db"));
   // A worktree's .git file points into its repo's .git: the repo is the folder above that.
