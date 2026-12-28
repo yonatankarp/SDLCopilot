@@ -166,6 +166,7 @@ function itemFlow(o: {
   build?: (k: number, o: Options, cwd: string, runs: number) => void | "error" | Promise<void | "error">;
   check?: (command: string, nth: number, runs: number, k: number) => CheckResult | undefined;
   worktree?: string;
+  agentSandbox?: Flow["agentSandbox"];
 } = {}) {
   const itemOfStep = () => f.items().findLast((i) => i.kind === "testsfirst" && i.meta.step === "started")!.meta.item as number;
   const current = () => (f.store.db.prepare("SELECT MIN(n) AS n FROM ticket_tasks WHERE ticket_id = 't-1' AND state != 'done'").get() as { n: number }).n;
@@ -173,6 +174,7 @@ function itemFlow(o: {
   const f = flow({
     tasks: itemTasks(o.tests ?? [["t1"], ["t2"], ["t3"]]),
     worktree: o.worktree,
+    agentSandbox: o.agentSandbox,
     tests: (_n, cwd) => {
       const k = itemOfStep();
       const nth = (stepRuns.get(k) ?? 0) + 1;
@@ -227,7 +229,8 @@ test("item 2's red check runs on the branch with item 1 committed, and runs only
   assert.ok(seen!.b1 && !seen!.b2, "item 1 is built, item 2 is not");
   assert.ok(git(f.worktree, "log", "--format=%s").includes("tests first, item 1"), "item 1's tests are committed too");
   // The round ran item 2's command only: nothing since item 1's check but this one.
-  assert.deepEqual(seen!.before.slice(-2), ["npm test", itemTest(2).command], "only item 1's check, then item 2's own tests");
+  assert.deepEqual(seen!.before.slice(-3), ["npm test", itemTest(1).command, itemTest(2).command], "only item 1's check and its own tests ran before item 2's red check");
+  assert.ok(!seen!.before.includes(itemTest(3).command));
   const round = f.rounds().find((r) => r.meta.item === 2)!;
   assert.deepEqual((round.meta.rows as { command: string; before: string }[]).map((r) => [r.command, r.before]), [[itemTest(2).command, "failed"]]);
   const at2 = f.ran.findIndex((r) => r.command === itemTest(2).command);
@@ -305,6 +308,42 @@ test("a retry after a stop in item 2's build keeps item 2's committed tests", as
   assert.equal(f.kinds().filter((k) => k === "tests").length, 3, "only item 3's step ran after the retry");
   assert.equal(sha(f.worktree, "tests first, item 2"), before, "item 2's test commit is unchanged");
   assert.match(resumedAsked ?? "", /written before the build/);
+});
+
+test("item 2's build asks before changing an existing line of item 1's or item 2's tests; adding doesn't", async () => {
+  const worktree = fs.realpathSync.native(committedRepo());
+  const results: Record<string, any> = {};
+  let sandbox: Options["sandbox"];
+  const f = itemFlow({
+    worktree,
+    agentSandbox: { allowedDomains: [], env: {}, home: path.dirname(worktree) },
+    build: async (k, o, cwd) => {
+      if (k !== 2) return;
+      sandbox = o.sandbox;
+      const ctx = { signal: o.abortController!.signal, toolUseID: "u" } as any;
+      for (const n of [1, 2]) {
+        const file = path.join(cwd, itemTest(n).file);
+        const asked = f.nextRequest();
+        const change = o.canUseTool!("Edit", { file_path: file, old_string: "test('x', () => {});", new_string: "test('x', () => { /* weaker */ });" }, ctx);
+        const req = await asked;
+        results[`asked${n}`] = req.text;
+        f.runner.answer(req.id, { allow: false });
+        results[`changed${n}`] = await change;
+      }
+      results.append = await o.canUseTool!("Edit", { file_path: path.join(cwd, itemTest(1).file), old_string: "test('x', () => {});\n", new_string: "test('x', () => {});\ntest('y', () => {});\n" }, ctx);
+    },
+  });
+  const done = f.statusIs("done");
+  await f.go();
+  await done;
+  for (const n of [1, 2]) {
+    assert.match(results[`asked${n}`], /written before the build/);
+    assert.equal(results[`changed${n}`].behavior, "deny");
+  }
+  assert.equal(results.append.behavior, "allow");
+  assert.ok(f.items().filter((i) => i.kind === "request").every((i) => /written before the build/.test(i.text)), "only the changing Edits asked");
+  for (const n of [1, 2]) assert.ok(sandbox?.filesystem?.denyWrite?.includes(path.join(worktree, itemTest(n).file)), `item ${n}'s test is read-only to Bash`);
+  assert.ok(!sandbox?.filesystem?.denyWrite?.includes(path.join(worktree, itemTest(3).file)), "item 3's test doesn't exist yet");
 });
 
 test("a two-item plan runs one test step for the whole build", async () => {

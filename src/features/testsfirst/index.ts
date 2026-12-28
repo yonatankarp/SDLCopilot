@@ -198,7 +198,12 @@ export const testsFirst = (s: TestsFirstSettings): FeatureFactory => (core) => {
       if ((job.phase ?? ticket.phase) === "tests") {
         if (action.type !== "change") return undefined;
         const rel = action.path !== undefined ? relativeInside(action.path, ticket.worktree) : null;
-        if (rel !== null && patterns().some((re) => re.test(rel.split(path.sep).join("/")))) return undefined;
+        if (rel !== null && patterns().some((re) => re.test(rel.split(path.sep).join("/")))) {
+          const files = protectedFiles(ticket.id);
+          return files.length && changesTest(action, ticket.worktree, files.map(escape), job.conflicts)
+            ? { ask: "A run wants to change a test written before the build", how: "asked you (test written before the build)" }
+            : undefined;
+        }
         return { deny: ONLY_TESTS, how: "tests first: not a test file" };
       }
       const files = protectedFiles(ticket.id);
@@ -210,17 +215,25 @@ export const testsFirst = (s: TestsFirstSettings): FeatureFactory => (core) => {
     api: { start, protectedFiles, commands, record: renderTestsFirst, startItem, itemRecord } satisfies TestsFirstApi,
   };
 
-  /** The test files the test step committed (the last commit). */
+  /** The test files the test step committed: in item mode every item's (cumulative), else the last commit's. */
   function protectedFiles(id: string): string[] {
-    const c = items(id).findLast((i) => i.kind === "testsfirst" && i.meta.step === "committed");
-    return Array.isArray(c?.meta.files) ? (c.meta.files as string[]) : [];
+    const committed = items(id).filter((i) => i.kind === "testsfirst" && i.meta.step === "committed");
+    const filesOf = (c: { meta: Record<string, unknown> }) => (Array.isArray(c.meta.files) ? (c.meta.files as string[]) : []);
+    if (committed.some((c) => typeof c.meta.item === "number")) return [...new Set(committed.filter((c) => typeof c.meta.item === "number").flatMap(filesOf))];
+    const c = committed.at(-1);
+    return c ? filesOf(c) : [];
   }
 
   /** The distinct commands to run again after the checks pass: those that ran in the last round, once the tests are committed. */
-  function commands(id: string): string[] {
-    const { rows, committed } = lastRound(items(id));
-    if (!committed) return [];
-    return [...new Set(rows.filter((r) => r.before === "failed" || r.before === "passed").map((r) => r.command))];
+  function commands(id: string, item?: number): string[] {
+    const all = items(id);
+    const ofItem = (n?: number) => {
+      const { rows, committed } = lastRound(all, n);
+      return committed ? rows.filter((r) => r.before === "failed" || r.before === "passed").map((r) => r.command) : [];
+    };
+    if (item !== undefined) return [...new Set(ofItem(item))];
+    const numbers = [...new Set(all.filter((i) => i.kind === "testsfirst" && typeof i.meta.item === "number").map((i) => i.meta.item as number))];
+    return [...new Set(numbers.length ? numbers.flatMap(ofItem) : ofItem())];
   }
 
   /** Starts the test step after the plan is approved. False: skipped (with a note), so the build starts as usual. */

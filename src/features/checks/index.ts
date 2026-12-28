@@ -78,8 +78,8 @@ export const checks = (s: CheckSettings): FeatureFactory => (core) => {
     const meta = { command, passed, exitCode: r.exitCode, timedOut: r.timedOut, durationMs: r.durationMs, fixRound, tree, scope: scoped?.label ?? null };
     addItem(ticket.id, { kind: "check", text: r.output.slice(-16_000), meta });
     // Tests first: when the checks pass, each test-first command runs again. A failure is a failed check (a fix round).
-    if (passed && !scoped) {
-      for (const extra of core.feature("testsfirst")?.commands(ticket.id) ?? []) {
+    if (passed) {
+      for (const extra of core.feature("testsfirst")?.commands(ticket.id, scoped?.n) ?? []) {
         if (extra === command) continue; // it just passed
         const x = await runCheck(extra, ticket.worktree, ticket.repo, signal);
         if (signal.aborted) return void setStatus(ticket.id, "cancelled");
