@@ -8,7 +8,7 @@ import os from "node:os";
 import { Readable } from "node:stream";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import type { Gh } from "../../../src/core/git.ts";
-import type { QueryFn } from "../../../src/core/runner.ts";
+import type { QueryFn } from "../../../src/agents/claude/index.ts";
 import { openStore, type Store, type Ticket } from "../../../src/core/store.ts";
 import { shipping } from "../../../src/features/ship/index.ts";
 import type { FeatureFactory } from "../../../src/core/feature.ts";
