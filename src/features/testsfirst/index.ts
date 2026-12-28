@@ -254,7 +254,7 @@ export const testsFirst = (s: TestsFirstSettings): FeatureFactory => (core) => {
     const scope = { item: n, itemTitle: task.title };
     const command = task.checkCommand || checkCommandOf(id);
     if (!command) return skip(id, "there is no check command", scope), false;
-    if (!task.tests.length) return skip(id, "the plan names no tests for this item", scope), false;
+    if (!task.tests?.length) return skip(id, "the plan names no tests for this item", scope), false; // or a plan saved before items named tests
     store.updateTicket(id, { phase: "tests" });
     addItem(id, { kind: "testsfirst", text: `Tests first, item ${n}: a test step writes the tests the plan names for this item, and the lab checks they fail before it is built.`, meta: { step: "started", note, byYou, ...scope } });
     const total = gates().handoff(id).tasks.length;

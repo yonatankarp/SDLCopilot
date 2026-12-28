@@ -99,6 +99,15 @@ test("report.md is committed with the other artifacts: AC1", async () => {
   assert.match(fs.readFileSync(path.join(worktree, files.find((f) => f.endsWith("/report.md"))!), "utf8"), /^# Report: Fix add\n\nAs of /);
 });
 
+test("a ticket from before a phase existed still gets its trail, without that phase's model", async () => {
+  const { store, dir, record } = artifactsFixture();
+  store.knowPhases([{ name: "newphase" }]); // added after the ticket was made, with no fallback phase
+  assert.ok(!("newphase" in store.getTicket("t-mxir07j1-650a")!.models));
+  assert.equal(await record("t-mxir07j1-650a", "plan approved"), true);
+  assert.match(read(dir, "intent.md"), /\| Models \| .*build: /);
+  assert.doesNotMatch(read(dir, "intent.md"), /newphase|undefined/);
+});
+
 test("a worktree that is gone is not made again", async () => {
   const { worktree, record } = artifactsFixture();
   fs.rmSync(worktree, { recursive: true });

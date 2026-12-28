@@ -134,13 +134,17 @@ export function openStore(file: string) {
 
   /**
    * A ticket's model per phase. Older tickets lack a phase that came later: it gets its fallback phase's choice
-   * (the review: the plan's). Tickets from before tiers ran one model everywhere (legacyModel).
+   * (the review: the plan's), or stays out when it has none (the runner uses today's default).
+   * Tickets from before tiers ran one model everywhere (legacyModel).
    */
   function modelsOf(r: any): PhaseModels {
     const stored: PhaseModels = r.models ? JSON.parse(r.models) : {};
     const legacy = legacyChoice(r.model);
     const out: PhaseModels = { ...stored };
-    for (const p of phases) out[p.name] ??= stored[p.modelFallback ?? ""] ?? (r.models ? undefined : legacy)!;
+    for (const p of phases) {
+      const choice = out[p.name] ?? stored[p.modelFallback ?? ""] ?? (r.models ? undefined : legacy);
+      if (choice) out[p.name] = choice; // no key without a choice: the audit trail lists every key
+    }
     return out;
   }
 
