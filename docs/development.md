@@ -28,7 +28,7 @@ The core never names a feature: phases, statuses, permission rules, columns and 
 
 ## The agent rule
 
-The core and the features speak the lab's own words (`src/core/agent.ts`): abilities (`read`, `change`, `run`, `question`), actions, events and results. Only an adapter in `src/agents/<name>/` knows a vendor's SDK, tool names and messages, and only `src/server.ts` picks one. `test/core/architecture.test.ts` enforces it, and every adapter passes the same tests (`test/agents/contract.ts`). See [design note 13](design-notes/steps/13-agents.md).
+The core and the features speak the lab's own words (`src/core/agent.ts`): abilities (`read`, `change`, `run`, `question`), actions, events and results. Only an adapter in `src/agents/<name>/` knows a vendor's SDK, tool names and messages, and only `src/server.ts` and `src/app.ts` pick them. `test/core/architecture.test.ts` enforces it, and every adapter passes the same tests (`test/agents/contract.ts`). See [design note 13](design-notes/steps/13-agents.md).
 
 ## Adding a phase
 

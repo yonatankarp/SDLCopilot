@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { EventEmitter } from "node:events";
-import { type Action, type Agent, type AgentEvent, type AgentResult, askModel, describe, lacks, type Ruling, toItem, usd } from "./agent.ts";
+import { type Action, type Agent, agentFor, type AgentEvent, type AgentResult, askModel, describe, type Ruling, toItem, usd } from "./agent.ts";
 import type { Core, Created, Feature, FeatureFactory, Hooks, Job, JobOptions, NewItem, PhaseDef, Run, RunStop, StepContext } from "./feature.ts";
 import type { Route } from "./http.ts";
 import { type ModelChoice, modelSettings } from "./models.ts";
@@ -22,6 +22,8 @@ export interface LabDeps {
   events: EventEmitter;
   /** Does the work: Claude, or a fake in tests. */
   agent: Agent;
+  /** Others a phase may run on instead, by its AGENT_<PHASE> in env. */
+  others?: Agent[];
   maxTurns: number;
   /** Per run, every phase except the build. */
   maxBudgetUsd: number;
@@ -73,7 +75,8 @@ export type Lab = ReturnType<typeof createLab>;
  * Emits "ticket" (the ticket as the API shows it), "item" (Item) and "delta" ({ticketId, kind, text}) on `events`.
  */
 export function createLab(deps: LabDeps) {
-  const { store, events, agent } = deps;
+  const { store, events } = deps;
+  const agents = [deps.agent, ...(deps.others ?? [])];
   // Read where used, not copied: the caller may pass getters, so a changed setting applies to the next run.
   const maxParallelNow = () => deps.maxParallel ?? 1;
   const queue: Job[] = [];
@@ -227,7 +230,7 @@ export function createLab(deps: LabDeps) {
     feature: (name) => features.find((f) => f.name === name)?.api as never,
     counters: (job) => (job.counters[""] ?? {}) as never,
     withCounters: (job, mine) => ({ ...job.counters, "": mine }),
-    askModel: (request) => askModel(agent, { ...request, maxTurns: 2, maxBudgetUsd: deps.maxBudgetUsd }),
+    askModel: (request) => askModel(deps.agent, { ...request, maxTurns: 2, maxBudgetUsd: deps.maxBudgetUsd }),
   };
 
   // Who registered each status first (a feature adding to the core's, like ship's done, doesn't own it).
@@ -304,8 +307,10 @@ export function createLab(deps: LabDeps) {
       const phase = phases.get(job.phase ?? ticket.phase);
       if (!phase) throw new Error(`No installed feature runs the "${job.phase ?? ticket.phase}" phase`);
       failedStatus = phase.failed ?? "failed";
-      const missing = lacks(agent, phase);
-      if (missing.length) throw new Error(`${agent.label} can't run the ${phase.name} phase: it can't ${missing.join(", or ")}.`);
+      // Read each time: a changed AGENT_<PHASE> applies to the next run. One that can't run never falls back to another.
+      const agent = agentFor(agents, deps.env ?? {}, phase);
+      const notReady = agent.ready?.();
+      if (notReady) throw new Error(notReady);
       const side = !!phase.ownSession;
       slot.running = phase.running ?? "running";
       let sessionId = ticket.sessionId;
@@ -314,7 +319,8 @@ export function createLab(deps: LabDeps) {
       const fresh = side || others || !(job.resume && ticket.sessionId);
       // priorCostUsd: what the ticket spent outside the build's session. A new session starts from all of it.
       if (fresh && !side) store.updateTicket(ticket.id, { priorCostUsd: ticket.costUsd });
-      const model = job.model ?? ((job.modelOf && ticket.models[job.modelOf]) || modelOf(ticket, phase.name));
+      const choice = job.model ?? ((job.modelOf && ticket.models[job.modelOf]) || modelOf(ticket, phase.name));
+      const model = agent.model ? { ...choice, model: agent.model() } : choice;
       const ran = { tier: model.tier, effort: model.effort, model: model.model }; // on every result and document card: what did this
       const sessionCostBefore = fresh ? 0 : usd(ticket.costUsd - ticket.priorCostUsd);
       const stopRun = (why: RunStop) => {
@@ -388,7 +394,7 @@ export function createLab(deps: LabDeps) {
         },
         maxTurns: Math.min(phase.maxTurns ?? Infinity, deps.maxTurns),
         // When the model is overloaded: another tier's, so the run goes on instead of failing (the next turn tries the first again).
-        fallbackModel: fallback(model.model),
+        ...(!agent.model && { fallbackModel: fallback(model.model) }),
         maxBudgetUsd: capped ? Math.max(left, 0.01) : phaseBudget,
         signal: abort.signal,
       });

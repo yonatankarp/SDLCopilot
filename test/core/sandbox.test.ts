@@ -8,6 +8,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { checkPolicy, parentFolders, sandboxPolicy, toolchainDirs, type SandboxPaths } from "../../src/core/sandbox.ts";
 import { until } from "../lab.ts";
+import { codexJail } from "../../src/agents/codex/index.ts";
 import { CONNECT, darwin, DENIED, fixture, LIST, READ, sbx, win, WRITE } from "../sandbox.ts";
 
 test("each OS gets the policy it can enforce: per command, or (Windows) granted at start", () => {
@@ -188,4 +189,41 @@ test("writable folders are readable and writable in the policy, on top of the us
   assert.ok(filesystem!.allowRead!.includes("/h/out"));
   assert.ok(filesystem!.allowWrite!.includes("/h/out"));
   assert.deepEqual(sandboxPolicy({ ...p, writable: undefined }).filesystem!.allowWrite, ["/h/w/t1", "/h/ch", "/tmp"]);
+});
+
+test("AC5: the whole agent process is jailed: no write to the worktree by any program, no reading your home, no other host", { skip: win ? "Codex doesn't run on Windows" : sbx.skip }, async () => {
+  const { p } = fixture();
+  const at = (d: string) => (fs.mkdirSync(path.join(p.home, d), { recursive: true }), path.join(p.home, d));
+  const dir = at("run"), home = at("lab/codex");
+  fs.writeFileSync(path.join(p.home, "lab", "lab.db"), "s3cret");
+  const agent = path.join(dir, "agent.cjs");
+  fs.writeFileSync(agent, `
+    const fs = require("fs"), { execFileSync } = require("child_process"), out = {};
+    const attempt = (name, f) => { try { out[name] = String(f() ?? "ok"); } catch (e) { out[name] = "failed"; } };
+    const wt = ${JSON.stringify(p.worktree)}, home = ${JSON.stringify(p.home)};
+    attempt("read", () => fs.readFileSync(wt + "/code.txt", "utf8"));
+    attempt("edit", () => fs.writeFileSync(wt + "/code.txt", "gone"));
+    attempt("create", () => fs.writeFileSync(wt + "/new.txt", "x"));
+    attempt("remove", () => fs.rmSync(wt + "/code.txt"));
+    attempt("command", () => execFileSync("/bin/sh", ["-c", "echo gone > '" + wt + "/code.txt'"], { stdio: "ignore" }));
+    attempt("secret", () => fs.readFileSync(home + "/secret.txt", "utf8"));
+    attempt("labData", () => fs.readFileSync(home + "/lab/lab.db", "utf8"));
+    attempt("own", () => fs.writeFileSync(${JSON.stringify(home)} + "/session", "x"));
+    attempt("net", () => execFileSync("curl", ["-sf", "--max-time", "5", "https://example.com"], { stdio: "ignore" }));
+    console.log(JSON.stringify(out));`);
+  const jail = codexJail({ command: process.execPath, dir, worktree: p.worktree, home, env: process.env, userHome: p.home });
+  jail.command.push(agent);
+  const child = spawn(process.execPath, [path.join(import.meta.dirname, "../../src/agents/acp/jail.ts"), JSON.stringify(jail)], { cwd: dir, stdio: ["ignore", "pipe", "pipe"] });
+  let out = "", err = "";
+  child.stdout.on("data", (d) => (out += d));
+  child.stderr.on("data", (d) => (err += d));
+  await new Promise((r) => child.on("close", r));
+  assert.ok(out, err);
+  const got = JSON.parse(out);
+  assert.equal(got.read, "code");
+  assert.equal(got.own, "ok");
+  for (const k of ["edit", "create", "remove", "command", "secret", "labData", "net"]) assert.notEqual(got[k], "ok", k);
+  assert.ok(!JSON.stringify(got).includes("s3cret"));
+  assert.equal(fs.readFileSync(path.join(p.worktree, "code.txt"), "utf8"), "code");
+  assert.ok(!fs.existsSync(path.join(p.worktree, "new.txt")));
 });

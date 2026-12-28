@@ -1,6 +1,8 @@
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { type Action, type Agent, type AgentEvent, CAPABILITIES, type Capability, type AgentResult } from "../../src/core/agent.ts";
+import { acp, type Vendor } from "../../src/agents/acp/index.ts";
 
 /** What a scripted model does, one move after the other. Each adapter's test double plays the same moves its own way. */
 export type Move =
@@ -9,6 +11,8 @@ export type Move =
   | { unknown: string }
   | { spend: number }
   | { answer: unknown }
+  /** Read a file of the worktree. */
+  | { read: string }
   /** Wait until the run is cancelled. */
   | { wait: true };
 
@@ -37,7 +41,11 @@ export function fakeAgent(moves: Move[], o: { name?: string; can?: Capability[];
             cost += m.spend;
             if (cost > r.maxBudgetUsd) return void (yield end("budget"));
           } else if ("answer" in m) output = m.answer;
-          else if ("wait" in m) {
+          else if ("read" in m) {
+            const action: Action = { tool: "read", input: { path: m.read }, type: "read", how: "file", path: m.read };
+            yield { type: "action", id: `a${++n}`, action, parent: null };
+            yield { type: "actionResult", id: `a${n}`, text: fs.readFileSync(path.resolve(r.cwd!, m.read), "utf8"), isError: false, parent: null };
+          } else if ("wait" in m) {
             while (!interrupted && !r.signal.aborted) await new Promise((f) => setTimeout(f, 2));
             if (r.signal.aborted) throw new Error("aborted");
             return void (yield end("cancelled"));
@@ -58,4 +66,20 @@ export function fakeAgent(moves: Move[], o: { name?: string; can?: Capability[];
       return Object.assign(run, { interrupt: async () => void (interrupted = true) });
     },
   };
+}
+
+/** The real ACP adapter over a scripted agent (acp-agent.ts), a process of its own but in no sandbox. A token costs $1 a million. */
+export function scriptedAcp(moves: Move[], o: { vendor?: Partial<Vendor>; log?: string; auth?: boolean } = {}): Agent {
+  return acp({
+    name: "codex",
+    label: "Codex",
+    phases: ["review", "security"],
+    ready: () => null,
+    model: () => "m",
+    price: () => ({ input: 1, cached: 1, cacheWrite: 1, output: 1 }),
+    signIn: () => "Sign in first.",
+    launch: ({ cwd, worktree }) =>
+      spawn(process.execPath, [path.join(import.meta.dirname, "acp-agent.ts")], { cwd, stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, MOVES: JSON.stringify({ moves, worktree, log: o.log, auth: o.auth }) } }),
+    ...o.vendor,
+  });
 }

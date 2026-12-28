@@ -14,9 +14,9 @@ export function contract(name: string, make: (moves: Move[]) => Agent): void {
     prompt: "p", model: "m", effort: "low", abilities: ["read", "change"], maxTurns: 5, maxBudgetUsd: 1, cwd: worktree(), signal: new AbortController().signal,
     rule: async () => ({ allow: true }), ...over,
   });
-  const collect = async (run: AgentRun) => {
+  const collect = async (run: AgentRun, each: (ev: AgentEvent) => void = () => {}) => {
     const events: AgentEvent[] = [];
-    for await (const ev of run) { events.push(ev); if (ev.type === "result") break; }
+    for await (const ev of run) { events.push(ev); each(ev); if (ev.type === "result") break; }
     return { events, result: events.at(-1) as AgentResult, session: events.flatMap((e) => (e.type === "session" ? [e.id] : [])).at(-1)! };
   };
   const ruled = (ruling: Ruling) => {
@@ -69,6 +69,15 @@ export function contract(name: string, make: (moves: Move[]) => Agent): void {
     assert.ok(!fs.existsSync(path.join(r.cwd!, "late.txt")), "nothing after it");
   });
 
+  test(`${name}: what it reads is a read of that file, with what it saw`, async () => {
+    const r = request({ abilities: ["read"] });
+    fs.writeFileSync(path.join(r.cwd!, "math.js"), "export const one = 1;\n");
+    const { events } = await collect(make([{ read: "math.js" }]).start(r));
+    const read = events.find((e) => e.type === "action");
+    assert.ok(read?.type === "action" && read.action.type === "read" && read.action.path === "math.js");
+    assert.ok(events.some((e) => e.type === "actionResult" && e.id === read.id && !e.isError && e.text.includes("export const one = 1;")));
+  });
+
   test(`${name}: it ends with its words and its answer`, async () => {
     const { events, result } = await collect(make([{ say: "Looked." }, { answer: { ok: true } }]).start(request({ schema: { type: "object" } })));
     assert.ok(events.some((e) => e.type === "text" && e.kind === "assistant" && e.text === "Looked."));
@@ -88,9 +97,8 @@ export function contract(name: string, make: (moves: Move[]) => Agent): void {
 
   test(`${name}: interrupt ends it with a result that has the cost so far`, async () => {
     const r = request();
-    const run = make([{ spend: 0.02 }, { wait: true }, { write: "late.txt", content: "x" }]).start(r);
-    setTimeout(() => void run.interrupt!(), 20);
-    const { result } = await collect(run);
+    const run = make([{ spend: 0.02 }, { say: "Working." }, { wait: true }, { write: "late.txt", content: "x" }]).start(r);
+    const { result } = await collect(run, (ev) => { if (ev.type === "text" || ev.type === "delta") void run.interrupt!(); });
     assert.equal(result.stop, "cancelled");
     assert.ok(Math.abs(result.costUsd - 0.02) < 1e-9);
     assert.ok(!fs.existsSync(path.join(r.cwd!, "late.txt")));

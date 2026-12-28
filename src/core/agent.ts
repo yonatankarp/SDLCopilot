@@ -123,6 +123,12 @@ export interface Agent {
   /** Its name in messages. */
   label: string;
   can: Capability[];
+  /** The only phases it is for, by name; none: any it can be held to. */
+  phases?: string[];
+  /** Why it can't run now (not installed, not signed in), and what to do about it; null: it can. */
+  ready?: () => string | null;
+  /** The model it runs on, when the ticket's choice (a tier's model) isn't one of its own. */
+  model?: () => string;
   start: (request: AgentRequest) => AgentRun;
 }
 
@@ -138,6 +144,27 @@ export function lacks(agent: Pick<Agent, "can">, phase: { abilities: Ability[]; 
     ...(phase.ownSession ? [] : ["resume" as const]),
   ];
   return needs.filter((n) => !agent.can.includes(n)).map((n) => CAPABILITIES[n]);
+}
+
+/** Why a phase can't run on the agent, in words; null: it can. */
+export function refusal(agent: Agent, phase: { name: string } & Parameters<typeof lacks>[1]): string | null {
+  const missing = lacks(agent, phase);
+  if (missing.length) return `it can't ${missing.join(", or ")}`;
+  return agent.phases && !agent.phases.includes(phase.name) ? `the lab uses it for ${agent.phases.join(" and ")} only` : null;
+}
+
+/** The setting that chooses a phase's agent. */
+export const agentSetting = (phase: string): string => `AGENT_${phase.toUpperCase()}`;
+
+/** The phase's agent: the one AGENT_<PHASE> names, else the first. Throws when there is none by that name, or it can't be held to what the phase needs. */
+export function agentFor(agents: Agent[], env: Record<string, string | undefined>, phase: { name: string } & Parameters<typeof lacks>[1]): Agent {
+  const chosen = env[agentSetting(phase.name)]?.trim();
+  const agent = chosen ? agents.find((a) => a.name === chosen) : agents[0];
+  const where = chosen ? `${agentSetting(phase.name)}: ` : "";
+  if (!agent) throw new Error(`${where}there is no agent "${chosen}"; choose one of ${agents.map((a) => a.name).join(", ")}`);
+  const why = refusal(agent, phase);
+  if (why) throw new Error(`${where}${agent.label} can't run the ${phase.name} phase: ${why}.`);
+  return agent;
 }
 
 /** One answer from the model, outside a ticket's run: no abilities. Throws without one. */
