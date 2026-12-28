@@ -1,7 +1,7 @@
 // The Debug tab's data: pure functions from stored items and the status log to what the tab shows. No DOM: the
 // server's report (report.js) is built on them too.
 
-export const LAB_WORKING = new Set(["checking", "shipping"]);
+export const LAB_WORKING = new Set(["checking", "shipping", "blocked_by", "blockers_checking"]);
 
 const ROWS = [["agent", "Agent working"], ["lab", "SDLCopilot working"], ["you", "Waiting for you"], ["ci", "Waiting for CI"], ["queued", "Queued"]];
 const KEY_OF_COLUMN = { "Needs you": "you", "In review": "ci", Queued: "queued" };

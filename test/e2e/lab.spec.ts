@@ -1608,3 +1608,51 @@ test("the plan gate says what Approve and build does, up to the merge; a running
   await open(page, "Seed running");
   await expect(page.locator("#d-turn")).toContainText(/running for \d+ (min|h|d)|started just now/);
 });
+
+test("the issue picker shows what blocks an issue", async ({ page }) => {
+  const issue = (number: number, title: string, blockedBy: string[]) => ({ number, title, url: `https://github.com/octo/demo/issues/${number}`, author: { login: "ana" }, labels: [], createdAt: "2026-01-01T00:00:00Z", blockedBy });
+  await page.route("**/api/issues?repo=*", (route) => route.fulfill({ contentType: "application/json", body: JSON.stringify({ github: "octo/demo", issues: [issue(5, "Fix: add() subtracts", []), issue(6, "Docs: explain mul()", ["octo/demo#5"])] }) }));
+  const dialog = await openDialog(page, dir);
+  await dialog.getByRole("button", { name: "Start from an issue" }).click();
+  const six = dialog.locator(".issue-option", { hasText: "#6 Docs: explain mul()" });
+  await expect(six).toContainText("blocked by #5");
+  await expect(six.getByRole("link", { name: "#5" })).toHaveAttribute("href", "https://github.com/octo/demo/issues/5");
+  await expect(dialog.locator(".issue-option", { hasText: "#5 Fix: add() subtracts" }).locator(".blocked-by")).toHaveCount(0);
+  await six.getByRole("button", { name: "#6 Docs: explain mul()" }).click();
+  await expect(dialog.getByText("From #6")).toBeVisible();
+});
+
+/** A ticket from issue n, made through the API (the page's own client), its spec approved in the drawer. */
+async function issueTicket(page: Page, title: string, issue: string) {
+  await home(page);
+  await page.evaluate(([repo, t, n]) => import("/js/core/dom.js" as string).then((m) => m.api("POST", "/api/tickets", { repo, title: t, prompt: "Document it.", issue: n })), [path.join(dir, "repos", "demo"), title, issue]);
+  await open(page, title);
+  await page.getByRole("button", { name: "Approve and plan" }).click();
+}
+
+test("a ticket from a blocked issue waits on the board and its Now screen; Cancel asks first", async ({ page }) => {
+  const title = unique("Explain div()");
+  await issueTicket(page, title, "7");
+  await expect(page.locator("#d-turn")).toContainText("Nothing for you: waiting for #5 to merge");
+  await expect(page.locator("#now-body").getByRole("heading", { name: "Waiting for" })).toBeVisible();
+  await expect(page.locator("#now-body").getByRole("link", { name: "#5" })).toHaveAttribute("href", "https://github.com/octo/demo/issues/5");
+  await page.locator("#d-close").click();
+  const working = page.getByRole("region", { name: "Working on it" });
+  await expect(working).toContainText(title);
+  await expect(card(page, title)).toContainText("Waiting for #5 to merge");
+  await expect(card(page, title).getByRole("link", { name: "#5" })).toBeVisible();
+  await open(page, title);
+  await page.locator("#d-menu summary").click();
+  await page.locator("#d-cancel").click();
+  await expect(page.getByRole("alertdialog", { name: "Cancel this ticket?" })).toContainText("Nothing is running");
+  await confirmCancel(page);
+  await showStopped(page);
+  await expect(card(page, title)).toHaveClass(/stopped/);
+});
+
+test("blockers that can't be read: the plan starts and the Now screen says so", async ({ page }) => {
+  const title = unique("Explain sub()");
+  await issueTicket(page, title, "8");
+  await expect(page.locator("#drawer-head")).toContainText("Couldn't read the blockers of octo/demo#8");
+  await expect(page.getByRole("button", { name: "Approve and build" })).toBeVisible({ timeout: 20_000 });
+});

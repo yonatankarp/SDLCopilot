@@ -1,14 +1,23 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
 import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import os from "node:os";
+import { Readable } from "node:stream";
+import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import type { Gh } from "../../../src/core/git.ts";
-import { openStore, type Store } from "../../../src/core/store.ts";
+import type { QueryFn } from "../../../src/core/runner.ts";
+import { openStore, type Store, type Ticket } from "../../../src/core/store.ts";
 import { shipping } from "../../../src/features/ship/index.ts";
 import type { FeatureFactory } from "../../../src/core/feature.ts";
 import { getIssue, renderIssue, type Issue } from "../../../src/features/issues/github.ts";
 import { autoInFlight, autoStartSettings } from "../../../src/features/issues/auto.ts";
 import { issues, labelFor } from "../../../src/features/issues/index.ts";
-import { createTicket, gitRepo, issueNode, makeLab, MODELS, specResult, SPEC, SPLIT } from "../../lab.ts";
+import { waitingText } from "../../../src/features/gates/wait.ts";
+import { startTicket, tickets } from "../../../src/features/tickets/index.ts";
+import { createTicket, gitRepo, issueNode, makeLab, MODELS, specResult, SPEC, SPLIT, until } from "../../lab.ts";
 
 const issue = (comments: Issue["comments"] = []): Issue => ({
   number: 12, title: "Search is slow", url: "https://github.com/octo/repo/issues/12", author: "ana", labels: [], body: "Search takes 5s.\n", comments,
@@ -576,4 +585,402 @@ test("a split whose second issue fails stays waiting; Split again makes only the
   fail = false;
   assert.equal(await lab.reviewSplit("t-1", true), true);
   assert.deepEqual(titles, ["Bot --avoid-endings flag", "Store packing"], "the first issue isn't made twice");
+});
+
+test("the picker lists only open blockers", async () => {
+  const r = readyLab();
+  r.backlog["octo/demo"] = [
+    node(81, { body: "Depends on #4", blockedBy: { nodes: [{ number: 3, state: "CLOSED", repository: { nameWithOwner: "octo/demo" } }] } }),
+    node(82, { blockedBy: { nodes: [{ number: 81, state: "OPEN", repository: { nameWithOwner: "octo/demo" } }] } }),
+  ];
+  r.states["x/y#9"] = "CLOSED";
+  r.store.db.prepare("INSERT INTO issue_links (issue_key, blocker_key, reason, state) VALUES ('octo/demo#81', 'x/y#9', 'r', 'accepted')").run();
+  const route = r.lab.routes().find((x) => x.path === "/api/issues")!;
+  const out = (await route.handle({ url: new URL(`http://x/api/issues?repo=${encodeURIComponent(DIRS["octo/demo"])}`), params: [] } as never)) as { issues: { number: number; blockedBy: string[] }[] };
+  assert.deepEqual(out.issues.find((i) => i.number === 81)!.blockedBy, [], "closed link, body phrase for an issue not open, closed accepted blocker in another repo");
+  assert.deepEqual(out.issues.find((i) => i.number === 82)!.blockedBy, ["octo/demo#81"]);
+});
+
+// ---- A ticket from an issue waits for the issues that block it: the spec runs at once, the plan waits ----
+type Linked = { number: number; state: string };
+
+/** A lab with one spec-first ticket t-1 from octo/demo#81 (blocked by open #67), and fakes for GitHub, the model and the branch update. */
+function waitLab(o: { autoApprove?: boolean; body?: string; linked?: Record<number, Linked[]>; store?: Store; noIssue?: boolean; noTicket?: boolean } = {}) {
+  const store = o.store ?? openStore(":memory:");
+  const linked = o.linked ?? { 81: [{ number: 67, state: "OPEN" }] };
+  const bodies: Record<number, string> = o.body ? { 81: o.body } : {};
+  const states: Record<string, string> = {};
+  const failView = new Set<string>();
+  const fail = { graphql: false, errors: "" };
+  const calls: string[][] = [];
+  const order: string[] = [];
+  const queries: { prompt: string; options: Options }[] = [];
+  const upd = { impl: async (): Promise<string> => "origin/main" };
+  const updateBranch = mock.fn(async (_t: Ticket) => { order.push("update"); return upd.impl(); });
+  const gh: Gh = async (args) => {
+    calls.push(args);
+    if (args[0] === "api" && args[1] === "graphql") {
+      if (fail.graphql) throw Object.assign(new Error("gh failed"), { stderr: "HTTP 502 bad gateway" });
+      if (fail.errors) return JSON.stringify({ errors: [{ message: fail.errors }] });
+      const n = Number(args.find((a) => a.startsWith("number="))!.slice(7));
+      const nodes = (linked[n] ?? []).map((b) => ({ number: b.number, title: `Issue ${b.number}`, url: `https://github.com/octo/demo/issues/${b.number}`, state: b.state, repository: { nameWithOwner: "octo/demo" } }));
+      return JSON.stringify({ data: { repository: { issue: { body: bodies[n] ?? "", blockedBy: { nodes } } } } });
+    }
+    if (args[0] === "issue" && args[1] === "view") {
+      const key = `${args[4]}#${args[2]}`;
+      if (failView.has(key)) throw Object.assign(new Error("gh failed"), { stderr: "HTTP 404 not found" });
+      return JSON.stringify({ state: states[key] ?? "OPEN", title: `Issue ${args[2]}`, url: `https://github.com/${args[4]}/issues/${args[2]}` });
+    }
+    return "";
+  };
+  // The spec run answers a spec; the plan run is only recorded (it never finishes): its order, session and prompt are what the tests read.
+  const query: QueryFn = ({ prompt, options }) => {
+    queries.push({ prompt, options });
+    return (async function* () {
+      if ((options.outputFormat as any)?.schema?.properties?.spec) {
+        yield specResult(SPEC);
+        return;
+      }
+      order.push("plan");
+      await new Promise(() => {});
+    })();
+  };
+  const events = new EventEmitter();
+  const recorded: string[] = [];
+  const lab = makeLab({ store, events, query, updateBranch, record: (_s, _id, m) => void recorded.push(m), more: [shipping({ gh, diff: () => "", pollMin: 0 }), issues({ gh, allowed: () => true })] });
+  if (!o.store && !o.noTicket) {
+    createTicket(store, { id: "t-1", repo: DIRS["octo/demo"], title: "t", prompt: "Resolve octo/demo#81", models: MODELS, status: "queued", phase: "spec", branch: "agent/t-1", worktree: "/tmp/wt-t-1", sessionId: null, costUsd: 0, priorCostUsd: 0, createdAt: 0, autoApprove: !!o.autoApprove } as any);
+    if (!o.noIssue) lab.created(store.getTicket("t-1")!, { baseBranch: "main", body: { issue: 81 } });
+  }
+  const seen: string[] = [];
+  events.on("ticket", (t: Ticket) => seen.push(t.status));
+  const status = () => store.getTicket("t-1")!.status;
+  const view = () => lab.view(store.getTicket("t-1")!) as any;
+  const items = () => store.listItems("t-1");
+  const setupTexts = () => items().filter((i) => i.kind === "setup").map((i) => i.text);
+  const waitState = () => items().findLast((i) => i.kind === "wait")?.meta.state;
+  const poll = () => lab.feature("ship")!.poll();
+  const recheck = () => lab.feature("gates")!.recheckBlocked();
+  const toSpec = async () => { lab.enqueue("t-1", "spec it"); await until(() => status() === "spec_review", "spec_review"); };
+  const waiting = () => until(() => status() === "blocked_by", "blocked_by");
+  const planned = () => until(() => order.includes("plan"), "the plan run");
+  /** Spec run, your approval, and the wait. */
+  const blocked = async (note = "go ahead") => { await toSpec(); lab.reviewSpec("t-1", true, note); await waiting(); };
+  const labels = () => (view().blockers?.open ?? []).map((b: { label: string }) => b.label);
+  const message = async (prompt = "go on") => {
+    const route = tickets({ lab, repos: {} as never, worktreeRoot: "/tmp" }).routes.find((r) => r.method === "POST" && r.path instanceof RegExp && r.path.test("/api/tickets/t-1/messages"))!;
+    const out = (await route.handle({ req: Readable.from([JSON.stringify({ prompt })]), params: ["t-1"] } as never)) as object;
+    return (out as any)[Object.getOwnPropertySymbols(out)[0]] as number;
+  };
+  return { store, lab, linked, states, failView, fail, calls, order, queries, upd, updateBranch, events, recorded, seen, status, view, items, setupTexts, waitState, poll, recheck, toSpec, waiting, planned, blocked, labels, message };
+}
+
+test("waitingText: one, two and three blockers", () => {
+  assert.equal(waitingText(["#67"]), "Waiting for #67 to merge");
+  assert.equal(waitingText(["#67", "#68"]), "Waiting for #67 and #68 to merge");
+  assert.equal(waitingText(["#67", "#68", "octo/other#9"]), "Waiting for #67, #68 and octo/other#9 to merge");
+});
+
+test("a ticket from a blocked issue: the spec runs, approval is recorded, the plan waits for free", async () => {
+  const w = waitLab();
+  await w.toSpec();
+  assert.equal(w.queries.length, 1, "the spec ran at once");
+  const cost = w.store.getTicket("t-1")!.costUsd;
+  const callsBefore = w.calls.length;
+  const mark = w.seen.length;
+  w.lab.reviewSpec("t-1", true, "go ahead");
+  await w.waiting();
+  await flush(60);
+  assert.equal(w.items().findLast((i) => i.kind === "spec")!.meta.state, "approved");
+  assert.ok(w.recorded.includes("spec approved"), "the milestone is logged");
+  assert.equal(w.queries.length, 1, "no agent run starts");
+  assert.equal(w.store.getTicket("t-1")!.costUsd, cost, "the cost doesn't change");
+  assert.notEqual(w.lab.statuses[w.status()].column, "Needs you");
+  assert.ok(w.seen.slice(mark).every((s) => w.lab.statuses[s].column !== "Needs you"), "no needs-you status, so no notification");
+  assert.equal(w.view().summary.phase, "Waiting for #67 to merge");
+  assert.equal(w.view().blockers.open[0].url, "https://github.com/octo/demo/issues/67");
+  const adds = w.calls.slice(callsBefore).filter((c) => c[0] === "issue" && c[1] === "edit").map((c) => c[c.indexOf("--add-label") + 1]);
+  assert.ok(adds.includes("agent: waiting"));
+  assert.ok(!adds.includes("agent: needs you"));
+});
+
+test("each way into the wait", async (t) => {
+  await t.test("an auto-approved spec", async () => {
+    const w = waitLab({ autoApprove: true });
+    w.lab.enqueue("t-1", "spec it");
+    await w.waiting();
+    assert.equal(w.queries.length, 1);
+    assert.equal(w.view().summary.phase, "Waiting for #67 to merge");
+    assert.equal(w.items().findLast((i) => i.kind === "spec")!.meta.state, "approved");
+  });
+  await t.test("a plan-first ticket waits at creation (made through startTicket), with no run started", async () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "lab-wait-")));
+    const repo = path.join(dir, "demo");
+    fs.mkdirSync(repo);
+    const git = (...a: string[]) => execFileSync("git", a, { cwd: repo, stdio: "pipe" });
+    git("init", "-q", "-b", "main");
+    git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "first");
+    git("config", "remote.origin.url", "https://github.com/octo/demo.git");
+    const w = waitLab({ noTicket: true });
+    const ticket = await startTicket({ lab: w.lab, repos: { roots: [dir], clones: path.join(dir, "clones"), extra: [] }, worktreeRoot: path.join(dir, "wts") }, { repo, prompt: "Document it.", issue: 81, specFirst: false });
+    assert.equal(ticket.phase, "plan", "no spec: it starts at the plan");
+    await until(() => w.store.getTicket(ticket.id)!.status === "blocked_by", "blocked_by");
+    assert.equal(w.queries.length, 0, "no run has started, at creation or since");
+    const v = w.lab.view(w.store.getTicket(ticket.id)!) as any;
+    assert.equal(v.summary.phase, "Waiting for #67 to merge");
+    assert.equal(v.blockers.open[0].url, "https://github.com/octo/demo/issues/67");
+  });
+  await t.test("a blocker that is only a body phrase", async () => {
+    const w = waitLab({ body: "Depends on #67", linked: { 81: [] } });
+    assert.equal(w.store.db.prepare("SELECT count(*) AS n FROM issue_links").get()!.n, 0);
+    await w.blocked();
+    assert.equal(w.view().summary.phase, "Waiting for #67 to merge");
+  });
+  await t.test("a blocker that is only an accepted suggestion", async () => {
+    const w = waitLab({ linked: { 81: [] } });
+    w.store.db.prepare("INSERT INTO issue_links (issue_key, blocker_key, reason, state) VALUES ('octo/demo#81', 'octo/demo#67', 'r', 'accepted')").run();
+    await w.blocked();
+    assert.equal(w.view().summary.phase, "Waiting for #67 to merge");
+  });
+});
+
+test("waiting tickets hold no auto-start slot", async () => {
+  assert.equal(autoInFlight("blocked_by", realStatuses().blocked_by, false), false);
+  const r = readyLab({ maxParallel: 1 });
+  hand(r.store, "w", "blocked_by", DIRS["octo/demo"], 90, 1);
+  r.backlog["octo/demo"] = [node(1)];
+  assert.equal((await r.poll()).started.length, 1, "the poll still starts another ready issue");
+});
+
+test("two blockers: the text follows what is still open; not planned unblocks", async () => {
+  const w = waitLab({ linked: { 81: [{ number: 67, state: "OPEN" }, { number: 68, state: "OPEN" }] } });
+  await w.blocked();
+  assert.equal(w.view().summary.phase, "Waiting for #67 and #68 to merge");
+  w.linked[81][0].state = "CLOSED"; // completed
+  await w.recheck();
+  assert.equal(w.status(), "blocked_by");
+  assert.equal(w.view().summary.phase, "Waiting for #68 to merge");
+  assert.equal(w.order.includes("plan"), false);
+  w.linked[81][1].state = "CLOSED"; // not planned: closed all the same
+  await w.recheck();
+  await w.planned();
+});
+
+test("a lab merge of the blocker's ticket starts the plan at once", async () => {
+  const w = waitLab();
+  await w.blocked();
+  hand(w.store, "a", "pr_open", DIRS["octo/demo"], 67, 0); // lab ticket A, linked to #67; GitHub still says #67 is OPEN
+  w.lab.core.setStatus("a", "merged");
+  await w.planned(); // no poll, no recheckBlocked call
+  assert.equal(w.linked[81][0].state, "OPEN");
+});
+
+test("outside closes, removed links, new blockers and restarts are seen on the next look", async (t) => {
+  await t.test("#67 closed outside the lab", async () => {
+    const w = waitLab();
+    await w.blocked();
+    w.linked[81][0].state = "CLOSED";
+    await flush(40);
+    assert.equal(w.status(), "blocked_by", "nothing looks until the poll");
+    await w.poll();
+    await w.planned();
+  });
+  await t.test("the link is removed", async () => {
+    const w = waitLab();
+    await w.blocked();
+    w.linked[81] = [];
+    await w.poll();
+    await w.planned();
+  });
+  await t.test("#70 is added while waiting for #67, and #67 closes", async () => {
+    const w = waitLab();
+    await w.blocked();
+    w.linked[81] = [{ number: 67, state: "CLOSED" }, { number: 70, state: "OPEN" }];
+    await w.poll();
+    assert.equal(w.status(), "blocked_by");
+    assert.deepEqual(w.labels(), ["#70"]);
+    assert.equal(w.order.includes("plan"), false);
+  });
+  await t.test("a server restart", async () => {
+    const a = waitLab();
+    await a.blocked();
+    const b = waitLab({ store: a.store });
+    b.lab.restarted(a.store.markInterrupted(b.lab.statuses));
+    assert.equal(b.status(), "blocked_by", "still waiting after the restart");
+    b.linked[81][0].state = "CLOSED";
+    await b.poll(); // the first look after start
+    await b.planned();
+  });
+});
+
+test("unblocked: the branch is updated before the plan, in the spec's session, with your note", async () => {
+  const w = waitLab();
+  await w.blocked("go ahead");
+  w.linked[81][0].state = "CLOSED";
+  await w.recheck();
+  await w.planned();
+  assert.deepEqual(w.order, ["update", "plan"]);
+  const plan = w.queries.at(-1)!;
+  assert.equal(plan.options.resume, "s-1", "the spec's session");
+  assert.match(plan.prompt, /go ahead/);
+  const texts = w.setupTexts();
+  const at = ["#67 closed.", "Brought the branch up to date with origin/main.", "The plan starts."].map((x) => texts.indexOf(x));
+  assert.ok(at.every((i) => i >= 0), JSON.stringify(texts));
+  assert.deepEqual([...at].sort((a, b) => a - b), at, "in that order");
+});
+
+test("a branch that can't be updated stops the ticket; Resume updates, then plans", async () => {
+  const w = waitLab();
+  let fails = 1;
+  w.upd.impl = async () => { if (fails-- > 0) throw new Error("merging origin/main conflicted"); return "origin/main"; };
+  await w.blocked();
+  w.linked[81][0].state = "CLOSED";
+  await w.recheck();
+  assert.equal(w.status(), "failed");
+  assert.deepEqual(w.order, ["update"], "no plan run");
+  assert.match(w.items().findLast((i) => i.kind === "error")!.text, /Could not bring the branch up to date.*merging origin\/main conflicted/);
+  assert.equal(await w.message(), 202);
+  await w.planned();
+  assert.equal(w.updateBranch.mock.callCount(), 2);
+  assert.deepEqual(w.order, ["update", "update", "plan"]);
+});
+
+test("a Cancel during the branch update wins", async () => {
+  const w = waitLab();
+  let open!: () => void;
+  const gate = new Promise<void>((r) => (open = r));
+  w.upd.impl = async () => { await gate; return "origin/main"; };
+  await w.blocked();
+  w.linked[81][0].state = "CLOSED";
+  const look = w.recheck();
+  await until(() => w.updateBranch.mock.callCount() === 1, "the update");
+  assert.equal(w.lab.cancel("t-1"), true);
+  open();
+  await look;
+  await flush(40);
+  assert.equal(w.status(), "cancelled");
+  assert.equal(w.order.includes("plan"), false);
+  assert.equal(w.waitState(), "stopped");
+});
+
+test("blockers that can't be read at the first check don't hold the ticket", async (t) => {
+  const note = (w: ReturnType<typeof waitLab>, re: RegExp) => {
+    assert.ok(w.setupTexts().some((x) => re.test(x)), JSON.stringify(w.setupTexts()));
+    assert.match(w.view().blockerNote, re);
+    assert.equal(w.seen.includes("blocked_by"), false);
+  };
+  await t.test("gh fails", async () => {
+    const w = waitLab();
+    w.fail.graphql = true;
+    await w.toSpec();
+    w.lab.reviewSpec("t-1", true, "");
+    await w.planned();
+    note(w, /Couldn't read the blockers of octo\/demo#81: /);
+  });
+  await t.test("the repo doesn't support issue dependencies", async () => {
+    const w = waitLab();
+    w.fail.errors = "Field 'blockedBy' doesn't exist";
+    await w.toSpec();
+    w.lab.reviewSpec("t-1", true, "");
+    await w.planned();
+    note(w, /Couldn't read the blockers of octo\/demo#81: Field 'blockedBy' doesn't exist/);
+  });
+  await t.test("one of two blockers can't be read: the ticket waits for the other", async () => {
+    const w = waitLab({ body: "Depends on #67 and #68", linked: { 81: [] } });
+    w.failView.add("octo/demo#68");
+    await w.blocked();
+    assert.equal(w.status(), "blocked_by");
+    assert.deepEqual(w.labels(), ["#67"]);
+    assert.deepEqual(w.view().blockers.unreadable.map((u: { label: string }) => u.label), ["#68"]);
+    assert.ok(w.setupTexts().some((x) => /Couldn't read/.test(x) && x.includes("#68")));
+  });
+});
+
+test("a failed check while waiting keeps the wait", async (t) => {
+  await t.test("gh fails on a look", async () => {
+    const w = waitLab();
+    await w.blocked();
+    w.fail.graphql = true;
+    await w.poll();
+    assert.equal(w.status(), "blocked_by");
+    assert.deepEqual(w.labels(), ["#67"]);
+    assert.match(w.view().blockers.error, /gh failed|502/);
+    assert.equal(w.order.includes("plan"), false);
+    w.fail.graphql = false;
+    w.linked[81][0].state = "CLOSED";
+    await w.poll();
+    await w.planned();
+  });
+  await t.test("a body blocker can't be read while #67 has closed", async () => {
+    const w = waitLab({ body: "Depends on #68" });
+    await w.blocked();
+    assert.deepEqual(w.labels(), ["#67", "#68"]);
+    w.linked[81][0].state = "CLOSED";
+    w.failView.add("octo/demo#68");
+    await w.poll();
+    assert.equal(w.status(), "blocked_by");
+    assert.deepEqual(w.labels(), ["#68"]);
+    assert.match(w.view().blockers.error, /#68/);
+    w.failView.clear();
+    w.states["octo/demo#68"] = "CLOSED";
+    await w.poll();
+    await w.planned();
+  });
+});
+
+test("no issue, no open blockers, only closed blockers: the plan starts at once", async (t) => {
+  const never = (w: ReturnType<typeof waitLab>) => {
+    assert.equal(w.seen.includes("blocked_by"), false, "never waited");
+    assert.ok(!w.items().some((i) => (i.kind === "setup" || i.kind === "error") && /Waiting for|Couldn't read|closed\.|Brought the branch/.test(i.text)));
+    assert.equal(w.updateBranch.mock.callCount(), 0, "the branch isn't updated");
+  };
+  await t.test("a ticket without an issue", async () => {
+    const w = waitLab({ noIssue: true });
+    await w.toSpec();
+    w.lab.reviewSpec("t-1", true, "");
+    await w.planned();
+    never(w);
+    assert.equal(w.calls.filter((c) => c[0] === "api").length, 0, "nothing read from GitHub");
+    assert.equal(w.items().some((i) => i.kind === "wait"), false);
+    assert.equal(w.seen.includes("blockers_checking"), false);
+  });
+  await t.test("an issue with no open blockers", async () => {
+    const w = waitLab({ linked: { 81: [] } });
+    await w.toSpec();
+    w.lab.reviewSpec("t-1", true, "");
+    await w.planned();
+    never(w);
+  });
+  await t.test("an issue whose only blockers are closed", async () => {
+    const w = waitLab({ linked: { 81: [{ number: 67, state: "CLOSED" }] } });
+    await w.toSpec();
+    w.lab.reviewSpec("t-1", true, "");
+    await w.planned();
+    never(w);
+    assert.equal(w.items().findLast((i) => i.kind === "wait")!.meta.note, "");
+  });
+});
+
+test("Cancel on a waiting ticket: a later check doesn't start it; Resume checks again", async () => {
+  const w = waitLab();
+  await w.blocked();
+  assert.equal(w.lab.statuses.blocked_by.resting, true, "the dialog says nothing is running");
+  assert.equal(w.lab.cancel("t-1"), true);
+  assert.equal(w.status(), "cancelled");
+  w.linked[81][0].state = "CLOSED";
+  await w.poll();
+  await flush(40);
+  assert.equal(w.status(), "cancelled", "a later check doesn't start it");
+  assert.equal(w.order.includes("plan"), false);
+  // Resume while #67 is open again: back to waiting.
+  w.linked[81][0].state = "OPEN";
+  assert.equal(await w.message(), 202);
+  await w.waiting();
+  assert.deepEqual(w.labels(), ["#67"]);
+  // Cancel again; #67 closes; Resume updates the branch, then plans.
+  assert.equal(w.lab.cancel("t-1"), true);
+  w.linked[81][0].state = "CLOSED";
+  assert.equal(await w.message(), 202);
+  await w.planned();
+  assert.deepEqual(w.order, ["update", "plan"]);
 });

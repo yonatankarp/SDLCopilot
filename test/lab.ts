@@ -45,6 +45,8 @@ export interface TestLab {
   start?: (body: Record<string, unknown>) => Promise<Ticket>;
   /** The checks feature's agent sandbox. */
   agentSandbox?: { allowedDomains: string[]; env: NodeJS.ProcessEnv; home: string; checkHome?: string };
+  /** Gates: brings a ticket's branch up to date with its base after a wait. */
+  updateBranch?: (t: Ticket) => Promise<string>;
   mergeBase?: CheckSettings["mergeBase"];
   /** Installs the tests-first feature (off by default, so a test not about it keeps its flow). It runs the checks' runner. */
   testsFirst?: boolean;
@@ -64,7 +66,7 @@ export function makeLab(t: TestLab) {
     maxTicketUsd: t.maxTicketUsd,
     maxParallel: t.maxParallel,
     features: [
-      gates({ start: t.start }),
+      gates({ start: t.start, updateBranch: t.updateBranch }),
       checks({ runCheck, maxFixRounds: t.maxFixRounds ?? 3, lastRoundModel: "plan", agentSandbox: t.agentSandbox, mergeBase: t.mergeBase }),
       ...(t.testsFirst ? [testsFirst({ runCheck })] : []),
       tasks(),

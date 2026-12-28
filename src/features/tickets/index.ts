@@ -87,7 +87,11 @@ export async function startTicket({ lab, repos, worktreeRoot }: TicketDeps, body
   const { id, worktree } = opened;
   // A JavaScript repo's dependencies, so the agent's tests and the checks can run: then the first run.
   const install = installCommand(worktree);
-  if (!install) lab.enqueue(id, first.prompt);
+  // A plan-first ticket from an issue waits for the issues that block it; anything else queues its first run.
+  const startFirst = () => {
+    if (!(first.phase === "plan" && lab.feature("gates")?.planWhenFree(id, first.prompt, false, false))) lab.enqueue(id, first.prompt);
+  };
+  if (!install) startFirst();
   else {
     const shown = install.join(" ");
     lab.addItem(id, { kind: "setup", text: `Installing dependencies: ${shown}`, meta: {} });
@@ -95,7 +99,7 @@ export async function startTicket({ lab, repos, worktreeRoot }: TicketDeps, body
     void installDeps(worktree, install).then(
       () => lab.addItem(id, { kind: "setup", text: `Installed dependencies: ${shown}`, meta: {} }),
       (e: Error) => lab.addItem(id, { kind: "setup", text: `Installing dependencies failed, so the agent works without them:\n${e.message}`, meta: { failed: true } }),
-    ).finally(() => lab.enqueue(id, first.prompt));
+    ).finally(startFirst);
   }
   return store.getTicket(id)!;
 }
@@ -172,6 +176,7 @@ export function tickets({ lab, repos, worktreeRoot }: TicketDeps): Routes {
             const ticket = ticketOf(id); // read again after the body: it may have moved on meanwhile
             if (!lab.statuses[ticket.status]?.followUp) throw new HttpError(409, "The ticket is still running");
             lab.addItem(ticket.id, { kind: "user", text: prompt, meta: { message: true } }); // message: the reviewers read it as a decision (gates' handoff)
+            if (lab.feature("gates")?.resumeWait(ticket.id)) return reply(202, { ok: true }); // a stopped wait checks its blockers again
             lab.enqueue(ticket.id, prompt, { resume: true, byYou: true });
             return reply(202, { ok: true });
           } finally {
