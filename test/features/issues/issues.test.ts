@@ -12,7 +12,7 @@ import type { QueryFn } from "../../../src/agents/claude/index.ts";
 import { openStore, type Store, type Ticket } from "../../../src/core/store.ts";
 import { shipping } from "../../../src/features/ship/index.ts";
 import type { FeatureFactory } from "../../../src/core/feature.ts";
-import { getIssue, renderIssue, type Issue } from "../../../src/features/issues/github.ts";
+import { bodyBlockers, getIssue, renderIssue, type Issue } from "../../../src/features/issues/github.ts";
 import { autoInFlight, autoStartSettings } from "../../../src/features/issues/auto.ts";
 import { issues, labelFor } from "../../../src/features/issues/index.ts";
 import { waitingText } from "../../../src/features/gates/wait.ts";
@@ -553,6 +553,8 @@ test("Split on a ticket from an issue: a new issue per other part, linked back; 
   const created = calls.filter((c) => c[0] === "issue" && c[1] === "create");
   assert.deepEqual(created.map((c) => [c[3], c[5]]), [["octo/demo", "Bot --avoid-endings flag"], ["octo/demo", "Store packing"]]);
   assert.match(created[0][7], /^The flag\.\n\nAC1: the bot avoids endings\.\n\n---\nSplit from octo\/demo#12 \(https:\/\/github.com\/octo\/demo\/issues\/12\)/);
+  // Only the part that builds on the kept one waits for it, in the words the lab reads back.
+  assert.deepEqual(created.map((c) => bodyBlockers("octo/demo", c[7])), [[], ["octo/demo#12"]]);
   const comment = calls.find((c) => c[0] === "issue" && c[1] === "comment" && c[2] === "12")!;
   assert.match(comment[6], /Ticket `t-1` keeps: Narration tool\.[\s\S]*- octo\/demo#41: Bot --avoid-endings flag\n- octo\/demo#42: Store packing$/);
   assert.equal(start.mock.callCount(), 0);

@@ -1349,6 +1349,7 @@ test("a proposed split: why, the part this ticket keeps, the parts split out; Sp
   await expect(body.locator(".split-part.kept h4")).toHaveText("Narration tool");
   await expect(body.getByRole("heading", { name: "Split out: 2 tickets" })).toBeVisible();
   await expect(body.locator(".split-part:not(.kept) h4")).toHaveText(["Bot --avoid-endings flag", "Store packing"]);
+  await expect(body.locator(".split-part", { hasText: "After this ticket" }).locator("h4")).toHaveText(["Store packing"]);
   await expect(page.getByRole("button", { name: "Split into 3" })).toHaveClass(/primary/);
   await expect(page.getByRole("button", { name: "Keep as one" })).toBeVisible();
   await page.locator("#drawer").screenshot({ path: test.info().outputPath("split.png") });

@@ -264,7 +264,7 @@ if (process.env.E2E_SEED === "1") {
     parts: [
       { title: "Bot --avoid-endings flag", body: "The bot skips endings.\n\nAC1: with the flag, no run reaches an ending." },
       { title: "Narration tool", body: "A tool that narrates a scene.\n\nAC1: it narrates." },
-      { title: "Store packing", body: "Pack the store.\n\nAC1: the store packs." },
+      { title: "Store packing", body: "Pack the store.\n\nAC1: the store packs.", needsKept: true },
     ],
   } }) });
   seed("failed", "Seed failed", "failed", { items: (add) => add("error", "Something broke in the build", { costUsd: 0.1, turns: 3 }) });
