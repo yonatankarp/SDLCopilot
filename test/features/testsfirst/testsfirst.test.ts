@@ -603,3 +603,35 @@ test("a failed test-step run stops at Failed and a retry resumes the test step",
   assert.equal(f.calls[second].resume, "s-t");
   assert.ok("written" in (f.calls[second].outputFormat as any).schema.properties);
 });
+
+/** The audit trail's tasks.md, as the tasks feature renders it. */
+const tasksMd = (f: ReturnType<typeof flow>) => f.runner.core.sections().map((s) => s(f.store.getTicket("t-1")!, f.items())["tasks.md"]).find((x) => typeof x === "string")!;
+
+test("an item that names no tests skips its step, noted in tasks.md and verification.md", async () => {
+  const f = itemFlow({ tests: [["t1"], [], ["t3"]] });
+  const done = f.statusIs("done");
+  await f.go();
+  await done;
+  assert.deepEqual(f.kinds().filter((k) => k === "tests" || k === "build"), ["tests", "build", "build", "tests", "build"]);
+  const skip = f.items().find((i) => i.kind === "testsfirst" && i.meta.step === "skipped");
+  assert.equal(skip?.meta.item, 2);
+  assert.ok(!git(f.worktree, "log", "--format=%s").includes("tests first, item 2"), "no test commit for item 2");
+  for (const [name, doc] of [["verification", f.record()!], ["tasks", tasksMd(f)]]) {
+    assert.match(doc, /### Item 2[^\n]*\n\nSkipped: the plan names no tests for this item\./, `${name} notes the skip`);
+    assert.match(doc, /### Item 1/, `${name} lists item 1`);
+    assert.match(doc, /### Item 3/, `${name} lists item 3`);
+  }
+});
+
+test("tasks.md and verification.md show each item's tests before and after", async () => {
+  const f = itemFlow();
+  const done = f.statusIs("done");
+  await f.go();
+  await done;
+  for (const doc of [f.record()!, tasksMd(f)]) {
+    for (const n of [1, 2, 3]) {
+      const part = doc.split("## Tests first")[1].split(`### Item ${n}`)[1].split("### Item ")[0];
+      assert.match(part, new RegExp(`t${n}.*test/i${n}\\.test\\.js.*\\| failed \\| passed \\|`), `item ${n} has its test with before and after`);
+    }
+  }
+});
