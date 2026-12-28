@@ -204,13 +204,13 @@ function splitNow(t) {
   if (!split) return { turn: "you", say, next: "", body: [] };
   const where = t.issue ? "new GitHub issues, linked to this one" : "new tickets in SDLCopilot";
   const card = (p, kept) => el("li", { className: `split-part${kept ? " kept" : ""}` },
-    el("h4", {}, p.title), kept ? el("span", { className: "pill tone-success" }, "This ticket") : "", md(p.body || "(no description)"));
+    el("h4", {}, p.title), kept ? el("span", { className: "pill tone-success" }, "This ticket") : p.needsKept ? el("span", { className: "pill tone-attention" }, "After this ticket") : "", md(p.body || "(no description)"));
   const kept = split.parts[split.keep];
   const others = split.parts.filter((_, i) => i !== split.keep);
   const made = split.made ?? [];
   const body = [
     el("section", { className: "split-why" }, el("h3", {}, "This ticket looks too big"), el("p", {}, split.reason || "The spec proposes doing it as separate pieces of work."),
-      el("p", { className: "muted" }, "Smaller tickets cost less and loop less in review. Each part can be built and merged on its own.")),
+      el("p", { className: "muted" }, "Smaller tickets cost less and loop less in review. Each part is built and merged as a ticket of its own.")),
     el("section", {}, el("h3", {}, "This ticket keeps"), el("p", { className: "muted" }, "The spec below is written for this part only."), el("ul", { className: "split-parts" }, card(kept, true))),
     el("section", {}, el("h3", {}, `Split out: ${others.length} ${t.issue ? "issues" : "tickets"}`), el("p", { className: "muted" }, `Each becomes one of ${where}.${made.length ? ` ${made.length} already made: Split again makes the rest.` : ""}`),
       el("ul", { className: "split-parts" }, ...others.map((p) => card(p, false)))),
