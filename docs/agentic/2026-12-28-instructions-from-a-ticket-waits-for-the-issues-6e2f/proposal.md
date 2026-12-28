@@ -18,4 +18,4 @@ Evidence:
 
 From ticket `t-my62z5ze-53aa`: A ticket waits for the issues GitHub says block it
 
-State: pending
+State: approved
