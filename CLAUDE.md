@@ -86,3 +86,7 @@ CI steps the check leaves out:
 
 ## Shared constants
 - A feature may not import another feature. If two features need the same constant or helper (for example `docs/agentic`, the artifacts root), move it to `src/core` and import it in both. Do not copy it. Say in the handoff what moved to core.
+
+
+## Named tests
+- Before handoff, list every test the plan names (for example in a "tests" change) and grep `test/` for each name or helper (for example `waitLab`). Write each one, with its helper, in the existing feature test file. A plan test with no match is a blocking review finding.
