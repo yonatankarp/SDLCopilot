@@ -367,6 +367,12 @@ test("committed tests are protected in the build; other test files are not", asy
   const req = auto.items().find((i) => i.kind === "request")!;
   assert.equal(req.meta.state, "denied");
   assert.match(req.text, /written before the build/);
+
+  // The run that resolves a merge conflict in that file may change it.
+  const done3 = auto.statusIs("done");
+  auto.runner.enqueue("t-1", "resolve conflicts", { resume: true, fix: true, conflicts: [app] });
+  await done3;
+  assert.equal(results.auto.behavior, "allow");
 });
 
 test("after the checks pass, each test-first command runs again; a failure is a fix round", async () => {
