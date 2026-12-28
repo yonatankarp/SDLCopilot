@@ -623,6 +623,21 @@ test("an item that names no tests skips its step, noted in tasks.md and verifica
   }
 });
 
+test("a plan saved before items named their tests: its items skip the step and are built", async () => {
+  const f = itemFlow({
+    build: (k) => {
+      // As such a plan is stored: the items still to build have no tests key at all.
+      if (k === 1) f.store.db.exec("UPDATE items SET meta = json_remove(meta, '$.tasks[1].tests', '$.tasks[2].tests') WHERE kind = 'plan'");
+    },
+  });
+  const done = f.statusIs("done");
+  await f.go();
+  await done;
+  assert.ok(f.runner.feature("gates")!.handoff("t-1").tasks.slice(1).every((t) => !("tests" in t)), "the stored plan has no tests key");
+  assert.deepEqual(f.kinds().filter((k) => k === "tests" || k === "build"), ["tests", "build", "build", "build"]);
+  assert.deepEqual(f.skips(), ["the plan names no tests for this item", "the plan names no tests for this item"]);
+});
+
 test("tasks.md and verification.md show each item's tests before and after", async () => {
   const f = itemFlow();
   const done = f.statusIs("done");
