@@ -19,7 +19,7 @@ An adapter lists what it can be held to (`CAPABILITIES`): ask before each change
 
 ## Whose session it is
 
-A ticket records which agent its session belongs to (`session_agent`; every older session is Claude's). Only that agent can go on in it. Another one starts a session of its own, from a written handoff: the request, the approved spec and plan, your decisions since, and the last thing the first agent said.
+A ticket records which agent its session belongs to (`session_agent`; every older session is Claude's). Only that agent can go on in it. Another one starts a session of its own, from a written handoff: the request, the latest spec and plan, your decisions since, and the last thing an agent said on the ticket.
 
 ## Cost
 

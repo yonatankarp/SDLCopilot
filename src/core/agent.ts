@@ -142,11 +142,12 @@ export function lacks(agent: Pick<Agent, "can">, phase: { abilities: Ability[]; 
 
 /** One answer from the model, outside a ticket's run: no abilities. Throws without one. */
 export async function askModel(agent: Agent, request: Omit<AgentRequest, "abilities" | "signal">): Promise<{ output: unknown; costUsd: number }> {
-  let got: AgentResult | undefined;
-  for await (const ev of agent.start({ ...request, abilities: [], signal: new AbortController().signal })) if (ev.type === "result") got = ev;
-  if (!got) throw new Error("the model returned no result");
-  if (got.stop !== "finished") throw new Error(`the model ended with ${got.detail}`);
-  return { output: got.output, costUsd: got.costUsd };
+  for await (const ev of agent.start({ ...request, abilities: [], signal: new AbortController().signal })) {
+    if (ev.type !== "result") continue;
+    if (ev.stop !== "finished") throw new Error(`the model ended with ${ev.detail}`); // now: reading on, the agent throws its own error
+    return { output: ev.output, costUsd: ev.costUsd };
+  }
+  throw new Error("the model returned no result");
 }
 
 /**

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { type AgentRequest, CAPABILITIES, type Capability, lacks } from "../../src/core/agent.ts";
+import { type Agent, type AgentRequest, askModel, CAPABILITIES, type Capability, lacks } from "../../src/core/agent.ts";
 import { AUTO_DENIED } from "../../src/core/runner.ts";
 import { openStore } from "../../src/core/store.ts";
 import { committedRepo, createTicket, makeLab, until } from "../lab.ts";
@@ -80,4 +80,13 @@ test("the ticket's session is its agent's: that agent resumes it, another starts
   assert.equal(t.costUsd, 0.06, "all three runs count");
   await run("two", "Again.", two);
   assert.deepEqual(two[1].resume, { session: "two-1", costUsd: 0.02 }, "its own cost so far, not the first agent's");
+});
+
+test("askModel: the answer and its cost; a failed call says how it ended, not what the agent throws after", async () => {
+  const ask = (agent: Agent) => askModel(agent, { prompt: "p", model: "m", effort: "low", maxTurns: 2, maxBudgetUsd: 0.05 });
+  assert.deepEqual(await ask(fakeAgent([{ spend: 0.02 }, { answer: { links: [] } }])), { output: { links: [] }, costUsd: 0.02 });
+  const over = fakeAgent([{ spend: 1 }]);
+  const throwsAfter: Agent = { ...over, start: (r) => (async function* () { yield* over.start(r); throw new Error("the SDK's own words"); })() };
+  await assert.rejects(ask(throwsAfter), /^Error: the model ended with budget$/);
+  await assert.rejects(ask({ ...over, start: () => (async function* () {})() }), /returned no result/);
 });

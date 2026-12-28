@@ -1,7 +1,7 @@
 import { userRegExp } from "../../core/pattern.ts";
 /** Built-in security patterns: permissions and tool access, shell and processes, file paths, auth and secrets, network. */
 export const SECURITY_PATTERNS: RegExp[] = [
-  /permission|sandbox|allowedTools|canUseTool|allowedDomains|disallowedTools/i,
+  /permission|sandbox|allowedTools|canUseTool|allowedDomains|disallowedTools|labTools|\babilities\b/i,
   /child_process|\bspawn(Sync)?\(|\bexec(File)?(Sync)?\(|shell:\s*true|\bBash\b/,
   // Traversal and the lab's own path guard; not ordinary path.join, a relative import or a Markdown link, which nearly every change has.
   /^(?!.*(?:\b(?:import|from|require)\b|\]\()).*(?:\.\.[/\\]|%2e%2e)|relativeInside/i,

@@ -488,10 +488,10 @@ export function createLab(deps: LabDeps) {
     return [
       "Another agent worked on this ticket before you, in this worktree. You don't have its conversation: read the code as it is now (`git log`, `git diff`), and what follows.",
       ...part("The request", docs?.request ?? ticket.prompt),
-      ...part("The approved spec", docs?.spec),
-      ...part("The approved plan", docs?.plan),
+      ...part("The latest spec", docs?.spec),
+      ...part("The latest plan", docs?.plan),
       ...part("Decided since", docs?.decisions?.join("\n")),
-      ...part("The last thing it said", last),
+      ...part("The last thing an agent said on this ticket", last),
       "## Your task now\n\n",
     ].join("\n\n");
   }
