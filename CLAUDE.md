@@ -78,3 +78,7 @@ CI steps the check leaves out:
 - The `audit` job (`node ci/audit.ts`; pull requests, pushes, nightly, manual) checks the advisory database, not the code: a new advisory would fail every ticket. On pull requests it also fetches the base branch from GitHub.
 - The `e2e` job (`npm run e2e`; pull requests, pushes, nightly, manual) needs Chromium and system packages installed outside the sandbox, and it starts the real sandbox.
 - The nightly report (`test.yml`, nightly), the evals reminder (`evals.yml`, pull requests) and Dependabot auto-merge (`dependabot.yml`, Dependabot pull requests) need a GitHub token and GitHub events, and they check no code.
+
+
+## Named tests
+- Before handoff, list every test the plan names (for example in a "tests" change) and grep `test/` for each name or helper (for example `waitLab`). Write each one, with its helper, in the existing feature test file. A plan test with no match is a blocking review finding.
