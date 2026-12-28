@@ -44,10 +44,10 @@ test("page: the same rule for public/js", () => {
   assert.ok(files("public/js/features", ".js").length >= 5, "the check found the features");
 });
 
-test("agents: only an adapter's own folder names its vendor's SDK, and only the server picks adapters", () => {
+test("agents: only an adapter's own folder names its vendor's SDK, and only the composition roots pick adapters", () => {
   const src = files("src", ".ts").map((f) => f.split(path.sep).join("/"));
   const sdk = src.filter((f) => fs.readFileSync(path.join(ROOT, f), "utf8").includes("@anthropic-ai/claude-agent-sdk"));
   assert.deepEqual(sdk, ["src/agents/claude/index.ts"]);
   const users = src.filter((f) => !f.startsWith("src/agents/") && imports(f).some((to) => to.startsWith("src/agents/")));
-  assert.deepEqual(users, ["src/server.ts"]);
+  assert.deepEqual(users, ["src/app.ts", "src/server.ts"]);
 });

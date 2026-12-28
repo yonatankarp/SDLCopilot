@@ -3,7 +3,7 @@ import path from "node:path";
 import type { Options, SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { claude, type QueryFn } from "../../src/agents/claude/index.ts";
 import { contract } from "./contract.ts";
-import { fakeAgent, type Move } from "./fake.ts";
+import { fakeAgent, type Move, scriptedAcp } from "./fake.ts";
 
 /** Claude Code as its SDK behaves, with a scripted model: only the offered tools exist, canUseTool rules, costs count per session. */
 function scriptedClaude(moves: Move[]): QueryFn {
@@ -26,7 +26,11 @@ function scriptedClaude(moves: Move[]): QueryFn {
           cost += m.spend;
           if (cost > options.maxBudgetUsd!) return void (yield end("error_max_budget_usd"));
         } else if ("answer" in m) structured_output = options.outputFormat && m.answer;
-        else if ("wait" in m) {
+        else if ("read" in m) {
+          const id = `toolu_${++n}`;
+          yield say([{ type: "tool_use", id, name: "Read", input: { file_path: m.read } }]);
+          yield say([{ type: "tool_result", tool_use_id: id, content: fs.readFileSync(path.resolve(options.cwd!, m.read), "utf8") }], "user");
+        } else if ("wait" in m) {
           while (!interrupted && !signal.aborted) await new Promise((r) => setTimeout(r, 2));
           if (signal.aborted) throw new Error("aborted");
           return void (yield end("error_during_execution"));
@@ -48,3 +52,4 @@ function scriptedClaude(moves: Move[]): QueryFn {
 
 contract("fake", (moves) => fakeAgent(moves));
 contract("claude", (moves) => claude(scriptedClaude(moves)));
+contract("acp", (moves) => scriptedAcp(moves));

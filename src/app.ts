@@ -7,7 +7,8 @@ import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { budgetSettings } from "./core/budget.ts";
 import { router, send, sendError } from "./core/http.ts";
-import type { Agent } from "./core/agent.ts";
+import { type Agent, agentFor } from "./core/agent.ts";
+import { codex, CODEX_SETTINGS } from "./agents/codex/index.ts";
 import { createLab } from "./core/runner.ts";
 import { openStore, type Ticket } from "./core/store.ts";
 import { eventStream } from "./core/web/events.ts";
@@ -17,6 +18,7 @@ import { overridesFile, readOverrides } from "./core/overrides.ts";
 import { CORE_SETTINGS, MODEL_SETTINGS, settingsFrom } from "./core/settings.ts";
 import { createConfig, parseFlags } from "./core/config.ts";
 import { modelSettings } from "./core/models.ts";
+import type { PhaseDef } from "./core/feature.ts";
 import { staticFiles } from "./core/web/static.ts";
 import { ARTIFACTS_ROOT } from "./features/artifacts/artifacts.ts";
 import { artifacts } from "./features/artifacts/index.ts";
@@ -72,7 +74,7 @@ export function defaultDataDir(home: string = os.homedir()): string {
 
 export interface AppDeps {
   env: NodeJS.ProcessEnv;
-  /** What does the work: Claude, or a fake (the end-to-end tests). */
+  /** What does the work unless a phase's AGENT_<PHASE> says otherwise: Claude, or a fake (the end-to-end tests). */
   agent: Agent;
   gh: Gh;
   /** The checks' runner; none: the sandbox (fails closed). */
@@ -85,12 +87,13 @@ export interface AppDeps {
  * Every setting the server has, declared by the core and the features that read them (the Settings screen lists
  * them in this order; the page groups them). DATA_DIR is not here: it says where saved settings are.
  */
-export const SETTINGS = settingsFrom(REPO_SETTINGS, CORE_SETTINGS, LOOP_SETTINGS, CHECK_SETTINGS, REVIEW_SETTINGS, SECURITY_SETTINGS, SHIP_SETTINGS, ISSUE_SETTINGS, RETRO_SETTINGS, MEMORY_SETTINGS, MODEL_SETTINGS);
+export const SETTINGS = settingsFrom(REPO_SETTINGS, CORE_SETTINGS, LOOP_SETTINGS, CHECK_SETTINGS, REVIEW_SETTINGS, SECURITY_SETTINGS, SHIP_SETTINGS, ISSUE_SETTINGS, RETRO_SETTINGS, MEMORY_SETTINGS, MODEL_SETTINGS, CODEX_SETTINGS);
 
 /** Every setting's value, checked: throws the first problem, naming the setting. Used at start and before a save. */
-export function checkSettings(env: NodeJS.ProcessEnv, phases: { name: string; model: { tier: string; effort: string } }[]): void {
+export function checkSettings(env: NodeJS.ProcessEnv, phases: PhaseDef[], agents: Agent[]): void {
   SETTINGS.check(env);
   modelSettings(env, phases); // MODEL_*, and each phase's TIER_<PHASE>
+  for (const p of phases) agentFor(agents, env, p); // AGENT_<PHASE>: one that can't be held to the phase is refused here
 }
 
 /**
@@ -104,15 +107,16 @@ export async function startServer({ env: given, agent, gh, runCheck, flags: argv
   if (process.platform !== "win32") fs.chmodSync(dataDir, 0o700); // a folder made before this, with the default umask
   const file = overridesFile(dataDir);
   // Priority: saved in the app > flags (npm start -- --name=value) > environment > default (DATA_DIR: the environment's only).
-  const flags = parseFlags(argv ?? [], (n) => SETTINGS.has(n) || /^TIER_[A-Z0-9_]+$/.test(n));
+  const flags = parseFlags(argv ?? [], (n) => SETTINGS.has(n) || /^(TIER|AGENT)_[A-Z0-9_]+$/.test(n));
   const config = createConfig({ given, flags, file });
   const env = config.env; // one object, updated in place when a setting is saved: read it where used
+  const agents = [agent, codex({ env, home: path.join(dataDir, "codex") })];
   /** A setting's value now, else its declared default. */
   const setting = (name: string) => SETTINGS.value(env, name);
   /** A bad value that was saved in the app says so: it may be what keeps the server from starting. */
-  const checked = (phases: Parameters<typeof checkSettings>[1]) => {
+  const checked = (phases: PhaseDef[]) => {
     try {
-      checkSettings(env, phases);
+      checkSettings(env, phases, agents);
     } catch (e) {
       const msg = (e as Error).message;
       const name = Object.keys(readOverrides(file)).find((k) => new RegExp(`\\b${k}\\b`).test(msg));
@@ -181,13 +185,14 @@ export async function startServer({ env: given, agent, gh, runCheck, flags: argv
     gh,
     events,
     agent,
+    others: agents.slice(1),
     // Getters: read for each run, so a saved change applies to the next one.
     get maxTurns() { return Number(setting("MAX_TURNS")); },
     get maxBudgetUsd() { return budgetSettings(env).maxBudgetUsd; },
     get maxBuildBudgetUsd() { return budgetSettings(env).maxBuildBudgetUsd; },
     get maxTicketUsd() { return budgetSettings(env).maxTicketUsd; },
     get maxParallel() { return Number(setting("MAX_PARALLEL")); },
-    env, // TIER_<PHASE>, MODEL_STRONG/BALANCED/FAST; a typo stops the server here
+    env, // TIER_<PHASE>, AGENT_<PHASE>, MODEL_STRONG/BALANCED/FAST; a typo stops the server here
     features: [
       // The repo's CLAUDE.md and skills, read at the commit the ticket started from.
       context({ baseOf: async (t) => baseCommit(t.repo, t.worktree, await baseOf(t)), dir: path.join(dataDir, "context") }),
@@ -242,7 +247,7 @@ export async function startServer({ env: given, agent, gh, runCheck, flags: argv
   // TIER_<PHASE> needs the phases, which exist once the lab does: a flag for a phase that isn't there, and every tier, are checked now.
   const phaseDefs = lab.phases;
   for (const k of Object.keys(flags)) {
-    if (k.startsWith("TIER_") && !phaseDefs.some((p) => `TIER_${p.name.toUpperCase()}` === k)) throw new Error(`Unknown flag --${k.toLowerCase().replace(/_/g, "-")}: there is no setting ${k}`);
+    if (/^(TIER|AGENT)_/.test(k) && !phaseDefs.some((p) => k.endsWith(`_${p.name.toUpperCase()}`) && /^[A-Z]+_[A-Z0-9]+$/.test(k))) throw new Error(`Unknown flag --${k.toLowerCase().replace(/_/g, "-")}: there is no setting ${k}`);
   }
   checked(phaseDefs);
   open = async (x) => (await openTicket({ lab, repos, worktreeRoot }, x)).ticket;
@@ -251,7 +256,7 @@ export async function startServer({ env: given, agent, gh, runCheck, flags: argv
   lab.restarted(interrupted);
 
   // The routes: the core's, the lab's front door (tickets, repos), then the features'. The first match wins.
-  const groups = [staticFiles(), eventStream(events), settings(() => lab.core.models, lab.statuses, lab.core.store, lab.weekly, phaseDefs), envSettings({ config, settings: SETTINGS, started, validate: (cand) => checkSettings(cand, phaseDefs), phases: phaseDefs.map((p) => p.name), onChange: () => lab.settingsChanged() }), repoPicker(repos, targetRepo), tickets({ lab, repos, worktreeRoot }), requests(lab)];
+  const groups = [staticFiles(), eventStream(events), settings(() => lab.core.models, lab.statuses, lab.core.store, lab.weekly, phaseDefs), envSettings({ config, settings: SETTINGS, started, validate: (cand) => checkSettings(cand, phaseDefs, agents), phases: phaseDefs, agents, onChange: () => lab.settingsChanged() }), repoPicker(repos, targetRepo), tickets({ lab, repos, worktreeRoot }), requests(lab)];
   const route = router([...groups.flatMap((g) => g.routes), ...lab.routes()]);
 
   handle = async (req, res) => {
