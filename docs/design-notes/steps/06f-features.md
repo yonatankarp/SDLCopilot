@@ -10,13 +10,13 @@ No behaviour changes. See "How we know nothing changed".
 
 ```
 src/core/          runs tickets; knows no feature
-  runner.ts        createLab: the queue, the SDK session, cost, permission requests, cancel; calls the features' hooks
+  runner.ts        createLab: the queue, the agent's session, cost, permission requests, cancel; calls the features' hooks
   feature.ts       the contract: what a feature may bring (Feature) and what the core lends it (Core)
   statuses.ts      the core's 7 statuses and the StatusInfo shape; features add theirs
   store.ts         tickets, items, the status log; a migration list per feature
   models.ts        tiers and efforts, per phase the features register
-  permissions.ts   the core's rule: file tools inside the worktree run, everything else asks
-  sdk.ts           SDK messages → items and streamed text
+  permissions.ts   the core's rule: file actions inside the worktree run, everything else asks
+  agent.ts         what the lab asks of an agent, in its own words; events → items (step 13; was sdk.ts)
   worktree.ts      a git worktree per ticket; the diff of a ticket's change
   git.ts           the server's own git (no hooks, its own identity); owner/name from a GitHub link
   markdown.ts      times and code fences as the server writes them
@@ -55,7 +55,7 @@ export const checks = (settings: CheckSettings): FeatureFactory => (core) => ({
 |---|---|
 | `(settings) => (core) => Feature` | a class with two constructors: settings first, then the `Core` it plugs into. Two steps because the core needs every feature's phases before it can run, and a feature's hooks need the core |
 | `Feature` with optional members | `interface Feature { val statuses: Map<…>? get() = null; fun decide(call: ToolCall): Decision? = null … }` |
-| `PhaseDef` (name, tools, schema, `ownSession`, `onSuccess`) | a `sealed interface Phase` would close the set; here it is open data, because features add phases |
+| `PhaseDef` (name, abilities, schema, `ownSession`, `onSuccess`) | a `sealed interface Phase` would close the set; here it is open data, because features add phases |
 | `on: { milestone, settled, … }` | Spring `ApplicationEventPublisher` listeners, run in a fixed order (registration order) |
 | `afterBuild(ctx)` + `ctx.next()` | a chain of responsibility, like a servlet `FilterChain.doFilter` |
 | `decide` | a chain of `AccessDecisionVoter`s that can only vote "ask": the first feature that answers wins, then the core's rule, then you are asked |
@@ -85,7 +85,7 @@ TypeScript has a way to keep the compile-time check: *declaration merging*. Each
 
 ### What stays the core's
 
-The SDK session and its cost stay in the core. A review runs in a session of its own, because its prompt must not carry the build's conversation. `ownSession: true` on the phase tells the core so. The core does the bookkeeping: the review's cost is counted, and the build's session stays the one a fix resumes. Features only say what they need.
+The agent's session and its cost stay in the core. A review runs in a session of its own, because its prompt must not carry the build's conversation. `ownSession: true` on the phase tells the core so. The core does the bookkeeping: the review's cost is counted, and the build's session stays the one a fix resumes. Features only say what they need.
 
 ## The database: who owns a column, not where it is
 

@@ -1,4 +1,4 @@
-import type { SDKResultSuccess } from "@anthropic-ai/claude-agent-sdk";
+import type { Ability, AgentResult } from "../../core/agent.ts";
 import type { FeatureFactory, Run } from "../../core/feature.ts";
 import { PRODUCT_SLUG } from "../../core/product.ts";
 import { found, HttpError } from "../../core/http.ts";
@@ -12,7 +12,7 @@ import type { TestsFirstApi } from "./api.ts";
 import path from "node:path";
 
 /** The test step reads code and writes test files (writes elsewhere are refused): no Bash, no questions. */
-export const TESTS_TOOLS = ["Read", "Glob", "Grep", "Edit", "Write"];
+export const TESTS_ABILITIES: Ability[] = ["read", "change"];
 /** How many times tests that didn't fail go back to the test step, per step (a reply of yours starts over). */
 export const MAX_SEND_BACKS = 2;
 /** The audit trail's root folder (artifacts.ts ARTIFACTS_ROOT; a feature may not import another). */
@@ -104,10 +104,10 @@ export const testsFirst = (s: TestsFirstSettings): FeatureFactory => (core) => {
   }
 
   /** The test step ended: run each test's command on the code before the build, then commit, send back or ask you. */
-  async function written(run: Run, msg: SDKResultSuccess): Promise<void> {
+  async function written(run: Run, result: AgentResult): Promise<void> {
     const id = run.ticket.id;
     const worktree = run.ticket.worktree;
-    const tests = parseWritten((msg.structured_output as { written?: unknown } | undefined)?.written, worktree);
+    const tests = parseWritten((result.output as { written?: unknown } | undefined)?.written, worktree);
     const changed = new Set(changedTestFiles(worktree, patterns()));
     if (!tests.length && !changed.size) {
       skip(id, "no tests to write");
@@ -165,7 +165,7 @@ export const testsFirst = (s: TestsFirstSettings): FeatureFactory => (core) => {
       tests_review: status("Needs you", "Tests need you", "attention", { cancellable: true, resting: true, followUp: true, recorded: true }),
     },
     phases: [{
-      name: "tests", order: 27, tools: TESTS_TOOLS, model: { tier: "balanced", effort: "medium" }, maxTurns: 40,
+      name: "tests", order: 27, abilities: TESTS_ABILITIES, model: { tier: "balanced", effort: "medium" }, maxTurns: 40,
       schema: TESTS_SCHEMA, running: "tests_writing", onSuccess: written,
     }],
     summary: (t) => {
@@ -185,16 +185,15 @@ export const testsFirst = (s: TestsFirstSettings): FeatureFactory => (core) => {
         return core.view(store.getTicket(id)!);
       },
     }],
-    decide: ({ tool, input, ticket, job }) => {
+    decide: ({ action, ticket, job }) => {
       if ((job.phase ?? ticket.phase) === "tests") {
-        if (tool !== "Edit" && tool !== "Write" && tool !== "NotebookEdit") return undefined;
-        const p = input.file_path ?? input.notebook_path;
-        const rel = typeof p === "string" ? relativeInside(p, ticket.worktree) : null;
+        if (action.type !== "change") return undefined;
+        const rel = action.path !== undefined ? relativeInside(action.path, ticket.worktree) : null;
         if (rel !== null && patterns().some((re) => re.test(rel.split(path.sep).join("/")))) return undefined;
         return { deny: ONLY_TESTS, how: "tests first: not a test file" };
       }
       const files = protectedFiles(ticket.id);
-      return files.length && changesTest(tool, input, ticket.worktree, files.map(escape), job.conflicts)
+      return files.length && changesTest(action, ticket.worktree, files.map(escape), job.conflicts)
         ? { ask: "A run wants to change a test written before the build", how: "asked you (test written before the build)" }
         : undefined;
     },

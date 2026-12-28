@@ -101,7 +101,7 @@ export const shipping = (s: ShipSettings): FeatureFactory => (core) => {
       // After the audit commit, before the next job: shipping is set before anything else can start on the ticket.
       settled: (id, s) => void (s === "done" && shipper.afterDone(id)),
       // A run that ended well: its resolved merge is committed before the steps after it (checks, review) start.
-      message: (run, msg) => msg.type === "result" && msg.subtype === "success" && shipper.commitResolvedMerge(run.ticket.id),
+      event: (run, ev) => ev.type === "result" && ev.stop === "finished" && shipper.commitResolvedMerge(run.ticket.id),
     },
     routes: [
       {

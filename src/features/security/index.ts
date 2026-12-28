@@ -1,3 +1,4 @@
+import type { Ability } from "../../core/agent.ts";
 import { type Settings, whole } from "../../core/settings.ts";
 import fs from "node:fs";
 import path from "node:path";
@@ -10,7 +11,7 @@ import { parsePatterns, securityMatches, type PatternMatch } from "./patterns.ts
 import { judgeSecurity, renderSecurity, SECURITY_SCHEMA, securityFixPrompt, securityPrompt, type SecurityFinding, type SecurityOutput, type Trigger } from "./prompts.ts";
 
 /** The security reviewer reads code and nothing else: no Bash, no edits, no questions. */
-export const SECURITY_TOOLS = ["Read", "Glob", "Grep"];
+export const SECURITY_ABILITIES: Ability[] = ["read"];
 
 export interface SecuritySettings {
   maxRounds: number;
@@ -106,7 +107,7 @@ export const security = (s: SecuritySettings): FeatureFactory => (core) => {
       : t.status === "security_failed" ? { line: "the security review found problems", action: "See what failed" }
       : undefined,
     phases: [{
-      name: "security", order: 45, tools: SECURITY_TOOLS, model: { tier: "strong", effort: "high" }, modelFallback: "review",
+      name: "security", order: 45, abilities: SECURITY_ABILITIES, model: { tier: "strong", effort: "high" }, modelFallback: "review",
       schema: SECURITY_SCHEMA, ownSession: true, running: "security_reviewing", failed: "security_failed", onSuccess: step.reviewed,
     }],
     afterBuild: start,

@@ -7,7 +7,7 @@ import path from "node:path";
 import { openStore, type Item } from "../../../src/core/store.ts";
 import type { Gh } from "../../../src/core/git.ts";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
-import type { QueryFn } from "../../../src/core/runner.ts";
+import { type QueryFn } from "../../../src/agents/claude/index.ts";
 import { retro, validate } from "../../../src/features/retro/index.ts";
 import { readInstructions } from "../../../src/features/retro/instructions.ts";
 import { frictionOf, redact } from "../../../src/core/friction.ts";
@@ -67,7 +67,7 @@ function setup(o: { github?: boolean; claude?: string | null; enabled?: boolean;
   let open: Parameters<typeof retro>[0]["open"] = () => { throw new Error("not ready"); };
   const lab = makeLab({ store, query, more: [
     shipping({ gh, diff: (t) => execFileSync("git", ["diff", "HEAD", "--stat"], { cwd: t.worktree, encoding: "utf8" }), pollMin: 0 }),
-    retro({ enabled: o.enabled ?? true, query, open: (x) => open(x), readInstructions, baseRef: (r) => baseRef(r, repos) }),
+    retro({ enabled: o.enabled ?? true, open: (x) => open(x), readInstructions, baseRef: (r) => baseRef(r, repos) }),
   ] });
   open = async (x) => (await openTicket({ lab, repos, worktreeRoot: wts }, x)).ticket;
   createTicket(store, { id: "t-src", repo, title: "Fix add", prompt: "add() subtracts.", status: "done", branch: "b", worktree: path.join(root, "gone") });

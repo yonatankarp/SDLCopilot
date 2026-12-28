@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { AgentEvent } from "../../core/agent.ts";
 import type { Core, NewItem, Run, RunStop } from "../../core/feature.ts";
 
 /**
- * The Debug tab's record of one run: one `run` item, written when the SDK's init arrives (what the run could use)
+ * The Debug tab's record of one run: one `run` item, written when the session starts (what the run could use)
  * and overwritten at its result (what it took), and how each tool call was allowed (tools the SDK allows itself,
  * like Read, never ask).
  */
@@ -16,19 +16,14 @@ export function startRecording(core: Core, run: Run) {
   return {
     decided: (toolUseId: string, how: string) => decisions.set(toolUseId, how),
 
-    /** Each SDK message, before its items are stored. */
-    onMessage(msg: SDKMessage): void {
-      if (msg.type === "system" && msg.subtype === "init") {
-        Object.assign(meta, { sessionId: msg.session_id, tools: msg.tools, skills: msg.skills, slashCommands: msg.slash_commands, mcpServers: (msg.mcp_servers ?? []).map((s) => s.name), sdkModel: msg.model, loaded: run.loaded ?? null });
+    /** What the agent does, before its item is stored. */
+    onEvent(ev: AgentEvent): void {
+      if (ev.type === "started") {
+        Object.assign(meta, { sessionId: ev.session, tools: ev.tools, skills: ev.skills, slashCommands: ev.commands, mcpServers: ev.servers, sdkModel: ev.model, loaded: run.loaded ?? null });
         save();
       }
-      if (msg.type === "result") {
-        const u = msg.usage as any;
-        Object.assign(meta, {
-          // total_cost_usd counts the whole session: the run's own cost is what it added.
-          endedAt: Date.now(), errors: "errors" in msg ? (msg as any).errors ?? [] : [], subtype: msg.subtype, turns: msg.num_turns, durationMs: msg.duration_ms, apiMs: msg.duration_api_ms, costUsd: msg.total_cost_usd - run.sessionCostBefore,
-          tokens: { input: u?.input_tokens ?? 0, output: u?.output_tokens ?? 0, cacheRead: u?.cache_read_input_tokens ?? 0, cacheWrite: u?.cache_creation_input_tokens ?? 0 },
-        });
+      if (ev.type === "result") {
+        Object.assign(meta, { endedAt: Date.now(), errors: ev.errors, subtype: ev.detail, turns: ev.turns, durationMs: ev.ms, apiMs: ev.apiMs, costUsd: ev.costUsd, tokens: ev.usage });
         save();
       }
     },

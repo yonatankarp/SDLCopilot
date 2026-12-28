@@ -7,7 +7,8 @@ import { execFileSync } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { budgetSettings } from "./core/budget.ts";
 import { router, send, sendError } from "./core/http.ts";
-import { createLab, type QueryFn } from "./core/runner.ts";
+import type { Agent } from "./core/agent.ts";
+import { createLab } from "./core/runner.ts";
 import { openStore, type Ticket } from "./core/store.ts";
 import { eventStream } from "./core/web/events.ts";
 import { requests } from "./core/web/requests.ts";
@@ -71,8 +72,8 @@ export function defaultDataDir(home: string = os.homedir()): string {
 
 export interface AppDeps {
   env: NodeJS.ProcessEnv;
-  /** The agent: the SDK's query, or a fake (the end-to-end tests). */
-  query: QueryFn;
+  /** What does the work: Claude, or a fake (the end-to-end tests). */
+  agent: Agent;
   gh: Gh;
   /** The checks' runner; none: the sandbox (fails closed). */
   runCheck?: RunCheck;
@@ -96,7 +97,7 @@ export function checkSettings(env: NodeJS.ProcessEnv, phases: { name: string; mo
  * The composition root: settings from the environment, the parts wired together, the features' routes, listen.
  * src/server.ts starts it with the real agent and gh; the end-to-end tests with fakes. Resolves once listening.
  */
-export async function startServer({ env: given, query, gh, runCheck, flags: argv }: AppDeps) {
+export async function startServer({ env: given, agent, gh, runCheck, flags: argv }: AppDeps) {
   const dataDir = given.DATA_DIR ?? defaultDataDir();
   // Yours alone: transcripts, tool inputs and every ticket's worktree live here, wherever DATA_DIR puts it.
   fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
@@ -179,7 +180,7 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
     store,
     gh,
     events,
-    query,
+    agent,
     // Getters: read for each run, so a saved change applies to the next one.
     get maxTurns() { return Number(setting("MAX_TURNS")); },
     get maxBudgetUsd() { return budgetSettings(env).maxBudgetUsd; },
@@ -223,13 +224,13 @@ export async function startServer({ env: given, query, gh, runCheck, flags: argv
       artifacts(),
       shipping({ gh, diff: changeOf, get pollMin() { return Number(setting("PR_POLL_MIN")); }, get maxPrRuns() { return Number(setting("MAX_PR_RUNS")); }, get ciWatchMin() { return Number(setting("MAIN_CI_WATCH_MIN")); }, get riskyPaths() { return parseRiskyPaths(env.RISKY_PATHS); }, get mergeMethod() { return setting("MERGE_METHOD") as MergeMethod; }, open: (x) => open(x) }),
       // After a merge: propose changes to the repo's own instructions from the ticket's record (you approve them).
-      retro({ get enabled() { return setting("RETRO") === "on"; }, query, open: (x) => open(x), readInstructions, baseRef: (repo) => baseRef(repo, repos) }),
+      retro({ get enabled() { return setting("RETRO") === "on"; }, open: (x) => open(x), readInstructions, baseRef: (repo) => baseRef(repo, repos) }),
       // What merged tickets learned (findings, friction), shown to later spec, plan and build sessions on the same files.
       memory({ get enabled() { return setting("MEMORY") === "on"; }, changedFiles: async (t) => changedFiles(t.repo, t.worktree, await baseOf(t), [ARTIFACTS_ROOT]) }),
       // The intent forms, for other features (issues fills one in from an issue form).
       ticketForms(repos),
       // Tickets from GitHub issues you pick; only for the repos the lab offers.
-      issues({ gh, query, autoStart: { get enabled() { return autoStartSettings(env).enabled; }, get pollMin() { return autoStartSettings(env).pollMin; }, get maxParallel() { return Number(setting("MAX_PARALLEL")); }, offered: () => listRepos(repos).map((r) => r.path), start: (b) => begin(b) }, allowed: (repo) => { try { return !!resolveRepo(repo, repos); } catch { return false; } } }),
+      issues({ gh, autoStart: { get enabled() { return autoStartSettings(env).enabled; }, get pollMin() { return autoStartSettings(env).pollMin; }, get maxParallel() { return Number(setting("MAX_PARALLEL")); }, offered: () => listRepos(repos).map((r) => r.path), start: (b) => begin(b) }, allowed: (repo) => { try { return !!resolveRepo(repo, repos); } catch { return false; } } }),
       // Stops a run that goes in circles (LOOP_LIMIT, read at each run's start).
       loops({ get limit() { return loopLimit(setting("LOOP_LIMIT")); } }),
       debug(),

@@ -5,7 +5,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { SandboxManager, VENDORED_SRT_WIN_EXE, type SandboxRuntimeConfig } from "@anthropic-ai/sandbox-runtime";
-import type { Options } from "@anthropic-ai/claude-agent-sdk";
 
 // The sandbox runtime, one per process, shared by the checks, the visual capture and the agent's Bash:
 // its policies, its start and reset, and running one command in it.
@@ -234,28 +233,34 @@ const INSTALL_HINT =
     win32: "On Windows, once per machine (one admin prompt): npx @anthropic-ai/sandbox-runtime windows-install --allow-loopback --skip-profile-grant",
   } as Record<string, string>)[process.platform] ?? "";
 
+/** What an agent's commands may reach. Each adapter turns it into its agent's own sandbox, and fails the run without one. */
+export interface AgentSandbox {
+  allowedDomains: string[];
+  denyRead: string[];
+  /** Readable again inside denyRead. */
+  allowRead: string[];
+  /** Writable besides the worktree. */
+  allowWrite: string[];
+  denyWrite: string[];
+  /** A command may ask to leave the sandbox (and then asks you); false: it simply fails. */
+  unsandboxed: boolean;
+}
+
 /**
- * The sandbox the agent's Bash runs in (the SDK's, built on the same runtime as the checks'). A command it allows
+ * The sandbox the agent's commands run in (built on the same runtime as the checks'). A command it allows
  * runs without asking: writes only in the worktree (minus readOnly files), reads the worktree, `readable` (the
  * repo's git data) and your toolchains but nothing else in your home, and reaches only allowedDomains.
  * unsandboxed: a command that needs more may ask to leave it (and then asks you); false: it simply fails.
  */
-export function agentSandbox(o: { cwd: string; allowedDomains: string[]; env: NodeJS.ProcessEnv; home: string; readable?: string[]; readOnly?: string[]; writable?: string[]; unsandboxed: boolean }): Options["sandbox"] {
+export function agentSandbox(o: { cwd: string; allowedDomains: string[]; env: NodeJS.ProcessEnv; home: string; readable?: string[]; readOnly?: string[]; writable?: string[]; unsandboxed: boolean }): AgentSandbox {
   return {
-    enabled: true,
-    failIfUnavailable: true, // no sandbox on this machine: the run fails instead of running commands unsandboxed
-    autoAllowBashIfSandboxed: true,
-    allowUnsandboxedCommands: o.unsandboxed,
-    // allowLocalBinding, as the checks have it: Gradle's file locks and test servers listen on localhost.
-    network: { strictAllowlist: true, allowedDomains: o.allowedDomains, allowLocalBinding: true },
-    filesystem: {
-      denyRead: [o.home],
-      // git stops at a config file it can't read: yours (name, ignores, aliases) is readable, never writable.
-      allowRead: [o.cwd, ...(o.readable ?? []), ...(o.writable ?? []), path.join(o.home, ".gitconfig"), path.join(o.home, ".config", "git"), ...toolchainDirs(o.env, o.home)],
-      ...(o.writable?.length && { allowWrite: o.writable }),
-      denyWrite: o.readOnly ?? [],
-    },
-    credentials: { preset: "standard" },
+    unsandboxed: o.unsandboxed,
+    allowedDomains: o.allowedDomains,
+    denyRead: [o.home],
+    // git stops at a config file it can't read: yours (name, ignores, aliases) is readable, never writable.
+    allowRead: [o.cwd, ...(o.readable ?? []), ...(o.writable ?? []), path.join(o.home, ".gitconfig"), path.join(o.home, ".config", "git"), ...toolchainDirs(o.env, o.home)],
+    allowWrite: o.writable ?? [],
+    denyWrite: o.readOnly ?? [],
   };
 }
 

@@ -111,13 +111,13 @@ export const tasks = (): FeatureFactory => (core) => {
         if (!cur) return;
         run.job.prompt = gates().itemPrompt(id, cur.n, progress(id), { continuing: false, note: run.job.prompt });
       },
-      message(run, msg) {
+      event(run, ev) {
         const id = run.ticket.id;
-        if (run.phase.name !== "build" || run.job.fix || run.phase.ownSession || msg.type !== "result" || !itemMode(id)) return;
+        if (run.phase.name !== "build" || run.job.fix || run.phase.ownSession || ev.type !== "result" || !itemMode(id)) return;
         const cur = current(id);
         if (!cur) return;
-        if (msg.subtype === "success") update(id, cur.n, { note: noteOf(msg.result) });
-        else if (msg.subtype === "error_max_turns" || msg.subtype === "error_max_budget_usd") limitHit.set(id, true);
+        if (ev.stop === "finished") update(id, cur.n, { note: noteOf(ev.text) });
+        else if (ev.stop === "turns" || ev.stop === "budget") limitHit.set(id, true);
       },
       settled(id, status) {
         const hit = limitHit.delete(id);

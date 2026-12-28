@@ -3,7 +3,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { changesTest, TEST_PATTERNS } from "../../../src/features/checks/tests.ts";
+import { toAction } from "../../../src/agents/claude/index.ts";
+import * as rules from "../../../src/features/checks/tests.ts";
+import { TEST_PATTERNS } from "../../../src/features/checks/tests.ts";
+
+const changesTest = (tool: string, input: Record<string, unknown>, root: string, patterns: RegExp[], conflicts?: string[]) => rules.changesTest(toAction(tool, input), root, patterns, conflicts);
 
 const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "lab-tests-")));
 

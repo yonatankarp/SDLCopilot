@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { SECURITY_TOOLS } from "../../../src/features/security/index.ts";
+import { claudeTools } from "../../../src/agents/claude/index.ts";
+import { SECURITY_ABILITIES } from "../../../src/features/security/index.ts";
 import { SECURITY_PATTERNS } from "../../../src/features/security/patterns.ts";
 import { renderSecurityReviews } from "../../../src/features/security/index.ts";
 import { PASS, setup, result, isReview, isSecurity, verdict, verdictFlag, secVerdict, SEC_BLOCKING } from "../../lab.ts";
@@ -93,7 +94,7 @@ test("the security call is read-only, fresh, strong and high", async () => {
   const done = statusIs("done");
   runner.enqueue("t-1", "build");
   await done;
-  assert.deepEqual(calls[2].tools, SECURITY_TOOLS);
+  assert.deepEqual(calls[2].tools, claudeTools(SECURITY_ABILITIES));
   assert.equal(calls[2].resume, undefined);
   assert.deepEqual([calls[2].model, calls[2].effort], ["opus", "high"]);
 });

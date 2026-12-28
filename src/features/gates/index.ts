@@ -1,4 +1,4 @@
-import type { SDKResultSuccess } from "@anthropic-ai/claude-agent-sdk";
+import type { Ability, AgentResult } from "../../core/agent.ts";
 import type { FeatureFactory, Run } from "../../core/feature.ts";
 import { status } from "../../core/statuses.ts";
 import type { Item, Ticket } from "../../core/store.ts";
@@ -40,9 +40,9 @@ export interface GateSettings {
 }
 
 /** The spec and plan phases can look but not touch: nothing here writes or runs commands. */
-export const PLAN_TOOLS = ["Read", "Glob", "Grep", "AskUserQuestion"]; // the plan phase drops AskUserQuestion when the planner decides (session)
+export const PLAN_ABILITIES: Ability[] = ["read", "question"]; // the plan phase drops questions when the planner decides (session)
 /** The plan check reads and reports: no questions (it decides for you, or hands the plan to you). */
-const CHECK_TOOLS = ["Read", "Glob", "Grep"];
+const CHECK_ABILITIES: Ability[] = ["read"];
 const strong = { tier: "strong", effort: "high" }; // a strong model decides what and how; a cheaper one builds
 /** Auto-approve: how many times a plan the check flags goes back to the planner before it's built anyway. */
 export const AUTO_PLAN_REVISIONS = 2;
@@ -74,13 +74,13 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
 
   /** A spec or plan run succeeded: its document waits for your review. */
   function documentReady(kind: Doc) {
-    return (run: Run, msg: SDKResultSuccess): void => {
+    return (run: Run, result: AgentResult): void => {
       const ticketId = run.ticket.id;
-      const meta = { state: "pending", costUsd: msg.total_cost_usd, turns: msg.num_turns, ...run.model };
+      const meta = { state: "pending", costUsd: run.sessionCostUsd, turns: result.turns, ...run.model };
       if (kind === "spec") {
         // The run ends at the spec; approving starts a new run in the same session, which plans.
-        const out = (msg.structured_output ?? {}) as Partial<SpecOutput>;
-        const text = (typeof out.spec === "string" ? out.spec : msg.result).trim() || "(The agent returned no spec text.)";
+        const out = (result.output ?? {}) as Partial<SpecOutput>;
+        const text = (typeof out.spec === "string" ? out.spec : result.text).trim() || "(The agent returned no spec text.)";
         // Too big for one ticket: it stops for you, on auto-approve too. Asked once: after your answer, a split is ignored.
         const split = parseSplit(out.split);
         if (split && !store.listItems(ticketId).some((i) => i.kind === "spec" && (i.meta.split as SplitMeta | undefined)?.decision)) {
@@ -92,11 +92,11 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
         decide("spec", ticketId, true, "", undefined, { kind: "auto", text: "Auto-approved the spec: this ticket runs without you." });
       } else {
         // The run ends at the plan; approving starts the build in a new session, from the documents.
-        const out = (msg.structured_output ?? {}) as Partial<PlanOutput> & Record<string, unknown>;
+        const out = (result.output ?? {}) as Partial<PlanOutput> & Record<string, unknown>;
         const outputs = core.planOutputs();
         // Each feature's part of the plan is shown with it (plan card, plan.md, plan check, build handoff); the raw value stays in meta.
         const rendered = outputs.map((o) => (o.key in out ? o.render(out[o.key]) : "").trim()).filter(Boolean);
-        const planText = (typeof out.plan === "string" ? out.plan : msg.result).trim() || "(The agent returned no plan text.)";
+        const planText = (typeof out.plan === "string" ? out.plan : result.text).trim() || "(The agent returned no plan text.)";
         const blocker = typeof out.blocker === "string" ? out.blocker.trim() : "";
         const text = [...(blocker ? [`## Blocked\n\n${blocker}`] : []), planText, ...rendered].join("\n\n");
         const extraMeta = Object.fromEntries(outputs.filter((o) => o.key in out).map((o) => [o.key, out[o.key]]));
@@ -127,10 +127,10 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
   };
 
   /** The plan check's verdict: all criteria covered and no problems approves the plan; anything else waits for you. */
-  function planChecked(run: Run, msg: SDKResultSuccess): void {
+  function planChecked(run: Run, result: AgentResult): void {
     const ticketId = run.ticket.id;
-    const meta = { costUsd: msg.total_cost_usd, turns: msg.num_turns, ...run.model };
-    const out = msg.structured_output as Partial<PlanCheckOutput> | undefined;
+    const meta = { costUsd: run.sessionCostUsd, turns: result.turns, ...run.model };
+    const out = result.output as Partial<PlanCheckOutput> | undefined;
     const auto = run.ticket.autoApprove;
     if (typeof out?.summary !== "string" || !Array.isArray(out.criteria) || !Array.isArray(out.problems)) {
       if (!auto) {
@@ -281,11 +281,11 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
       return { line: n ? `the spec is ready: ${n} acceptance criteria` : "the spec is ready", action: "Approve spec" };
     },
     phases: [
-      { name: "spec", order: 10, tools: PLAN_TOOLS, model: strong, schema: SPEC_SCHEMA, onSuccess: documentReady("spec") },
-      { name: "plan", order: 20, tools: PLAN_TOOLS, model: strong, schema: () => planSchema(core.planOutputs()), onSuccess: documentReady("plan") },
+      { name: "spec", order: 10, abilities: PLAN_ABILITIES, model: strong, schema: SPEC_SCHEMA, onSuccess: documentReady("spec") },
+      { name: "plan", order: 20, abilities: PLAN_ABILITIES, model: strong, schema: () => planSchema(core.planOutputs()), onSuccess: documentReady("plan") },
       // A reader of its own, like the review: the planner's session would share the plan's blind spots.
       {
-        name: "plancheck", order: 25, label: "Plan check", tools: CHECK_TOOLS, maxTurns: 25, model: strong, modelFallback: "plan", schema: PLAN_CHECK_SCHEMA, ownSession: true,
+        name: "plancheck", order: 25, label: "Plan check", abilities: CHECK_ABILITIES, maxTurns: 25, model: strong, modelFallback: "plan", schema: PLAN_CHECK_SCHEMA, ownSession: true,
         running: "plan_checking", failed: "plan_review", onSuccess: planChecked,
       },
     ],
@@ -294,8 +294,8 @@ export const gates = ({ start }: GateSettings = {}): FeatureFactory => (core) =>
     // card shows that next to the diff. Read-only phases (spec, plan, check, reviews) aren't told.
     session: (r) => {
       if (r.ticket.autoApprove) return r.phase.name === "spec" || r.phase.name === "plan" ? { instructions: AUTO_NOTE } : undefined;
-      if (r.phase.name === "plan" && !r.ticket.plannerAsks) return { instructions: PLANNER_NOTE, withoutTools: ["AskUserQuestion"] };
-      return r.phase.tools.some((t) => ["Edit", "Write", "Bash"].includes(t)) ? { instructions: EXPLAIN_NOTE } : undefined;
+      if (r.phase.name === "plan" && !r.ticket.plannerAsks) return { instructions: PLANNER_NOTE, without: ["question"] };
+      return r.phase.abilities.some((a) => a === "change" || a === "run") ? { instructions: EXPLAIN_NOTE } : undefined;
     },
     // Requirements first unless you untick it (small fixes): then the plan.
     begin: (ticket, { prompt, body }) => (body.specFirst !== false ? { phase: "spec", prompt: specPrompt(prompt) } : { phase: "plan", prompt: planPrompt(prompt, core.planOutputs(), !ticket.plannerAsks) }),

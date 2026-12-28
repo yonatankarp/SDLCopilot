@@ -43,7 +43,7 @@ In Kotlin terms, the rule is the `when` over a sealed result you'd write anyway:
 
 ## The build decides, and says so
 
-The build's tools no longer include AskUserQuestion (`TOOLS` in `core/permissions.ts`). An approved spec and plan settle what and how; what's left open is a detail. The build prompt tells it to take the choice most consistent with them and to end its summary with a **Decided without you** section.
+The build's tools no longer include AskUserQuestion (`BUILD_ABILITIES` in `core/permissions.ts`). An approved spec and plan settle what and how; what's left open is a detail. The build prompt tells it to take the choice most consistent with them and to end its summary with a **Decided without you** section.
 
 Ship copies those sections into the pull request (`decisions()` in `ship.ts`), so you review the agent's choices where you review its code. Questions during the spec still come to you: that's where a guess would get built exactly as guessed.
 
@@ -51,7 +51,7 @@ Ship copies those sections into the pull request (`decisions()` in `ship.ts`), s
 
 Each ticket has **Planner decides**, on by default: in the new-ticket dialog, for API calls that leave the field out, for tickets started from an issue, and for older tickets. A split part takes its parent's value. It is fixed when the ticket is made, like Auto-approve.
 
-- While it is on, the plan phase loses AskUserQuestion (the gates feature takes it out of each plan-phase session with `withoutTools`) and the plan ends with a **Decided without you** section. The spec phase still asks.
+- While it is on, the plan phase loses AskUserQuestion (the gates feature takes it out of each plan-phase session with `without`) and the plan ends with a **Decided without you** section. The spec phase still asks.
 - The plan check judges each of those decisions. It reports one that contradicts the spec or the note you approved it with, or that settles what to build (behaviour, scope, a requirement) that the spec should have settled. That plan goes the way any plan with a problem goes: back to the planner on Auto-approve, otherwise to you.
 - The plan card and `plan.md` show the section. The pull request body groups the decisions under **Plan** (the approved plan only) and **Build**, and leaves an empty group out.
 - The dialog groups Spec first, Planner decides and Auto-approve under **How this ticket runs**, each with a one-line meaning. Auto-approve asks nobody, so it locks Planner decides on; turned off again, it returns to what it was.
