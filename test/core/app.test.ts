@@ -66,14 +66,15 @@ test("first start prints the token link, a restart names SDLCopilot and keeps th
       assert.equal(second.token, undefined);
       assert.ok(lines.some((l) => l.startsWith("SDLCopilot on http://localhost:") && l.includes("npm run link")));
       assert.ok(!lines.some((l) => /agentic|SDLC lab/i.test(l)));
-      // npm run link while it runs: the new key works at once, the old one doesn't, and a 401 says what to run.
+      // npm run link while it runs: the new key works at once, the old one still does, and a 401 says what to run.
       const call = (token: string) => fetch(`http://127.0.0.1:${second.port}/api/tickets`, { headers: { "X-SDLCopilot-Token": token } });
       assert.equal((await call(first.token!)).status, 200);
       const fresh = newToken(path.join(e.DATA_DIR, "token-hash")).token;
       assert.equal((await call(fresh)).status, 200);
-      const old = await call(first.token!);
-      assert.equal(old.status, 401);
-      assert.match((await old.json()).error, /npm run link/);
+      assert.equal((await call(first.token!)).status, 200, "the first browser stays signed in");
+      const unknown = await call("unknown");
+      assert.equal(unknown.status, 401);
+      assert.match((await unknown.json()).error, /npm run link/);
     } finally { down(second); }
   } finally {
     console.log = log;

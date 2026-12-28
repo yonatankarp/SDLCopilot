@@ -90,7 +90,7 @@ function noKey() {
   $("board").replaceChildren(el("section", { className: "no-key", role: "alert" },
     el("h2", {}, "This browser has no key for SDLCopilot"),
     el("p", {}, "SDLCopilot only answers a browser that has its key. In SDLCopilot's folder, run ", cmd,
-      ": it makes a new key and opens SDLCopilot with it. Browsers with the old key need the new link too.")));
+      ": it makes a new key and opens SDLCopilot with it. Your other browsers stay signed in.")));
 }
 
 /** A part waiting for its data: a spinner and what it waits for, read out once. */

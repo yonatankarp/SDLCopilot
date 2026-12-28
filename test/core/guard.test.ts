@@ -28,10 +28,10 @@ test("the token is made once, only its hash is saved, and the API needs it", () 
 
   const again = loadOrCreateTokenHash(file);
   assert.equal(again.token, undefined, "no new link on later starts");
-  assert.deepEqual(again.hash, first.hash);
+  assert.deepEqual(again.hashes, first.hashes);
 
   const url = (p: string) => new URL(p, "http://localhost");
-  const ok = (headers: Record<string, string>, p: string) => hasApiToken(headers, url(p), again.hash);
+  const ok = (headers: Record<string, string>, p: string) => hasApiToken(headers, url(p), again.hashes);
   assert.ok(ok({ "x-sdlcopilot-token": token }, "/api/tickets"), "header");
   assert.ok(ok({}, `/api/events?token=${token}`), "query, event stream only");
   assert.ok(!ok({}, `/api/tickets?token=${token}`), "query on other routes");
@@ -43,14 +43,24 @@ test("the token is made once, only its hash is saved, and the API needs it", () 
 
   fs.writeFileSync(file, "garbage");
   assert.throws(() => loadOrCreateTokenHash(file), /delete it/);
+  assert.throws(() => newToken(file), /delete it/, "no link that the server would refuse");
 });
 
-test("npm run link's new token replaces the old one, readable only by you", () => {
+test("npm run link adds a token and keeps the others; deleting the file signs every browser out", () => {
   const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "sdlcopilot-token-")), "token-hash");
   const first = loadOrCreateTokenHash(file);
   const fresh = newToken(file);
-  assert.deepEqual(loadOrCreateTokenHash(file), { hash: fresh.hash }, "the file now holds the new one");
-  assert.notDeepEqual(fresh.hash, first.hash);
+  const both = loadOrCreateTokenHash(file);
+  assert.deepEqual(both, { hashes: [...first.hashes, fresh.hash] });
+  const ok = (token: string, hashes: Buffer[]) => hasApiToken({ "x-sdlcopilot-token": token }, new URL("http://localhost/api/tickets"), hashes);
+  assert.ok(ok(first.token!, both.hashes), "the first browser");
+  assert.ok(ok(fresh.token, both.hashes), "the new browser");
+  assert.ok(!ok("unknown", both.hashes));
   if (process.platform !== "win32") assert.equal(fs.statSync(file).mode & 0o777, 0o600);
   assert.equal(tokenLink(3457, fresh.token), `http://localhost:3457/#token=${fresh.token}`);
+
+  fs.rmSync(file);
+  const reset = loadOrCreateTokenHash(file);
+  assert.ok(ok(reset.token!, reset.hashes));
+  assert.ok(!ok(first.token!, reset.hashes) && !ok(fresh.token, reset.hashes), "both signed out");
 });
