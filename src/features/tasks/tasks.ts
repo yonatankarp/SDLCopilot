@@ -28,7 +28,7 @@ export function noteOf(result: string): string {
 }
 
 /** tasks.md: where each item stands. Null until the build has a list. */
-export function renderProgress(t: Ticket, rows: Row[], total: number): string | null {
+export function renderProgress(t: Ticket, rows: Row[], total: number, testsOf?: (n: number) => string | null): string | null {
   if (!rows.length) return null;
   const done = rows.filter((r) => r.state === "done").length;
   const out = [`# Tasks: ${t.title}`, "", `Progress: ${done} of ${total} done`, "", "| # | Item | Status | Commit | Check |", "|---|---|---|---|---|"];
@@ -40,6 +40,11 @@ export function renderProgress(t: Ticket, rows: Row[], total: number): string | 
   if (noted.length) {
     out.push("", "## Notes");
     for (const r of noted) out.push("", `### Item ${r.n}: ${r.title}`, "", r.note);
+  }
+  const tests = rows.map((r) => ({ r, text: testsOf?.(r.n) ?? null })).filter((x) => x.text);
+  if (tests.length) {
+    out.push("", "## Tests first");
+    for (const { r, text } of tests) out.push("", `### Item ${r.n}: ${r.title}`, "", text!);
   }
   return out.join("\n") + "\n";
 }

@@ -7,7 +7,7 @@ import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import { openStore, type Ticket } from "../../../src/core/store.ts";
 import type { CheckResult } from "../../../src/core/sandbox.ts";
 import { renderVerification } from "../../../src/features/checks/index.ts";
-import { committedRepo, FAIL, makeLab, msg, PASS, PLAN, planCheck, planResult, postRoute, result, setup, SPEC, specResult, testsResult, until } from "../../lab.ts";
+import { committedRepo, FAIL, makeLab, msg, PASS, PLAN, planCheck, planResult, postRoute, result, setup, SPEC, specResult, testsResult } from "../../lab.ts";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 const commits = (cwd: string) => Number(git(cwd, "rev-list", "--count", "HEAD"));
@@ -37,7 +37,7 @@ interface Flow {
   tests: (n: number, cwd: string, o: Options) => Written[] | "error" | Promise<Written[] | "error">;
   /** A command's nth run, and how many build or fix runs came before: the test commands fail until the build ran. */
   check?: (command: string, nth: number, runs: number) => CheckResult;
-  build?: (o: Options, cwd: string, runs: number) => void | Promise<void>;
+  build?: (o: Options, cwd: string, runs: number) => void | "error" | Promise<void | "error">;
 }
 
 /** A ticket from the spec on, with tests first installed: spec → plan → plan check → tests → build. */
@@ -56,8 +56,8 @@ function flow(f: Flow) {
       yield w === "error" ? ERROR : testsResult(w);
     } else {
       st.runs++;
-      await f.build?.(o, o.cwd!, st.runs);
-      yield result(0.02);
+      const b = await f.build?.(o, o.cwd!, st.runs);
+      yield b === "error" ? ERROR : result(0.02);
     }
   }, "spec", {
     testsFirst: true, worktree, autoApprove: f.auto, agentSandbox: f.agentSandbox,
@@ -153,16 +153,168 @@ test("skips: no tests to write", async () => {
   assert.ok(f.kinds().includes("build"));
 });
 
-test("skips: item by item", async () => {
-  const tasks = [1, 2, 3].map((n) => ({ title: `Item ${n}`, does: "x", criteria: ["AC1"], checkCommand: "npm test" }));
-  const f = flow({ tasks, tests: () => assert.fail("no test step") });
+/** An item-by-item plan: item n's tests are named in `tests[n-1]`. */
+const itemTasks = (tests: string[][]) => tests.map((t, i) => ({ title: `Item ${i + 1}`, does: "x", criteria: ["AC1"], checkCommand: "npm test", tests: t }));
+const itemTest = (n: number) => written(`t${n}`, `test/i${n}.test.js`, `node --test test/i${n}.test.js`, [`AC${n}`]);
+const sha = (cwd: string, subject: string) => git(cwd, "log", "--format=%h %s").split("\n").find((l) => l.includes(subject))?.split(" ")[0];
+
+/** A three-item flow: item n's test step writes test/i<n>.test.js, and its build writes src/b<n>.js (the item's tests fail until then). */
+function itemFlow(o: {
+  tests?: string[][];
+  /** The item's test step: its files and list (default: test/i<n>.test.js). */
+  step?: (k: number, nth: number, cwd: string) => Written[];
+  build?: (k: number, o: Options, cwd: string, runs: number) => void | "error" | Promise<void | "error">;
+  check?: (command: string, nth: number, runs: number, k: number) => CheckResult | undefined;
+  worktree?: string;
+} = {}) {
+  const itemOfStep = () => f.items().findLast((i) => i.kind === "testsfirst" && i.meta.step === "started")!.meta.item as number;
+  const current = () => (f.store.db.prepare("SELECT MIN(n) AS n FROM ticket_tasks WHERE ticket_id = 't-1' AND state != 'done'").get() as { n: number }).n;
+  const stepRuns = new Map<number, number>();
+  const f = flow({
+    tasks: itemTasks(o.tests ?? [["t1"], ["t2"], ["t3"]]),
+    worktree: o.worktree,
+    tests: (_n, cwd) => {
+      const k = itemOfStep();
+      const nth = (stepRuns.get(k) ?? 0) + 1;
+      stepRuns.set(k, nth);
+      if (o.step) return o.step(k, nth, cwd);
+      return put(cwd, itemTest(k).file), [itemTest(k)];
+    },
+    build: async (op, cwd, runs) => {
+      const k = current();
+      const r = await o.build?.(k, op, cwd, runs);
+      if (r === "error") return r;
+      put(cwd, `src/b${k}.js`, `// item ${k}\n`);
+    },
+    check: (command, nth, runs) => {
+      const m = /test\/i(\d)\.test/.exec(command);
+      const k = m ? Number(m[1]) : 0;
+      const custom = o.check?.(command, nth, runs, k);
+      if (custom) return custom;
+      return m && !fs.existsSync(path.join(f.worktree, `src/b${k}.js`)) ? FAIL : PASS;
+    },
+  });
+  return f;
+}
+const subjects = (cwd: string) => git(cwd, "log", "--format=%s").split("\n").reverse();
+
+test("item by item: each item's test step runs right before its build, and its commit before the item's", async () => {
+  const f = itemFlow();
+  const done = f.statusIs("done");
   await f.go();
-  await until(() => f.kinds().includes("build"), "the first item's run");
-  assert.ok(!f.kinds().includes("tests"));
-  assert.match(f.skips().join(), /item by item/);
-  assert.match(f.prompt(f.kinds().indexOf("build")), /item 1/i);
-  assert.equal(f.ran.filter((r) => r.runs === 0).length, 0, "no command before the first item's run");
-  assert.equal(commits(f.worktree), f.base);
+  await done;
+  assert.deepEqual(f.kinds().filter((k) => k === "tests" || k === "build"), ["tests", "build", "tests", "build", "tests", "build"]);
+  const log = subjects(f.worktree).slice(f.base);
+  const order = [/tests first, item 1/, /item 1\/3/, /tests first, item 2/, /item 2\/3/, /tests first, item 3/, /item 3\/3/];
+  const at = order.map((re) => log.findIndex((l) => re.test(l)));
+  assert.ok(at.every((x, i) => x >= 0 && (i === 0 || x > at[i - 1])), `commit order: ${log.join(" | ")}`);
+  // Each tests commit holds only that item's test file.
+  for (const n of [1, 2, 3]) assert.deepEqual(git(f.worktree, "show", "--name-only", "--format=", sha(f.worktree, `tests first, item ${n}`)!).split("\n"), [itemTest(n).file]);
+});
+
+test("item 2's red check runs on the branch with item 1 committed, and runs only item 2's tests", async () => {
+  let seen: { head: ReturnType<typeof headNow>; b1: boolean; b2: boolean; before: string[] } | undefined;
+  const f = itemFlow({
+    check: (command, _n, _runs, k) => {
+      if (k === 2 && !seen) seen = { head: headNow(f.worktree), b1: fs.existsSync(path.join(f.worktree, "src/b1.js")), b2: fs.existsSync(path.join(f.worktree, "src/b2.js")), before: f.ran.map((r) => r.command) };
+      return undefined;
+    },
+  });
+  const done = f.statusIs("done");
+  await f.go();
+  await done;
+  assert.match(seen!.head.subject, /item 1\/3/, "item 1's code commit is the head");
+  assert.ok(seen!.b1 && !seen!.b2, "item 1 is built, item 2 is not");
+  assert.ok(git(f.worktree, "log", "--format=%s").includes("tests first, item 1"), "item 1's tests are committed too");
+  // The round ran item 2's command only: nothing since item 1's check but this one.
+  assert.deepEqual(seen!.before.slice(-2), ["npm test", itemTest(2).command], "only item 1's check, then item 2's own tests");
+  const round = f.rounds().find((r) => r.meta.item === 2)!;
+  assert.deepEqual((round.meta.rows as { command: string; before: string }[]).map((r) => [r.command, r.before]), [[itemTest(2).command, "failed"]]);
+  const at2 = f.ran.findIndex((r) => r.command === itemTest(2).command);
+  assert.equal(f.ran[at2 + 1].command, "npm test", "the next command after item 2's red check is item 2's own check, after its build");
+});
+
+test("a later item's tests don't exist before its turn", async () => {
+  const absent: Record<number, boolean> = {};
+  let ranBefore: string[] = [];
+  const f = itemFlow({
+    build: (k, _o, cwd) => void (absent[k] = !fs.existsSync(path.join(cwd, itemTest(3).file))),
+    step: (k, _nth, cwd) => {
+      if (k === 3) ranBefore = f.ran.map((r) => r.command);
+      return put(cwd, itemTest(k).file), [itemTest(k)];
+    },
+  });
+  const done = f.statusIs("done");
+  await f.go();
+  await done;
+  assert.deepEqual([absent[1], absent[2]], [true, true], "no item 3 test while items 1 and 2 are built");
+  assert.ok(!ranBefore.includes(itemTest(3).command), "item 3's command didn't run before its step");
+  const checks = f.items().filter((i) => i.kind === "check" && /^item [12]$/.test(String(i.meta.scope)));
+  assert.equal(checks.length, 2);
+  assert.ok(checks.every((c) => c.meta.command !== itemTest(3).command), "item 1's and item 2's checks never ran item 3's tests");
+  assert.ok(f.prompt(f.kinds().indexOf("tests")).includes("t1"), "the item's test names are in its prompt");
+});
+
+test("item 2's tests that pass go back to item 2's test step, counted for item 2 alone", async () => {
+  const f = itemFlow({
+    check: (command, nth, runs, k) => {
+      if (k === 1 && nth === 1) return out(0, "item 1 test passes");
+      if (k === 2 && runs < 2) return out(0, "item 2 test passes");
+      return undefined;
+    },
+  });
+  const review = f.statusIs("tests_review");
+  await f.go();
+  await review;
+  const mine = f.rounds().filter((r) => r.meta.item === 2);
+  assert.equal(mine.length, 3, "item 2: its first round and two send-backs");
+  assert.equal(f.rounds().filter((r) => r.meta.item === 1).length, 2, "item 1 had one send-back of its own");
+  assert.equal(f.kinds().filter((k) => k === "build").length, 1, "item 2's build hasn't started");
+  const done = f.statusIs("done");
+  await postRoute(f.runner, "tests/build-anyway");
+  await done;
+  assert.deepEqual(f.kinds().filter((k) => k === "build").length, 3);
+  const committed = f.items().find((i) => i.meta.step === "committed" && i.meta.item === 2)!;
+  assert.equal(committed.meta.builtAnyway, true);
+});
+
+test("a retry after a stop in item 2's build keeps item 2's committed tests", async () => {
+  let resumedAsked: string | undefined;
+  const f = itemFlow({
+    build: async (k, o, cwd, runs) => {
+      if (k === 2 && runs === 2) return "error";
+      if (k === 2 && runs === 3) {
+        const asked = f.nextRequest();
+        const change = o.canUseTool!("Edit", { file_path: path.join(cwd, itemTest(2).file), old_string: "test('x', () => {});", new_string: "test('x', () => { /* weaker */ });" }, { signal: o.abortController!.signal, toolUseID: "u" } as any);
+        const req = await asked;
+        resumedAsked = req.text;
+        f.runner.answer(req.id, { allow: false });
+        assert.equal(((await change) as { behavior: string }).behavior, "deny");
+      }
+    },
+  });
+  const failed = f.statusIs("failed");
+  await f.go();
+  await failed;
+  const before = sha(f.worktree, "tests first, item 2");
+  const testRuns = f.kinds().filter((k) => k === "tests").length;
+  assert.equal(testRuns, 2, "item 1's and item 2's steps");
+  const done = f.statusIs("done");
+  f.runner.enqueue("t-1", "go on", { resume: true });
+  await done;
+  assert.equal(f.kinds().filter((k) => k === "tests").length, 3, "only item 3's step ran after the retry");
+  assert.equal(sha(f.worktree, "tests first, item 2"), before, "item 2's test commit is unchanged");
+  assert.match(resumedAsked ?? "", /written before the build/);
+});
+
+test("a two-item plan runs one test step for the whole build", async () => {
+  const f = flow({ tasks: itemTasks([["t1"], ["t2"]]), tests: (_n, cwd) => (put(cwd, A.file), [A]) });
+  const done = f.statusIs("done");
+  await f.go();
+  await done;
+  assert.deepEqual(f.kinds().filter((k) => k === "tests" || k === "build"), ["tests", "build"]);
+  assert.ok(!f.record()!.includes("### Item"), "no per-item entries");
+  assert.ok(f.items().filter((i) => i.kind === "testsfirst").every((i) => i.meta.item === undefined));
 });
 
 test("every test fails: one run per command, one commit before the build", async () => {
