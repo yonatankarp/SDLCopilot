@@ -8,13 +8,13 @@ import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { assertNotInWorktree, defaultDataDir, startServer } from "../../src/app.ts";
-import type { QueryFn } from "../../src/core/runner.ts";
+import { claude, type QueryFn } from "../../src/agents/claude/index.ts";
 
 // Starts the server on a free port with fakes; the helpers below share it.
 async function boot(env: Record<string, string>, flags?: string[], opts: { dataDir?: string } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sdlcopilot-app-"));
   const e = { DATA_DIR: opts.dataDir ?? path.join(dir, "data"), REPO_ROOTS: dir, PORT: "0", PR_POLL_MIN: "60", ...env };
-  const deps = { env: e as NodeJS.ProcessEnv, flags, query: (() => (async function* () {})()) as unknown as QueryFn, gh: async () => "", runCheck: async () => ({ exitCode: 0, output: "", timedOut: false, durationMs: 0 }) };
+  const deps = { env: e as NodeJS.ProcessEnv, flags, agent: claude((() => (async function* () {})()) as unknown as QueryFn), gh: async () => "", runCheck: async () => ({ exitCode: 0, output: "", timedOut: false, durationMs: 0 }) };
   return { dir, e, deps, file: path.join(e.DATA_DIR, "settings.json") };
 }
 const quietly = async <T,>(f: () => Promise<T>): Promise<T> => {
@@ -86,7 +86,7 @@ test("a second start on a busy port says the lab is already running, before it o
   await once(busy, "listening");
   const env = { DATA_DIR: path.join(dir, "data"), REPO_ROOTS: dir, PORT: String((busy.address() as net.AddressInfo).port) };
   try {
-    await assert.rejects(startServer({ env, query: (() => {}) as unknown as QueryFn, gh: async () => "" }), /already running on http:\/\/localhost:\d+/);
+    await assert.rejects(startServer({ env, agent: claude((() => {}) as unknown as QueryFn), gh: async () => "" }), /already running on http:\/\/localhost:\d+/);
     assert.equal(fs.existsSync(path.join(env.DATA_DIR, "lab.db")), false, "the running lab's tickets are left alone");
   } finally {
     busy.close();

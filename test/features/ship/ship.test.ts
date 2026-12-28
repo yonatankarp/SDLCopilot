@@ -17,7 +17,7 @@ import { type Gh, githubOrigin } from "../../../src/core/git.ts";
 import { branchOf } from "../../../src/features/tickets/repos.ts";
 import { createTicket, makeLab, MODELS, result, type TestTicket, until } from "../../lab.ts";
 import { createWorktree, reviewDiff } from "../../../src/core/worktree.ts";
-import type { QueryFn } from "../../../src/core/runner.ts";
+import { type QueryFn } from "../../../src/agents/claude/index.ts";
 import { ciCounts, type Check, type Comment } from "../../../src/features/ship/watch.ts";
 
 const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { cwd, encoding: "utf8", stdio: "pipe" }).trim();

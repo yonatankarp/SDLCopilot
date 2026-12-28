@@ -24,7 +24,7 @@ export const context = ({ baseOf, dir }: ContextSettings): FeatureFactory => () 
     const skills = await buildSkills(ticket.worktree, base, plugin);
     const info = await readInstructions(ticket.worktree, base);
     const instructions = info?.text;
-    return { instructions, ...(info && { files: info.files.map((p) => ({ path: p, chars: info.sizes[p] })) }), ...(skills.length && { skills, plugins: [{ type: "local" as const, path: plugin }], tools: ["Skill"] }) };
+    return { instructions, ...(info && { files: info.files.map((p) => ({ path: p, chars: info.sizes[p] })) }), ...(skills.length && { skills: { names: skills, folders: [plugin] } }) };
   },
   on: {
     // The copy is rebuilt for every run, so a settled run's can go.

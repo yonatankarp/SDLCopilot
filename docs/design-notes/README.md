@@ -32,6 +32,7 @@ Each step has a write-up explaining what was built, why, and what was deliberate
 | [10](steps/10-design-critique.md) | Design critique | A written critique against HIG and a no-slop list; the board groups by who acts: Needs you (incl. Ready to merge), In review, Done (merged only); cards say who acts next | ✅ |
 | [11](steps/11-ui-redesign.md) | UI redesign | Shared rules for the redesign: every screen answers what needs me, what do I decide, is the rest moving; internals on request only; remove before adding. Screens are built in #67–#70 | ✅ rules |
 | [12](steps/12-tests-first.md) | Tests first | A test step writes the tests the plan names before the build; the lab proves in code that each fails on the code before it, commits them, protects them during the build and runs them again after the checks pass; the record goes to `verification.md` and the reviewer | ✅ |
+| [13](steps/13-agents.md) | Agents | No behaviour change: the lab asks for work in its own words, and Claude is one adapter behind them; an adapter says what it can promise, and a phase that needs more doesn't run on it | ✅ |
 
 The roadmap follows Anthropic's [AI-native SDLC playbook](https://claude.com/resources/articles/the-ai-native-sdlc-playbook) where it fits a single-user tool: intent → spec → plan → build → verify → review → ship, each stage leaving a committed artifact the next one reads. Production monitoring is out of scope.
 

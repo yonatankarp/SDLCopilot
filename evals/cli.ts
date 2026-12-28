@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import type { Gh } from "../src/core/git.ts";
-import type { QueryFn } from "../src/core/runner.ts";
+import { type QueryFn } from "../src/agents/claude/index.ts";
 import type { RunCheck } from "../src/features/checks/sandbox.ts";
 import { runComparison } from "./compare.ts";
 import { baselineRun, loadTasks, parseChoice, runEvals, summarize } from "./evals.ts";

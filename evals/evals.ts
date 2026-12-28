@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import { TIERS, EFFORTS, type Effort, type ModelChoice, type Tier } from "../src/core/models.ts";
 import { decide } from "../src/core/permissions.ts";
-import { createLab, type QueryFn } from "../src/core/runner.ts";
+import { createLab } from "../src/core/runner.ts";
+import { claude, claudeSandbox, toAction, type QueryFn } from "../src/agents/claude/index.ts";
 import { openStore, type Ticket } from "../src/core/store.ts";
 import { createWorktree } from "../src/core/worktree.ts";
 import { agentSandbox } from "../src/core/sandbox.ts";
@@ -60,14 +61,14 @@ export function parseChoice(text: string): { tier: Tier; effort: Effort } {
 export function evalQuery(query: QueryFn, env: NodeJS.ProcessEnv = process.env, home = os.homedir()): QueryFn {
   return ({ prompt, options }) => {
     const cwd = options.cwd!;
-    const sandbox = agentSandbox({ cwd, allowedDomains: [], env, home, unsandboxed: false });
+    const sandbox = claudeSandbox(agentSandbox({ cwd, allowedDomains: [], env, home, unsandboxed: false }));
     return query({
       prompt,
       options: {
         ...options,
         sandbox,
         canUseTool: async (tool, input) =>
-          decide(tool, input, cwd) === "allow"
+          decide(toAction(tool, input), cwd) === "allow"
             ? { behavior: "allow", updatedInput: input }
             : { behavior: "deny", message: "This is an unattended eval run: nobody can approve this. Work inside the repository with the tools you have; Bash runs sandboxed without asking." },
       },
@@ -126,7 +127,7 @@ export async function runEvals(s: EvalSettings): Promise<RunResult[]> {
   const log = s.log ?? (() => {});
   const store = openStore(":memory:");
   const events = new EventEmitter();
-  const lab = createLab({ store, events, query: s.query, maxTurns: s.maxTurns, maxBudgetUsd: s.runBudgetUsd, env: s.env ?? {} });
+  const lab = createLab({ store, events, agent: claude(s.query), maxTurns: s.maxTurns, maxBudgetUsd: s.runBudgetUsd, env: s.env ?? {} });
   const settled = (id: string) => new Promise<Ticket>((resolve) => {
     const on = (t: Ticket) => t.id === id && ENDED.includes(t.status) && (events.off("ticket", on), resolve(t));
     events.on("ticket", on);
@@ -193,7 +194,7 @@ export const BASELINE_REPEAT = 2;
  */
 export function buildDefault(): ModelChoice {
   const lab = createLab({
-    store: openStore(":memory:"), events: new EventEmitter(), query: (() => (async function* () {})()) as QueryFn,
+    store: openStore(":memory:"), events: new EventEmitter(), agent: claude((() => (async function* () {})()) as QueryFn),
     maxTurns: 1, maxBudgetUsd: 0, env: {},
   });
   const { tier, effort } = lab.core.models.defaults.build;

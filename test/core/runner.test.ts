@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { openStore, type Ticket } from "../../src/core/store.ts";
 import { status } from "../../src/core/statuses.ts";
 import { createTicket, envPath, until, FAIL, makeLab, MODELS, setup, msg, result, SPEC, specResult } from "../lab.ts";
-import { agentEnv, leftForYou } from "../../src/core/runner.ts";
+import { agentEnv } from "../../src/agents/claude/index.ts";
+import { leftForYou } from "../../src/core/runner.ts";
 import { ticketModels } from "../../src/core/models.ts";
 import type { FeatureFactory } from "../../src/core/feature.ts";
 
@@ -236,7 +237,7 @@ test("leftForYou: a fix run's \"Needs you\" section with something in it", () =>
 test("function schema resolved per run", async () => {
   let n = 0;
   const { runner, calls, store, events } = setup(async function* () { yield result(0.01); }, "xp" as never, {
-    more: [() => ({ name: "x", phases: [{ name: "xp", order: 5, tools: [], model: { tier: "fast", effort: "low" }, schema: () => ({ type: "object", n: ++n }) }] })],
+    more: [() => ({ name: "x", phases: [{ name: "xp", order: 5, abilities: [], model: { tier: "fast", effort: "low" }, schema: () => ({ type: "object", n: ++n }) }] })],
   });
   const settled = () => new Promise<void>((resolve) => events.on("ticket", (t: Ticket) => t.id === "t-1" && t.status !== "running" && t.status !== "queued" && resolve()));
   for (const run of [1, 2]) {
@@ -445,7 +446,7 @@ test("a phase's own turn limit caps MAX_TURNS, never raises it; each run gets an
   const lab = makeLab({
     store, over: { get maxTurns() { return n; } },
     query: ({ options }) => { calls.push(options); return (async function* () { yield result(0.01); })(); },
-    more: [() => ({ name: "x", phases: [{ name: "xp", order: 5, tools: [], maxTurns: 10, model: { tier: "strong", effort: "low" } }] })],
+    more: [() => ({ name: "x", phases: [{ name: "xp", order: 5, abilities: [], maxTurns: 10, model: { tier: "strong", effort: "low" } }] })],
   });
   createTicket(store, { repo: "/r", models: ticketModels(undefined, lab.core.models), phase: "xp", branch: "b", worktree: "/tmp/wt" });
   mk(store, "t-2", ticketModels(undefined, lab.core.models));
@@ -655,8 +656,8 @@ test("proof: a resumed run whose result reports $0 doesn't lower the ticket's co
 const stopperFeature = (texts: string[] = ["Stopped: looped."], beforeStop?: () => void): FeatureFactory => () => ({
   name: "stopper",
   on: {
-    message: (run, m) => {
-      if (m.type !== "assistant") return;
+    event: (run, ev) => {
+      if (ev.type !== "text") return;
       beforeStop?.();
       for (const text of texts) run.stop({ text, meta: { by: "test" } });
     },

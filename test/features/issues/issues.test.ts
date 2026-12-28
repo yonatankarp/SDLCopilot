@@ -8,7 +8,7 @@ import os from "node:os";
 import { Readable } from "node:stream";
 import type { Options } from "@anthropic-ai/claude-agent-sdk";
 import type { Gh } from "../../../src/core/git.ts";
-import type { QueryFn } from "../../../src/core/runner.ts";
+import type { QueryFn } from "../../../src/agents/claude/index.ts";
 import { openStore, type Store, type Ticket } from "../../../src/core/store.ts";
 import { shipping } from "../../../src/features/ship/index.ts";
 import type { FeatureFactory } from "../../../src/core/feature.ts";
@@ -264,7 +264,7 @@ function readyLab(o: { maxParallel?: number; enabled?: boolean; pollMin?: number
     return t;
   });
   const autoStart = { enabled: o.enabled ?? true, pollMin: o.pollMin ?? 5, maxParallel: o.maxParallel ?? 3, offered: () => o.offered ?? [DIRS["octo/demo"], DIRS["octo/other"], DIRS.none], start };
-  const lab = makeLab({ store, more: [issues({ gh, allowed: () => true, query: noQuery as never, autoStart })] });
+  const lab = makeLab({ store, query: noQuery as never, more: [issues({ gh, allowed: () => true, autoStart })] });
   const api = lab.feature("issues")!;
   const poll = async () => { const r = await api.pollReady(); await flush(); return r; };
   const graphql = (name?: string) => calls.filter((c) => c[0] === "api" && (!name || c.includes(`name=${name.split("/")[1]}`))).length;

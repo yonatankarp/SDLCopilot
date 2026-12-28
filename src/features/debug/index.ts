@@ -12,7 +12,7 @@ export const debug = (): FeatureFactory => (core) => {
     detail: (ticket) => ({ timeline: core.store.listStatusLog(ticket.id) }),
     on: {
       runStart: (run) => recordings.set(run, startRecording(core, run)),
-      message: (run, msg) => recordings.get(run)?.onMessage(msg),
+      event: (run, ev) => recordings.get(run)?.onEvent(ev),
       item: (run, item) => recordings.get(run)?.label(item),
       decision: (run, id, how) => recordings.get(run)?.decided(id, how),
       stopped: (run, why) => recordings.get(run)?.stopped(why),
